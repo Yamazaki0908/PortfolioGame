@@ -2,6 +2,11 @@
 #include <thread>
 #include "Application.h"
 #include "Game.h"
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+
+// The current backend header intentionally leaves this declaration for the application.
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 const auto ClassName = TEXT("2025 framework ひな型");     //ウィンドウクラス名
 const auto WindowName = TEXT("2025 framework ひな型");    //ウィンドウ名
@@ -208,6 +213,14 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 {
     static bool isFullscreen = false;
     static bool isMessageBoxShowed = false;
+
+    // ImGuiが入力を使う場合は、ゲーム側の処理より先に渡す
+    if (ImGui::GetCurrentContext() != nullptr &&
+        ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
+    {
+        return true;
+    }
+
     switch (uMsg)
     {
     case WM_DESTROY:// ウィンドウ破棄のメッセージ
@@ -286,4 +299,3 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 
     return 0;
 }
-
