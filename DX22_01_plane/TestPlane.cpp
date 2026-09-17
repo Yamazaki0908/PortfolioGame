@@ -59,13 +59,8 @@ void TestPlane::Draw(Camera* cam)
 	//カメラを選択する
 	cam->SetCamera();
 
-	// SRT情報作成
-	Matrix r = Matrix::CreateFromYawPitchRoll(m_Rotation.y, m_Rotation.x, m_Rotation.z);
-	Matrix t = Matrix::CreateTranslation(m_Position.x, m_Position.y, m_Position.z);
-	Matrix s = Matrix::CreateScale(m_Scale.x, m_Scale.y, m_Scale.z);
-
-	Matrix worldmtx;
-	worldmtx = s * r * t;
+	// Transformからワールド行列を作成
+	Matrix worldmtx = GetTransform().GetWorldMatrix();
 	Renderer::SetWorldMatrix(&worldmtx); // GPUにセット
 
 	// 描画の処理

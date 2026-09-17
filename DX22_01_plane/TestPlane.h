@@ -4,15 +4,12 @@
 #include "IndexBuffer.h"
 #include "Camera.h"
 #include "Shader.h"
+#include "GameObject.h"
 
 //-----------------------------------------------------------------------------
 //TestPlaneクラス
 //-----------------------------------------------------------------------------
-class TestPlane{
-	// SRT情報（姿勢情報）
-	DirectX::SimpleMath::Vector3 m_Position = DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f);
-	DirectX::SimpleMath::Vector3 m_Rotation = DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f);
-	DirectX::SimpleMath::Vector3 m_Scale = DirectX::SimpleMath::Vector3(1.0f, 1.0f, 1.0f);
+class TestPlane : public GameObject{
 
 	// 頂点データ
 	std::vector<VERTEX_3D> m_Vertices;
@@ -28,8 +25,8 @@ class TestPlane{
 	Shader m_Shader; // シェーダー
 
 public:
-	void Init();
-	void Update();
-	void Draw(Camera* cam);
-	void Uninit();
+	void Init() override;
+	void Update() override;
+	void Draw(Camera* cam) override;
+	void Uninit() override;
 };
