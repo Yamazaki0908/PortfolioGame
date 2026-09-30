@@ -1,6 +1,7 @@
 #include "Game.h"
 #include "Application.h"
 #include "Renderer.h"
+#include "StaticModel.h"
 #include "TestPlane.h"
 #include "input.h"
 #include "imgui.h"
@@ -13,6 +14,10 @@ Game::Game()
 	// シーンの構成はGameの初期化時ではなく、オブジェクト生成時に決める
 	// GPUリソースの生成はScene::Init()で行うため、ここでは生成だけに留める
 	m_Scene.AddObject<TestPlane>();
+	m_Scene.AddObject<StaticModel>(
+		"assets/model/fairytower/FairyTower.fbx");
+	m_StaticModel = m_Scene.AddObject<StaticModel>(
+		"assets/model/fairytower/FairyTower.fbx");
 }
 
 // デストラクタ
@@ -96,6 +101,28 @@ void Game::Draw()
 		ImGui::DragFloat3("End##Capsule", &m_CapsuleEnd.x, 0.1f);
 		ImGui::DragFloat("Radius##Capsule", &m_CapsuleRadius, 0.1f, 0.01f, 20.0f);
 		ImGui::End();
+
+		if (ImGui::Begin("Lighting"))
+		{
+			ImGui::DragFloat3("Direction", m_LightDirection, 0.005f);
+			ImGui::ColorEdit3("Light color", m_LightColor);
+			ImGui::SliderFloat("Ambient",&m_Ambient,0.0f,0.5f);
+		}
+		ImGui::End();
+	}
+
+	if (m_StaticModel != nullptr)
+	{
+		m_StaticModel->SetLight(
+			DirectX::SimpleMath::Vector3(
+				m_LightDirection[0],
+				m_LightDirection[1],
+				m_LightDirection[2]),
+			DirectX::SimpleMath::Vector3(
+				m_LightColor[0],
+				m_LightColor[1],
+				m_LightColor[2]),
+			m_Ambient);
 	}
 
 	// シーン内の全オブジェクトを描画
