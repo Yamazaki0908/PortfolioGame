@@ -1,5 +1,6 @@
 ﻿#include <chrono>
 #include <thread>
+#include <objbase.h>
 #include "Application.h"
 #include "Game.h"
 #include "imgui.h"
@@ -40,11 +41,23 @@ Application::~Application()
 //-----------------------------------------------------------------------------
 void Application::Run()
 {
+    // WIC texture loading requires COM on this thread.
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(comResult) && comResult != RPC_E_CHANGED_MODE)
+    {
+        OutputDebugStringA("COM initialization failed; texture loading may fail.\n");
+    }
+
     //初期化
     bool okfg = InitApp();
     if (okfg) { MainLoop(); }
 
     UninitApp(); // 終了処理
+
+    if (SUCCEEDED(comResult))
+    {
+        CoUninitialize();
+    }
 }
 
 //-----------------------------------------------------------------------------

@@ -3,6 +3,7 @@
 #include "DebugDraw.h"
 #include "Scene.h"
 
+class StaticModel;
 class Game
 {
 private:
@@ -12,6 +13,7 @@ private:
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	Scene m_Scene;
+	StaticModel* m_StaticModel = nullptr;
 
 	// デバッグ描画
 	DebugDraw m_DebugDraw;
@@ -28,6 +30,9 @@ private:
 	DirectX::SimpleMath::Vector3 m_CapsuleStart{ 5.0f, 1.0f, 0.0f };
 	DirectX::SimpleMath::Vector3 m_CapsuleEnd{ 5.0f, 5.0f, 0.0f };
 	float m_CapsuleRadius = 1.0f;
+	float m_LightDirection[3] = { 1.0f, -1.0f, 0.0f };
+	float m_LightColor[3] = { 1.0f, 1.0f, 1.0f };
+	float m_Ambient = 0.2f;
 
 public:
 	Game(); // コンストラクタ
