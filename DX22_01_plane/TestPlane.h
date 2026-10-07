@@ -5,6 +5,7 @@
 #include "Camera.h"
 #include "Shader.h"
 #include "GameObject.h"
+#include "SceneLighting.h"
 
 //-----------------------------------------------------------------------------
 //TestPlaneクラス
@@ -23,8 +24,12 @@ class TestPlane : public GameObject{
 
 	// 描画の為の情報（見た目に関わる部分）
 	Shader m_Shader; // シェーダー
+	Shader m_UntexturedShader;
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_Texture;
+	SceneLighting* m_Lighting = nullptr;
 
 public:
+	explicit TestPlane(SceneLighting* lighting);
 	void Init() override;
 	void Update() override;
 	void Draw(Camera* cam) override;

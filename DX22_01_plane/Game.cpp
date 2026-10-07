@@ -13,11 +13,9 @@ Game::Game()
 {
 	// シーンの構成はGameの初期化時ではなく、オブジェクト生成時に決める
 	// GPUリソースの生成はScene::Init()で行うため、ここでは生成だけに留める
-	m_Scene.AddObject<TestPlane>();
+	m_Scene.AddObject<TestPlane>(&m_Lighting);
 	m_Scene.AddObject<StaticModel>(
-		"assets/model/fairytower/FairyTower.fbx");
-	m_StaticModel = m_Scene.AddObject<StaticModel>(
-		"assets/model/fairytower/FairyTower.fbx");
+		"assets/model/fairytower/FairyTower.fbx", &m_Lighting);
 }
 
 // デストラクタ
@@ -34,6 +32,7 @@ void Game::Init()
 
 	// 描画初期化処理
 	Renderer::Init();
+	m_Lighting.Init();
 
 	// ImGui初期化。Win32は入力、DX11は描画を担当する
 	IMGUI_CHECKVERSION();
@@ -82,70 +81,80 @@ void Game::Draw()
 		ImGui_ImplWin32_NewFrame();
 		ImGui::NewFrame();
 
-		ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
-		ImGui::Begin("Debug Draw");
-		ImGui::Checkbox("Enabled", &m_DebugDrawEnabled);
-
-		ImGui::Text("Sphere");
-		ImGui::DragFloat3("Position##Sphere", &m_SpherePosition.x, 0.1f);
-		ImGui::DragFloat("Radius##Sphere", &m_SphereRadius, 0.1f, 0.01f, 20.0f);
-
-		ImGui::Text("Cone");
-		ImGui::DragFloat3("Apex##Cone", &m_ConeApex.x, 0.1f);
-		ImGui::DragFloat3("Direction##Cone", &m_ConeDirection.x, 0.1f);
-		ImGui::DragFloat("Height##Cone", &m_ConeHeight, 0.1f, 0.01f, 30.0f);
-		ImGui::DragFloat("Radius##Cone", &m_ConeRadius, 0.1f, 0.01f, 20.0f);
-
-		ImGui::Text("Capsule");
-		ImGui::DragFloat3("Start##Capsule", &m_CapsuleStart.x, 0.1f);
-		ImGui::DragFloat3("End##Capsule", &m_CapsuleEnd.x, 0.1f);
-		ImGui::DragFloat("Radius##Capsule", &m_CapsuleRadius, 0.1f, 0.01f, 20.0f);
-		ImGui::End();
-
-		if (ImGui::Begin("Lighting"))
-		{
-			ImGui::DragFloat3("Direction", m_LightDirection, 0.005f);
-			ImGui::ColorEdit3("Light color", m_LightColor);
-			ImGui::SliderFloat("Ambient",&m_Ambient,0.0f,0.5f);
-		}
-		ImGui::End();
+		m_DebugUI.Draw();
 	}
 
-	if (m_StaticModel != nullptr)
+	const auto& cameraDebug = m_DebugUI.GetCameraSettings();
+	if (cameraDebug.editPose)
 	{
-		m_StaticModel->SetLight(
+		m_Camera.SetPose(
 			DirectX::SimpleMath::Vector3(
-				m_LightDirection[0],
-				m_LightDirection[1],
-				m_LightDirection[2]),
+				cameraDebug.position[0],
+				cameraDebug.position[1],
+				cameraDebug.position[2]),
 			DirectX::SimpleMath::Vector3(
-				m_LightColor[0],
-				m_LightColor[1],
-				m_LightColor[2]),
-			m_Ambient);
+				cameraDebug.target[0],
+				cameraDebug.target[1],
+				cameraDebug.target[2]));
 	}
+
+	const auto& lighting = m_DebugUI.GetLightingSettings();
+	m_Lighting.SetLight(
+		DirectX::SimpleMath::Vector3(
+			lighting.direction[0],
+			lighting.direction[1],
+			lighting.direction[2]),
+		DirectX::SimpleMath::Vector3(
+			lighting.color[0],
+			lighting.color[1],
+			lighting.color[2]),
+		lighting.ambient);
+
+	DirectX::SimpleMath::Vector3 flashPosition(
+		lighting.flashPosition[0],
+		lighting.flashPosition[1],
+		lighting.flashPosition[2]);
+	DirectX::SimpleMath::Vector3 flashDirection(
+		lighting.flashDirection[0],
+		lighting.flashDirection[1],
+		lighting.flashDirection[2]);
+
+	if (lighting.flashFollowCamera)
+	{
+		flashPosition = m_Camera.GetPosition();
+		flashDirection = m_Camera.GetForward();
+	}
+
+	m_Lighting.SetFlashPosition(flashPosition);
+	m_Lighting.SetFlashDirection(flashDirection);
+	m_Lighting.SetFlashRange(lighting.flashRange);
+	m_Lighting.SetFlashConeAngles(
+		lighting.flashInnerAngleDeg,
+		lighting.flashOuterAngleDeg);
+	m_Lighting.SetFlashEnabled(lighting.flashEnabled);
 
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
 
 	// UIで変更された値からデバッグ形状を生成
+	const auto& debug = m_DebugUI.GetDebugDrawSettings();
 	m_DebugDraw.BeginFrame();
-	if (m_DebugDrawEnabled)
+	if (debug.enabled)
 	{
 		m_DebugDraw.AddSphere(
-			m_SpherePosition,
-			m_SphereRadius,
+			debug.spherePosition,
+			debug.sphereRadius,
 			DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f));
 		m_DebugDraw.AddCone(
-			m_ConeApex,
-			m_ConeDirection,
-			m_ConeHeight,
-			m_ConeRadius,
+			debug.coneApex,
+			debug.coneDirection,
+			debug.coneHeight,
+			debug.coneRadius,
 			DirectX::SimpleMath::Color(0.2f, 1.0f, 0.2f, 1.0f));
 		m_DebugDraw.AddCapsule(
-			m_CapsuleStart,
-			m_CapsuleEnd,
-			m_CapsuleRadius,
+			debug.capsuleStart,
+			debug.capsuleEnd,
+			debug.capsuleRadius,
 			DirectX::SimpleMath::Color(0.2f, 0.6f, 1.0f, 1.0f));
 	}
 
@@ -171,6 +180,7 @@ void Game::Uninit()
 
 	// シーン内のオブジェクトを終了
 	m_Scene.Uninit();
+	m_Lighting.Uninit();
 
 	// デバッグ描画終了処理
 	m_DebugDraw.Uninit();

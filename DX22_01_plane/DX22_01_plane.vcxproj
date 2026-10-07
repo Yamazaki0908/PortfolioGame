@@ -163,18 +163,26 @@
     <ClCompile Include="..\imgui\imgui_tables.cpp" />
     <ClCompile Include="..\imgui\imgui_widgets.cpp" />
     <ClCompile Include="Application.cpp" />
+    <ClCompile Include="ApplicationWindow.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="DebugDraw.cpp" />
+    <ClCompile Include="DebugDrawShapes.cpp" />
     <ClCompile Include="Game.cpp" />
+    <ClCompile Include="GameDebugUI.cpp" />
     <ClCompile Include="input.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
       </ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Renderer.cpp" />
+    <ClCompile Include="RendererBuffers.cpp" />
+    <ClCompile Include="RendererFrame.cpp" />
+    <ClCompile Include="RendererShader.cpp" />
     <ClCompile Include="Scene.cpp" />
+    <ClCompile Include="SceneLighting.cpp" />
     <ClCompile Include="Shader.cpp" />
     <ClCompile Include="StaticModel.cpp" />
+    <ClCompile Include="StaticModelLoad.cpp" />
     <ClCompile Include="sound.cpp">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
       </ExcludedFromBuild>
@@ -195,6 +203,7 @@
     <ClInclude Include="DebugDraw.h" />
     <ClInclude Include="GameObject.h" />
     <ClInclude Include="Game.h" />
+    <ClInclude Include="GameDebugUI.h" />
     <ClInclude Include="IndexBuffer.h" />
     <ClInclude Include="input.h">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -203,6 +212,7 @@
     <ClInclude Include="main.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Scene.h" />
+    <ClInclude Include="SceneLighting.h" />
     <ClInclude Include="Shader.h" />
     <ClInclude Include="StaticModel.h" />
     <ClInclude Include="sound.h">
@@ -223,6 +233,9 @@
     <FxCompile Include="shader\staticModelPS.hlsl">
       <ShaderType>Pixel</ShaderType>
     </FxCompile>
+    <FxCompile Include="shader\litColorPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+    </FxCompile>
     <FxCompile Include="shader\staticModelVS.hlsl">
       <ShaderType>Vertex</ShaderType>
     </FxCompile>
@@ -241,6 +254,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\staticModelShared.hlsli" />
+    <None Include="shader\modelLighting.hlsli" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
