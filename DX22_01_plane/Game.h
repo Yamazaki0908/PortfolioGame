@@ -1,9 +1,10 @@
 #pragma once
 #include "Camera.h"
 #include "DebugDraw.h"
+#include "GameDebugUI.h"
 #include "Scene.h"
+#include "SceneLighting.h"
 
-class StaticModel;
 class Game
 {
 private:
@@ -12,27 +13,13 @@ private:
 	Camera  m_Camera;
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
+	SceneLighting m_Lighting;
 	Scene m_Scene;
-	StaticModel* m_StaticModel = nullptr;
 
 	// デバッグ描画
 	DebugDraw m_DebugDraw;
+	GameDebugUI m_DebugUI;
 	bool m_ImGuiInitialized = false;
-
-	// デバッグ形状のパラメータ
-	bool m_DebugDrawEnabled = true;
-	DirectX::SimpleMath::Vector3 m_SpherePosition{ -5.0f, 2.0f, 0.0f };
-	float m_SphereRadius = 2.0f;
-	DirectX::SimpleMath::Vector3 m_ConeApex{ 0.0f, 0.0f, 0.0f };
-	DirectX::SimpleMath::Vector3 m_ConeDirection{ 0.0f, 1.0f, 0.0f };
-	float m_ConeHeight = 4.0f;
-	float m_ConeRadius = 2.0f;
-	DirectX::SimpleMath::Vector3 m_CapsuleStart{ 5.0f, 1.0f, 0.0f };
-	DirectX::SimpleMath::Vector3 m_CapsuleEnd{ 5.0f, 5.0f, 0.0f };
-	float m_CapsuleRadius = 1.0f;
-	float m_LightDirection[3] = { 1.0f, -1.0f, 0.0f };
-	float m_LightColor[3] = { 1.0f, 1.0f, 1.0f };
-	float m_Ambient = 0.2f;
 
 public:
 	Game(); // コンストラクタ

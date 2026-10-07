@@ -10,6 +10,7 @@
 
 #include "GameObject.h"
 #include "Renderer.h"
+#include "SceneLighting.h"
 #include "Shader.h"
 
 class StaticModel : public GameObject
@@ -24,24 +25,12 @@ private:
 		IndexBuffer indexBuffer;
 	};
 
-	struct LightData
-	{
-		DirectX::XMFLOAT4 direction{1.0f,-1.0f,0.0f,0.0f};
-		DirectX::XMFLOAT4 color{ 1.0f,1.0f,1.0f,0.0f};
-		DirectX::XMFLOAT4 ambient{ 0.2f,0.2f,0.2f,0.0f };
-	};
-
-	LightData m_LightData;
-	Microsoft::WRL::ComPtr<ID3D11Buffer> m_LightBuffer;
+	SceneLighting* m_Lighting = nullptr;
 public:
-	explicit StaticModel(const std::string& path);
+	StaticModel(const std::string& path, SceneLighting* lighting);
 
 	void Init() override;
 	void Draw(Camera* camera) override;
-	void SetLight(
-		const DirectX::SimpleMath::Vector3& direction,
-		const DirectX::SimpleMath::Vector3& color,
-		float ambient);
 
 private:
 	std::string m_FilePath;

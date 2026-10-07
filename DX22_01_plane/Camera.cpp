@@ -22,6 +22,34 @@ void Camera::Update()
 
 }
 
+Vector3 Camera::GetPosition() const
+{
+	return m_Position;
+}
+
+Vector3 Camera::GetForward() const
+{
+	Vector3 forward = m_Target - m_Position;
+	if (forward.LengthSquared() <= 0.000001f)
+	{
+		return Vector3(0.0f, 0.0f, 1.0f);
+	}
+
+	forward.Normalize();
+	return forward;
+}
+
+void Camera::SetPose(const Vector3& position, const Vector3& target)
+{
+	if ((target - position).LengthSquared() <= 0.000001f)
+	{
+		return;
+	}
+
+	m_Position = position;
+	m_Target = target;
+}
+
 //=======================================
 //•`‰æˆ—
 //=======================================

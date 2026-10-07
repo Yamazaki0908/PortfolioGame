@@ -1,0 +1,54 @@
+#pragma once
+
+#include <SimpleMath.h>
+
+// ImGui control values for the current scene. Rendering stays in Game/DebugDraw.
+class GameDebugUI
+{
+public:
+	struct DebugDrawSettings
+	{
+		bool enabled = true;
+		DirectX::SimpleMath::Vector3 spherePosition{ -5.0f, 2.0f, 0.0f };
+		float sphereRadius = 2.0f;
+		DirectX::SimpleMath::Vector3 coneApex{ 0.0f, 0.0f, 0.0f };
+		DirectX::SimpleMath::Vector3 coneDirection{ 0.0f, 1.0f, 0.0f };
+		float coneHeight = 4.0f;
+		float coneRadius = 2.0f;
+		DirectX::SimpleMath::Vector3 capsuleStart{ 5.0f, 1.0f, 0.0f };
+		DirectX::SimpleMath::Vector3 capsuleEnd{ 5.0f, 5.0f, 0.0f };
+		float capsuleRadius = 1.0f;
+	};
+
+	struct LightingSettings
+	{
+		float direction[3] = { 1.0f, -1.0f, 0.0f };
+		float color[3] = { 0.12f, 0.12f, 0.12f };
+		float ambient = 0.04f;
+		float flashPosition[3] = { 0.0f, 6.0f, -10.0f };
+		float flashDirection[3] = { 0.0f, -0.1f, 1.0f };
+		float flashRange = 80.0f;
+		float flashInnerAngleDeg = 21.565f;
+		float flashOuterAngleDeg = 41.409f;
+		bool flashFollowCamera = true;
+		bool flashEnabled = true;
+	};
+
+	struct CameraSettings
+	{
+		bool editPose = false;
+		float position[3] = { 0.0f, 10.0f, -50.0f };
+		float target[3] = { 0.0f, 0.0f, 0.0f };
+	};
+
+	void Draw();
+
+	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
+	const LightingSettings& GetLightingSettings() const { return m_Lighting; }
+	const CameraSettings& GetCameraSettings() const { return m_CameraSettings; }
+
+private:
+	DebugDrawSettings m_DebugDraw;
+	LightingSettings m_Lighting;
+	CameraSettings m_CameraSettings;
+};

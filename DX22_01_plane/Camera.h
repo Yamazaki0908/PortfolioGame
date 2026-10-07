@@ -17,6 +17,11 @@ private:
 public:
 	void Init();
 	void Update();
+	DirectX::SimpleMath::Vector3 GetPosition() const;
+	DirectX::SimpleMath::Vector3 GetForward() const;
+	void SetPose(
+		const DirectX::SimpleMath::Vector3& position,
+		const DirectX::SimpleMath::Vector3& target);
 	void SetCamera();
 	void Uninit();
 };
