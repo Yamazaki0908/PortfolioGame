@@ -132,6 +132,11 @@ HRESULT Renderer::ResizeWindow(int width, int height)
 {
 	// スワップチェインが存在しない場合は処理しない
 	if (!m_pSwapChain)return S_FALSE;
+	// サイズ0ではバッファを作れず、後のアスペクト比計算も0除算になる
+	if (width <= 0 || height <= 0) return S_FALSE;
+
+	// ビューを解放する前に、描画先のバインドを解除する
+	m_pDeviceContext->OMSetRenderTargets(0, nullptr, nullptr);
 
 	// 既存のレンダーターゲットビューを解放
 	if (m_pRenderTargetView) {
@@ -144,13 +149,18 @@ HRESULT Renderer::ResizeWindow(int width, int height)
 		m_pDepthStencilView->Release();
 		m_pDepthStencilView = nullptr;
 	}
-
 	// スワップチェインのバッファサイズを新しいウィンドウサイズに合わせて変更
-	m_pSwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+	HRESULT resizeResult = m_pSwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
 
-	// レンダーターゲットビュー・デプスステンシルバッファ・デプスステンシルビュー作成
+	// 失敗しても描画先を失わないよう、ビューは必ず作り直す
 	HRESULT hr = CreateRenderAndDepthResources();
 	if (FAILED(hr)) return hr;
+
+	if (FAILED(resizeResult))
+	{
+		OutputDebugStringA("ResizeBuffers failed\n");
+		return resizeResult;
+	}
 
 	// ウィンドウとターゲットのアスペクト比を比較してビューポートを調整
 	float windowAspect = (float)width / (float)height;
