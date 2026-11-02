@@ -158,7 +158,12 @@ void Application::MainLoop()
     Game game;
 
     // ゲーム初期化処理
-    game.Init();
+    if (!game.Init())
+    {
+        MessageBoxA(m_hWnd, "ゲームの初期化に失敗しました。", "エラー", MB_OK | MB_ICONERROR);
+        game.Uninit();
+        return;
+    }
     
     // FPS計測用変数
    int fpsCounter = 0;

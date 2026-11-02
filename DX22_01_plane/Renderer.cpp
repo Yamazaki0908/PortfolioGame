@@ -236,7 +236,7 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 //--------------------------------------------------------------------------------------
 void Renderer::Uninit()
 {
-	m_pDeviceContext->ClearState();
+	if (m_pDeviceContext) m_pDeviceContext->ClearState();
 
 	SAFE_RELEASE(m_pWorldBuffer);
 	SAFE_RELEASE(m_pViewBuffer);
