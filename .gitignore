@@ -362,3 +362,11 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Game assets: track only files the game uses
+/DX22_01_plane/assets/font/
+/DX22_01_plane/assets/motion/
+/DX22_01_plane/assets/model/*
+!/DX22_01_plane/assets/model/fairytower/
+/DX22_01_plane/assets/texture/*
+!/DX22_01_plane/assets/texture/field002.jpg
