@@ -25,14 +25,21 @@ Game::~Game()
 }
 
 // 初期化
-void Game::Init()
+bool Game::Init()
 {
 	// 入力システム初期化
 	Input::Create();
 
 	// 描画初期化処理
-	Renderer::Init();
-	m_Lighting.Init();
+	if (FAILED(Renderer::Init()))
+	{
+		OutputDebugStringA("Renderer initialization failed\n");
+		return false;
+	}
+	if (!m_Lighting.Init())
+	{
+		return false;
+	}
 
 	// ImGui初期化。Win32は入力、DX11は描画を担当する
 	IMGUI_CHECKVERSION();
@@ -52,6 +59,8 @@ void Game::Init()
 
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
+
+	return true;
 }
 
 // 更新

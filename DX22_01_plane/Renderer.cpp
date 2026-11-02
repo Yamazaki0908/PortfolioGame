@@ -194,6 +194,10 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 	HRESULT hr = m_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&renderTarget);
 	if (FAILED(hr)) return hr;
 	if (renderTarget != nullptr) hr = m_pDevice->CreateRenderTargetView(renderTarget, NULL, &m_pRenderTargetView);
+	// バックバッファの実際のサイズを取得する
+	D3D11_TEXTURE2D_DESC backBufferDesc{};
+	renderTarget->GetDesc(&backBufferDesc);
+
 	renderTarget->Release();
 	if (FAILED(hr)) return hr;
 
@@ -201,8 +205,8 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 	// ※（デプスバッファ = 深度バッファ = Zバッファ）→奥行を判定して前後関係を正しく描画できる
 	ID3D11Texture2D* depthStencile{};
 	D3D11_TEXTURE2D_DESC textureDesc{};
-	textureDesc.Width = Application::GetWidth();   // バッファの幅をスワップチェーンに合わせる
-	textureDesc.Height = Application::GetHeight(); // バッファの高さをスワップチェーンに合わせる
+	textureDesc.Width = backBufferDesc.Width;
+	textureDesc.Height = backBufferDesc.Height;
 	textureDesc.MipLevels = 1;                            // ミップレベルは1（ミップマップは使用しない）
 	textureDesc.ArraySize = 1;                            // テクスチャの配列サイズ（通常1）
 	textureDesc.Format = DXGI_FORMAT_D16_UNORM;           // フォーマットは16ビットの深度バッファを使用
@@ -212,7 +216,7 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 	textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;     // 深度ステンシルバッファとして使用
 	textureDesc.CPUAccessFlags = 0;                       // CPUからのアクセスは不要
 	textureDesc.MiscFlags = 0;                            // その他のフラグは設定なし
-	hr = m_pDevice->CreateTexture2D(&textureDesc, NULL, &depthStencile);
+	hr = m_pDevice->CreateTexture2D(&textureDesc,NULL, &depthStencile);
 	if (FAILED(hr)) return hr;
 
 	// デプスステンシルビュー作成
@@ -220,9 +224,9 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 	depthStencilViewDesc.Format = textureDesc.Format; // デプスステンシルバッファのフォーマットを設定
 	depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D; // ビューの次元を2Dテクスチャとして設定（2Dテクスチャ用のデプスステンシルビュー）
 	depthStencilViewDesc.Flags = 0; // 特別なフラグは設定しない（デフォルトの動作）
-	if (depthStencile != nullptr)m_pDevice->CreateDepthStencilView(depthStencile, &depthStencilViewDesc, &m_pDepthStencilView);
-	if (FAILED(hr)) return hr;
+	hr = m_pDevice->CreateDepthStencilView(depthStencile, &depthStencilViewDesc, &m_pDepthStencilView);
 	depthStencile->Release();
+	if (FAILED(hr)) return hr;
 
 	return S_OK;
 }
@@ -232,7 +236,7 @@ HRESULT Renderer::CreateRenderAndDepthResources()
 //--------------------------------------------------------------------------------------
 void Renderer::Uninit()
 {
-	m_pDeviceContext->ClearState();
+	if (m_pDeviceContext) m_pDeviceContext->ClearState();
 
 	SAFE_RELEASE(m_pWorldBuffer);
 	SAFE_RELEASE(m_pViewBuffer);
