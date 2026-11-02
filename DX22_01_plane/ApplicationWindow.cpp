@@ -28,10 +28,16 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 
     case WM_CLOSE:  // 「x」ボタンが押されたら
     {
-        int res = MessageBoxA(NULL, "終了しますか？", "確認", MB_OKCANCEL);
+        // すでに確認中なら、ダイアログを重ねて出さない
+        if (isMessageBoxShowed) { break; }
+
+        // ダイアログへのフォーカス移動で最小化されないようにする
+        isMessageBoxShowed = true;
+        int res = MessageBoxA(hWnd, "終了しますか？", "確認", MB_OKCANCEL);
         if (res == IDOK) {
             DestroyWindow(hWnd);  // 「WM_DESTROY」メッセージを送る
         }
+        isMessageBoxShowed = false;
     }
     break;
 
