@@ -32,6 +32,10 @@ public:
 	void Init() override;
 	void Draw(Camera* camera) override;
 
+	// World-space box around every loaded vertex. False until a model loads.
+	bool GetWorldBounds(DirectX::SimpleMath::Vector3& outMin,
+		DirectX::SimpleMath::Vector3& outMax) const;
+
 private:
 	std::string m_FilePath;
 	Assimp::Importer m_Importer;

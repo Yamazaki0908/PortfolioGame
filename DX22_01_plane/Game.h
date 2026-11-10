@@ -4,6 +4,10 @@
 #include "GameDebugUI.h"
 #include "Scene.h"
 #include "SceneLighting.h"
+#include "Collision.h"
+
+class Player;
+class StaticModel;
 
 class Game
 {
@@ -20,6 +24,17 @@ private:
 	DebugDraw m_DebugDraw;
 	GameDebugUI m_DebugUI;
 	bool m_ImGuiInitialized = false;
+
+	// Level colliders, the player, and the forward ray shown in the debug UI
+	static constexpr float kForwardRayLength = 20.0f;
+	CollisionWorld m_Collision;
+	Player* m_Player = nullptr;
+	StaticModel* m_Tower = nullptr;
+	RaycastHit m_ForwardHit;
+	bool m_ForwardRayHit = false;
+
+	void BuildTestLevel();
+	void UpdateFollowCamera();
 
 public:
 	Game(); // コンストラクタ

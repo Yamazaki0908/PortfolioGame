@@ -1,6 +1,65 @@
 #include "GameDebugUI.h"
 
+#include "Collision.h"
+#include "Player.h"
 #include "imgui.h"
+
+void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
+{
+	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin("Player"))
+	{
+		ImGui::TextUnformatted("WASD / Arrows: move  Shift: run  C: crouch");
+
+		const auto& position = player.GetTransform().position;
+		ImGui::Text("State: %s", Player::GetMoveStateName(player.GetMoveState()));
+		ImGui::Text("Position: %.2f, %.2f, %.2f", position.x, position.y, position.z);
+		ImGui::Text("Speed: %.2f  Height: %.2f",
+			player.GetHorizontalSpeed(), player.GetCurrentHeight());
+		ImGui::Text("Grounded: %s  Stand blocked: %s",
+			player.IsGrounded() ? "yes" : "no",
+			player.IsStandBlocked() ? "yes" : "no");
+		if (forwardHit != nullptr)
+		{
+			ImGui::Text("Forward ray: hit box %d at %.2f",
+				forwardHit->boxIndex, forwardHit->distance);
+		}
+		else
+		{
+			ImGui::TextUnformatted("Forward ray: no hit");
+		}
+
+		if (ImGui::Button("Respawn"))
+		{
+			player.Respawn();
+		}
+
+		if (ImGui::CollapsingHeader("Movement"))
+		{
+			Player::Settings& settings = player.GetSettings();
+			ImGui::SliderFloat("Walk speed", &settings.walkSpeed, 0.5f, 10.0f);
+			ImGui::SliderFloat("Run speed", &settings.runSpeed, 0.5f, 15.0f);
+			ImGui::SliderFloat("Crouch speed", &settings.crouchSpeed, 0.2f, 5.0f);
+			ImGui::SliderFloat("Acceleration", &settings.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat("Gravity", &settings.gravity, 1.0f, 60.0f);
+			ImGui::SliderFloat("Radius", &settings.radius, 0.1f, 1.0f);
+			ImGui::SliderFloat("Stand height", &settings.standHeight,
+				settings.crouchHeight + 0.1f, 3.0f);
+			ImGui::SliderFloat("Crouch height", &settings.crouchHeight,
+				settings.radius * 2.0f, settings.standHeight - 0.1f);
+		}
+
+		if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox("Camera follows player", &m_PlayerView.followCamera);
+			ImGui::SliderFloat("Camera distance", &m_PlayerView.cameraDistance, 2.0f, 30.0f);
+			ImGui::SliderFloat("Camera height", &m_PlayerView.cameraHeight, 0.5f, 20.0f);
+			ImGui::Checkbox("Show colliders", &m_PlayerView.showColliders);
+			ImGui::Checkbox("Show forward ray", &m_PlayerView.showForwardRay);
+		}
+	}
+	ImGui::End();
+}
 
 void GameDebugUI::Draw()
 {

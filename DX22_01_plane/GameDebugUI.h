@@ -2,13 +2,17 @@
 
 #include <SimpleMath.h>
 
+class Player;
+struct RaycastHit;
+
 // ImGui control values for the current scene. Rendering stays in Game/DebugDraw.
 class GameDebugUI
 {
 public:
 	struct DebugDrawSettings
 	{
-		bool enabled = true;
+		// Off by default so the sample shapes do not overlap the test level.
+		bool enabled = false;
 		DirectX::SimpleMath::Vector3 spherePosition{ -5.0f, 2.0f, 0.0f };
 		float sphereRadius = 2.0f;
 		DirectX::SimpleMath::Vector3 coneApex{ 0.0f, 0.0f, 0.0f };
@@ -41,14 +45,27 @@ public:
 		float target[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
+	struct PlayerViewSettings
+	{
+		bool followCamera = true;
+		float cameraDistance = 9.0f;
+		float cameraHeight = 6.0f;
+		bool showColliders = true;
+		bool showForwardRay = true;
+	};
+
 	void Draw();
+	// forwardHit is null when the forward ray hit nothing.
+	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }
 	const CameraSettings& GetCameraSettings() const { return m_CameraSettings; }
+	const PlayerViewSettings& GetPlayerViewSettings() const { return m_PlayerView; }
 
 private:
 	DebugDrawSettings m_DebugDraw;
 	LightingSettings m_Lighting;
 	CameraSettings m_CameraSettings;
+	PlayerViewSettings m_PlayerView;
 };

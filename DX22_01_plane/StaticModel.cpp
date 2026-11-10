@@ -10,6 +10,29 @@ StaticModel::StaticModel(const std::string& path, SceneLighting* lighting)
 
 }
 
+bool StaticModel::GetWorldBounds(Vector3& outMin, Vector3& outMax) const
+{
+	const Matrix world = GetTransform().GetWorldMatrix();
+	bool found = false;
+	for (const MeshData& mesh : m_Meshes)
+	{
+		for (const VERTEX_3D& vertex : mesh.vertices)
+		{
+			const Vector3 position = Vector3::Transform(vertex.position, world);
+			if (!found)
+			{
+				outMin = position;
+				outMax = position;
+				found = true;
+				continue;
+			}
+			outMin = Vector3::Min(outMin, position);
+			outMax = Vector3::Max(outMax, position);
+		}
+	}
+	return found;
+}
+
 void StaticModel::Draw(Camera* camera)
 {
 	if (camera == nullptr || m_Meshes.empty() ||

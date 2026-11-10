@@ -232,3 +232,23 @@ void DebugDraw::AddCapsule(const Vector3& start,
 		}
 	}
 }
+
+void DebugDraw::AddBox(const Vector3& min, const Vector3& max, const Color& color)
+{
+	const Vector3 corners[8] =
+	{
+		Vector3(min.x, min.y, min.z), Vector3(max.x, min.y, min.z),
+		Vector3(max.x, min.y, max.z), Vector3(min.x, min.y, max.z),
+		Vector3(min.x, max.y, min.z), Vector3(max.x, max.y, min.z),
+		Vector3(max.x, max.y, max.z), Vector3(min.x, max.y, max.z),
+	};
+
+	// Bottom ring, top ring, then the four vertical edges.
+	for (int i = 0; i < 4; ++i)
+	{
+		const int next = (i + 1) % 4;
+		AddLine(corners[i], corners[next], color);
+		AddLine(corners[i + 4], corners[next + 4], color);
+		AddLine(corners[i], corners[i + 4], color);
+	}
+}
