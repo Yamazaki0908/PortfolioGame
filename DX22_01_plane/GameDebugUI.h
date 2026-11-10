@@ -2,7 +2,9 @@
 
 #include <SimpleMath.h>
 
+class Enemy;
 class Player;
+class WaypointGraph;
 struct RaycastHit;
 
 // ImGui control values for the current scene. Rendering stays in Game/DebugDraw.
@@ -54,18 +56,27 @@ public:
 		bool showForwardRay = true;
 	};
 
+	struct EnemyViewSettings
+	{
+		bool showWaypoints = true;
+		bool showPath = true;
+	};
+
 	void Draw();
 	// forwardHit is null when the forward ray hit nothing.
 	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
+	void DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }
 	const CameraSettings& GetCameraSettings() const { return m_CameraSettings; }
 	const PlayerViewSettings& GetPlayerViewSettings() const { return m_PlayerView; }
+	const EnemyViewSettings& GetEnemyViewSettings() const { return m_EnemyView; }
 
 private:
 	DebugDrawSettings m_DebugDraw;
 	LightingSettings m_Lighting;
 	CameraSettings m_CameraSettings;
 	PlayerViewSettings m_PlayerView;
+	EnemyViewSettings m_EnemyView;
 };

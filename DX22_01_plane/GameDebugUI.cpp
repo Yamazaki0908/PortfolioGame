@@ -1,8 +1,60 @@
 #include "GameDebugUI.h"
 
 #include "Collision.h"
+#include "Enemy.h"
 #include "Player.h"
+#include "WaypointGraph.h"
 #include "imgui.h"
+
+void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
+{
+	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin("Enemy"))
+	{
+		const auto& position = enemy.GetTransform().position;
+		ImGui::Text("Order: %s  Move: %s",
+			Enemy::GetOrderName(enemy.GetOrder()),
+			Enemy::GetMoveStatusName(enemy.GetMoveStatus()));
+		ImGui::Text("Position: %.2f, %.2f, %.2f", position.x, position.y, position.z);
+		ImGui::Text("Speed: %.2f", enemy.GetHorizontalSpeed());
+		ImGui::Text("Path: point %d / %d, %.2f left",
+			static_cast<int>(enemy.GetPathIndex()),
+			static_cast<int>(enemy.GetPath().size()),
+			enemy.GetRemainingPathLength());
+		ImGui::Text("Paths searched: %d  Last A* expanded: %d nodes",
+			enemy.GetRepathCount(), waypoints.GetLastExpandedCount());
+		ImGui::Text("Waypoints: %d nodes, %d links",
+			static_cast<int>(waypoints.GetNodes().size()), waypoints.GetLinkCount());
+
+		// Temporary orders until the perception FSM drives the enemy.
+		if (ImGui::Button("Patrol")) { enemy.SetOrder(Enemy::Order::Patrol); }
+		ImGui::SameLine();
+		if (ImGui::Button("Walk to player")) { enemy.SetOrder(Enemy::Order::WalkToPlayer); }
+		ImGui::SameLine();
+		if (ImGui::Button("Follow player")) { enemy.SetOrder(Enemy::Order::FollowPlayer); }
+		if (ImGui::Button("Stop")) { enemy.SetOrder(Enemy::Order::Stop); }
+		ImGui::SameLine();
+		if (ImGui::Button("Respawn##Enemy")) { enemy.Respawn(); }
+
+		if (ImGui::CollapsingHeader("Movement##Enemy"))
+		{
+			Enemy::Settings& settings = enemy.GetSettings();
+			ImGui::SliderFloat("Walk speed##Enemy", &settings.walkSpeed, 0.5f, 8.0f);
+			ImGui::SliderFloat("Chase speed##Enemy", &settings.chaseSpeed, 0.5f, 10.0f);
+			ImGui::SliderFloat("Acceleration##Enemy", &settings.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat("Turn speed##Enemy", &settings.turnSpeed, 1.0f, 30.0f);
+			ImGui::SliderFloat("Repath interval", &settings.repathInterval, 0.1f, 3.0f);
+			ImGui::SliderFloat("Patrol wait", &settings.patrolWait, 0.0f, 5.0f);
+		}
+
+		if (ImGui::CollapsingHeader("View##Enemy", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox("Show waypoints", &m_EnemyView.showWaypoints);
+			ImGui::Checkbox("Show path", &m_EnemyView.showPath);
+		}
+	}
+	ImGui::End();
+}
 
 void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 {
