@@ -40,6 +40,10 @@ public:
 		const DirectX::SimpleMath::Color& color,
 		int segments = 16);
 
+	void AddBox(const DirectX::SimpleMath::Vector3& min,
+		const DirectX::SimpleMath::Vector3& max,
+		const DirectX::SimpleMath::Color& color);
+
 	void AddCapsule(const DirectX::SimpleMath::Vector3& start,
 		const DirectX::SimpleMath::Vector3& end,
 		float radius,

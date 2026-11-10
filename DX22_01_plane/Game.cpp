@@ -1,5 +1,7 @@
 #include "Game.h"
 #include "Application.h"
+#include "BoxObject.h"
+#include "Player.h"
 #include "Renderer.h"
 #include "StaticModel.h"
 #include "TestPlane.h"
@@ -14,8 +16,9 @@ Game::Game()
 	// シーンの構成はGameの初期化時ではなく、オブジェクト生成時に決める
 	// GPUリソースの生成はScene::Init()で行うため、ここでは生成だけに留める
 	m_Scene.AddObject<TestPlane>(&m_Lighting);
-	m_Scene.AddObject<StaticModel>(
+	m_Tower = m_Scene.AddObject<StaticModel>(
 		"assets/model/fairytower/FairyTower.fbx", &m_Lighting);
+	BuildTestLevel();
 }
 
 // デストラクタ
@@ -57,6 +60,17 @@ bool Game::Init()
 	// シーン内のオブジェクトを初期化
 	m_Scene.Init();
 
+	// The tower's size is only known after loading, so its collider is added here.
+	DirectX::SimpleMath::Vector3 towerMin;
+	DirectX::SimpleMath::Vector3 towerMax;
+	if (m_Tower != nullptr && m_Tower->GetWorldBounds(towerMin, towerMax))
+	{
+		AABB towerBox;
+		towerBox.min = towerMin;
+		towerBox.max = towerMax;
+		m_Collision.AddBox(towerBox);
+	}
+
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
 
@@ -74,7 +88,26 @@ void Game::Update()
 	m_Camera.Update();
 
 	// シーン内の全オブジェクトを更新
+	// Movement is camera-relative and pauses while ImGui is using the keyboard.
+	if (m_Player != nullptr)
+	{
+		m_Player->SetMoveBasis(m_Camera.GetForward());
+		m_Player->SetInputEnabled(
+			!(m_ImGuiInitialized && ImGui::GetIO().WantCaptureKeyboard));
+	}
+
 	m_Scene.Update();
+
+	if (m_Player != nullptr)
+	{
+		m_ForwardRayHit = m_Collision.Raycast(
+			m_Player->GetEyePosition(),
+			m_Player->GetFacing(),
+			kForwardRayLength,
+			&m_ForwardHit);
+	}
+
+	UpdateFollowCamera();
 }
 
 // 描画
@@ -91,6 +124,11 @@ void Game::Draw()
 		ImGui::NewFrame();
 
 		m_DebugUI.Draw();
+		if (m_Player != nullptr)
+		{
+			m_DebugUI.DrawPlayer(
+				*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+		}
 	}
 
 	const auto& cameraDebug = m_DebugUI.GetCameraSettings();
@@ -168,6 +206,35 @@ void Game::Draw()
 	}
 
 	// デバッグ描画
+	const auto& playerView = m_DebugUI.GetPlayerViewSettings();
+	if (playerView.showColliders)
+	{
+		for (const AABB& box : m_Collision.GetBoxes())
+		{
+			m_DebugDraw.AddBox(box.min, box.max,
+				DirectX::SimpleMath::Color(1.0f, 0.85f, 0.2f, 1.0f));
+		}
+	}
+	if (m_Player != nullptr)
+	{
+		m_Player->AddDebugShapes(m_DebugDraw);
+		if (playerView.showForwardRay)
+		{
+			const DirectX::SimpleMath::Vector3 origin = m_Player->GetEyePosition();
+			const DirectX::SimpleMath::Vector3 end = m_ForwardRayHit
+				? m_ForwardHit.point
+				: origin + m_Player->GetFacing() * kForwardRayLength;
+			const DirectX::SimpleMath::Color rayColor = m_ForwardRayHit
+				? DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f)
+				: DirectX::SimpleMath::Color(0.6f, 0.6f, 0.6f, 1.0f);
+			m_DebugDraw.AddLine(origin, end, rayColor);
+			if (m_ForwardRayHit)
+			{
+				m_DebugDraw.AddSphere(end, 0.08f, rayColor, 8, 4);
+			}
+		}
+	}
+
 	m_DebugDraw.Draw(&m_Camera);
 
 	if (m_ImGuiInitialized)
@@ -210,4 +277,68 @@ void Game::Uninit()
 	Input::Release();
 }
 
+// Test room for W4: outer walls, obstacles to slide along, and a low beam
+// that can only be passed while crouching.
+void Game::BuildTestLevel()
+{
+	using DirectX::SimpleMath::Color;
+	using DirectX::SimpleMath::Vector3;
 
+	auto makeBox = [](const Vector3& min, const Vector3& max)
+	{
+		AABB box;
+		box.min = min;
+		box.max = max;
+		return box;
+	};
+	auto addBox = [&](const Vector3& min, const Vector3& max, const Color& color)
+	{
+		m_Scene.AddObject<BoxObject>(makeBox(min, max), color, &m_Lighting, &m_Collision);
+	};
+
+	// Floor collider under TestPlane (20 x 20, top at y = 0).
+	m_Collision.AddBox(makeBox(Vector3(-10.0f, -1.0f, -10.0f), Vector3(10.0f, 0.0f, 10.0f)));
+
+	const Color wallColor(0.55f, 0.55f, 0.6f, 1.0f);
+	const Color propColor(0.6f, 0.45f, 0.3f, 1.0f);
+	const float wallHeight = 3.0f;
+
+	// Outer walls
+	addBox(Vector3(-10.0f, 0.0f, 9.6f), Vector3(10.0f, wallHeight, 10.0f), wallColor);
+	addBox(Vector3(-10.0f, 0.0f, -10.0f), Vector3(10.0f, wallHeight, -9.6f), wallColor);
+	addBox(Vector3(-10.0f, 0.0f, -9.6f), Vector3(-9.6f, wallHeight, 9.6f), wallColor);
+	addBox(Vector3(9.6f, 0.0f, -9.6f), Vector3(10.0f, wallHeight, 9.6f), wallColor);
+
+	// The tower fills the middle (about -4.3 to 4.3 on x and z), so obstacles
+	// sit in the open space around it.
+
+	// A pillar and a low crate to walk around and slide along
+	addBox(Vector3(-7.5f, 0.0f, 5.0f), Vector3(-6.0f, wallHeight, 6.5f), wallColor);
+	addBox(Vector3(-8.0f, 0.0f, -7.0f), Vector3(-5.0f, 0.9f, -6.0f), propColor);
+
+	// Crouch passage on the east side: the beam's underside is at 1.2, below
+	// standing height (1.8) but above crouching height (1.0). The inner post
+	// leaves no gap to the tower, so the only way through is under the beam.
+	addBox(Vector3(4.6f, 0.0f, 1.0f), Vector3(5.0f, 1.2f, 3.0f), propColor);
+	addBox(Vector3(9.2f, 0.0f, 1.0f), Vector3(9.6f, 1.2f, 3.0f), propColor);
+	addBox(Vector3(4.6f, 1.2f, 1.0f), Vector3(9.6f, 1.6f, 3.0f), propColor);
+
+	m_Player = m_Scene.AddObject<Player>(&m_Collision, Vector3(0.0f, 0.0f, -7.0f));
+}
+
+// Keeps the camera behind and above the player until W5 adds camera volumes.
+void Game::UpdateFollowCamera()
+{
+	const auto& view = m_DebugUI.GetPlayerViewSettings();
+	if (m_Player == nullptr || !view.followCamera ||
+		m_DebugUI.GetCameraSettings().editPose)
+	{
+		return;
+	}
+
+	const DirectX::SimpleMath::Vector3 target =
+		m_Player->GetTransform().position + DirectX::SimpleMath::Vector3(0.0f, 1.0f, 0.0f);
+	const DirectX::SimpleMath::Vector3 eye = target +
+		DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
+	m_Camera.SetPose(eye, target);
+}
