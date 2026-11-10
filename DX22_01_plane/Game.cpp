@@ -1,6 +1,7 @@
 #include "Game.h"
 #include "Application.h"
 #include "BoxObject.h"
+#include "Enemy.h"
 #include "Player.h"
 #include "Renderer.h"
 #include "StaticModel.h"
@@ -71,6 +72,11 @@ bool Game::Init()
 		m_Collision.AddBox(towerBox);
 	}
 
+	if (m_Enemy != nullptr)
+	{
+		m_Waypoints.Build(m_Collision, m_Enemy->GetAgent(), kWaypointLinkDistance);
+	}
+
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
 
@@ -128,6 +134,10 @@ void Game::Draw()
 		{
 			m_DebugUI.DrawPlayer(
 				*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+		}
+		if (m_Enemy != nullptr)
+		{
+			m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
 		}
 	}
 
@@ -235,6 +245,16 @@ void Game::Draw()
 		}
 	}
 
+	const auto& enemyView = m_DebugUI.GetEnemyViewSettings();
+	if (enemyView.showWaypoints)
+	{
+		m_Waypoints.AddDebugShapes(m_DebugDraw);
+	}
+	if (m_Enemy != nullptr)
+	{
+		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath);
+	}
+
 	m_DebugDraw.Draw(&m_Camera);
 
 	if (m_ImGuiInitialized)
@@ -324,6 +344,30 @@ void Game::BuildTestLevel()
 	addBox(Vector3(4.6f, 1.2f, 1.0f), Vector3(9.6f, 1.6f, 3.0f), propColor);
 
 	m_Player = m_Scene.AddObject<Player>(&m_Collision, Vector3(0.0f, 0.0f, -7.0f));
+
+	// Waypoints in the open floor around the tower. The crouch passage is too
+	// low for the enemy, so going between the east corners means walking all
+	// the way around the west side.
+	const Vector3 waypoints[] =
+	{
+		{ -8.8f, 0.0f, -8.4f }, { -3.0f, 0.0f, -8.0f }, { 3.0f, 0.0f, -8.0f }, { 7.5f, 0.0f, -7.5f },
+		{ -8.8f, 0.0f, -4.5f }, { -6.8f, 0.0f, -2.0f }, { -6.8f, 0.0f, 2.5f },
+		{ -8.6f, 0.0f, 5.7f }, { -5.2f, 0.0f, 5.7f },
+		{ -8.0f, 0.0f, 8.4f }, { -3.0f, 0.0f, 8.0f }, { 3.0f, 0.0f, 8.0f }, { 7.5f, 0.0f, 7.5f },
+		{ 7.5f, 0.0f, 4.5f }, { 7.5f, 0.0f, -0.5f },
+	};
+	for (const Vector3& point : waypoints)
+	{
+		m_Waypoints.AddNode(point);
+	}
+
+	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, Vector3(7.5f, 0.0f, 6.0f));
+	m_Enemy->SetPlayer(m_Player);
+	m_Enemy->SetPatrolRoute({
+		Vector3(7.5f, 0.0f, 6.0f),
+		Vector3(7.5f, 0.0f, -3.0f),
+		Vector3(-8.5f, 0.0f, 7.5f),
+	});
 }
 
 // Keeps the camera behind and above the player until W5 adds camera volumes.

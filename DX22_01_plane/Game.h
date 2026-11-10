@@ -5,7 +5,9 @@
 #include "Scene.h"
 #include "SceneLighting.h"
 #include "Collision.h"
+#include "WaypointGraph.h"
 
+class Enemy;
 class Player;
 class StaticModel;
 
@@ -32,6 +34,12 @@ private:
 	StaticModel* m_Tower = nullptr;
 	RaycastHit m_ForwardHit;
 	bool m_ForwardRayHit = false;
+
+	// Points the enemy finds its way along. Links are built in Init, once
+	// every collider (including the tower) is known.
+	static constexpr float kWaypointLinkDistance = 7.5f;
+	WaypointGraph m_Waypoints;
+	Enemy* m_Enemy = nullptr;
 
 	void BuildTestLevel();
 	void UpdateFollowCamera();
