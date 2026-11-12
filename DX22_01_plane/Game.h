@@ -27,23 +27,23 @@ private:
 	GameDebugUI m_DebugUI;
 	bool m_ImGuiInitialized = false;
 
-	// Level colliders, the player, and the forward ray shown in the debug UI
-	static constexpr float kForwardRayLength = 20.0f;
+	// ステージの当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
+	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
 	CollisionWorld m_Collision;
 	Player* m_Player = nullptr;
-	StaticModel* m_Tower = nullptr;
+	StaticModel* m_Tower = nullptr; // 塔のモデル(読み込んだ後に大きさから当たり判定を作る)
 	RaycastHit m_ForwardHit;
 	bool m_ForwardRayHit = false;
 
-	// Points the enemy finds its way along. Links are built in Init, once
-	// every collider (including the tower) is known.
+	// 敵が道を探すためのウェイポイント。地点はコンストラクタで置き、リンク(つながり)は
+	// 塔を含めたすべての当たり判定がそろった Init で作る。
 	static constexpr float kWaypointLinkDistance = 7.5f;
 	WaypointGraph m_Waypoints;
 	Enemy* m_Enemy = nullptr;
 
-	void BuildTestLevel();
-	void UpdateFollowCamera();
-	void UpdateLighting();
+	void BuildTestLevel();     // テスト用の部屋を作る
+	void UpdateFollowCamera(); // プレイヤーの後ろを追いかけるカメラ(仮)
+	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 
 public:
 	Game(); // コンストラクタ

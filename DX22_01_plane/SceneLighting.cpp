@@ -90,6 +90,7 @@ bool SceneLighting::Bind() const
 		return false;
 	}
 
+	// CPU の値を GPU の定数バッファへコピーし、ピクセルシェーダーの 0 番(b0)にセットする
 	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
 	context->UpdateSubresource(m_Buffer.Get(), 0, nullptr, &m_Data, 0, 0);
 	ID3D11Buffer* buffer = m_Buffer.Get();
@@ -102,6 +103,7 @@ void SceneLighting::SetLight(
 	const Vector3& color,
 	float ambient)
 {
+	// 長さ 0 の向きは意味がないので、そのときは前の向きのままにする
 	if (direction.LengthSquared() > 0.000001f)
 	{
 		m_Data.direction = DirectX::XMFLOAT4(
@@ -138,12 +140,14 @@ void SceneLighting::SetFlashRange(float range)
 void SceneLighting::SetFlashConeAngles(
 	float innerDegrees, float outerDegrees)
 {
+	// 内側 < 外側 < 90 度 でないとおかしな光になるので、そのときは変えない
 	if (innerDegrees <= 0.0f ||
 		outerDegrees >= 90.0f ||
 		innerDegrees >= outerDegrees)
 	{
 		return;
 	}
+	// シェーダーでは「光の向きとの内積(= cos)」と比べるので、角度を cos にして送る
 	m_Data.flashParams.y =
 		std::cos(DirectX::XMConvertToRadians(outerDegrees));
 	m_Data.flashParams.z =
@@ -152,6 +156,7 @@ void SceneLighting::SetFlashConeAngles(
 
 void SceneLighting::SetFlashEnabled(bool enabled)
 {
+	// 消すときは色を 0(黒)にする。シェーダー側は何も変えずに「光が足されない」状態になる。
 	m_Data.flashColor = enabled
 		? DirectX::XMFLOAT4(2.0f, 1.9f, 1.6f, 0.0f)
 		: DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);

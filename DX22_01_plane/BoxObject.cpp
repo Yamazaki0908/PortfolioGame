@@ -1,4 +1,4 @@
-#include "BoxObject.h"
+﻿#include "BoxObject.h"
 
 #include <cmath>
 
@@ -14,9 +14,11 @@ BoxObject::BoxObject(const AABB& bounds, const Color& color,
 	SceneLighting* lighting, CollisionWorld* collision)
 	: m_Color(color), m_Lighting(lighting)
 {
+	// min と max が逆に渡されても大丈夫なように、軸ごとに小さい方・大きい方へそろえる
 	m_Bounds.min = Vector3::Min(bounds.min, bounds.max);
 	m_Bounds.max = Vector3::Max(bounds.min, bounds.max);
 
+	// 見た目と同じ箱を当たり判定にも登録する
 	if (collision != nullptr)
 	{
 		collision->AddBox(m_Bounds);
@@ -33,24 +35,28 @@ void BoxObject::Init()
 	const Vector3 center = m_Bounds.GetCenter();
 	const Vector3 extents = m_Bounds.GetExtents();
 
-	// Each face gets its own 4 vertices so normals stay flat per face.
+	// 面ごとに別々の 4 頂点を持たせる。角の頂点を 3 つの面で共有すると、
+	// 法線(面の向き)が混ざってライティングが丸く見えてしまうため。
+	// normal = 面の向き、u と v = その面の上で横と縦に伸びる向き
 	struct Face { Vector3 normal; Vector3 u; Vector3 v; };
 	const Face faces[6] =
 	{
-		{ Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0) },
-		{ Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0) },
-		{ Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1) },
-		{ Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1) },
-		{ Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0) },
-		{ Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 1, 0) },
+		{ Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0) },  // +x の面
+		{ Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0) }, // -x の面
+		{ Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1) },  // 上の面
+		{ Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1) }, // 下の面
+		{ Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0) },  // +z の面
+		{ Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 1, 0) }, // -z の面
 	};
 
 	m_Vertices.clear();
 	m_Indices.clear();
 	for (const Face& face : faces)
 	{
+		// 面の中心 = 箱の中心から法線の向きへ、大きさの半分だけ進んだ所
 		const Vector3 faceCenter =
 			center + face.normal * std::fabs(face.normal.Dot(extents));
+		// 面の中心から角までの横・縦の距離
 		const Vector3 u = face.u * face.u.Dot(extents);
 		const Vector3 v = face.v * face.v.Dot(extents);
 		const Vector3 corners[4] =
@@ -72,8 +78,9 @@ void BoxObject::Init()
 			m_Vertices.push_back(vertex);
 		}
 
-		// Back faces are culled, so the winding must face outward. Check it
-		// instead of hand-ordering all six faces.
+		// 裏面は描かない設定(カリング)なので、三角形の頂点の並び順を
+		// 外から見て表になるようにしないと面が消える。6 面それぞれ手で並べる代わりに、
+		// 外積で今の並びの向きを調べて、逆なら並びを入れ替える。
 		const Vector3 winding =
 			(corners[1] - corners[0]).Cross(corners[2] - corners[0]);
 		if (winding.Dot(face.normal) > 0.0f)
@@ -90,12 +97,14 @@ void BoxObject::Init()
 
 	m_VertexBuffer.Create(m_Vertices);
 	m_IndexBuffer.Create(m_Indices);
+	// 頂点シェーダーはモデルと共通、ピクセルシェーダーは頂点の色にライトを掛けるもの
 	m_Shader.Create("shader/staticModelVS.hlsl", "shader/litColorPS.hlsl");
 	m_Ready = true;
 }
 
 void BoxObject::Draw(Camera* camera)
 {
+	// ライトの定数バッファを GPU に送れなければ描かない
 	if (!m_Ready || camera == nullptr ||
 		m_Lighting == nullptr || !m_Lighting->Bind())
 	{
@@ -104,7 +113,7 @@ void BoxObject::Draw(Camera* camera)
 
 	camera->SetCamera();
 
-	// Vertices are already in world space.
+	// 頂点はもうワールド座標で作ってあるので、ワールド行列は「何もしない」単位行列
 	Matrix worldMatrix = Matrix::Identity;
 	Renderer::SetWorldMatrix(&worldMatrix);
 

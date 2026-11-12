@@ -1,4 +1,4 @@
-#include "Collision.h"
+﻿#include "Collision.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -8,23 +8,29 @@ using DirectX::SimpleMath::Vector3;
 
 namespace
 {
+	// ほぼ 0 とみなす小さな値(0 での割り算を防ぐ)
 	constexpr float kEpsilon = 0.000001f;
 
-	// Extra distance added when pushing out, so the next test starts just
-	// outside the surface instead of exactly on it.
+	// 押し出すときに少しだけ余分に離す距離。
+	// ぴったり表面の上に置くと、次の判定でまた「めり込んでいる」と判定されやすいため。
 	constexpr float kSkinWidth = 0.0001f;
 
-	// Contacts whose normal points this much up count as standing on ground.
+	// 押し出す向き(法線)の y がこれより大きければ「床に立っている」とみなす。
+	// 0.7 は約 45 度。これより急な面は壁として扱う。
 	constexpr float kGroundNormalY = 0.7f;
 
+	// めり込み解消を何回まで繰り返すか(角で 2 つの箱に同時に当たったときなど)
 	constexpr int kMaxResolveIterations = 4;
+	// 1 回の移動を最大で何分割するか(すごく速い移動でも処理が重くなりすぎないように)
 	constexpr int kMaxMoveSteps = 64;
 
+	// ベクトルの x / y / z を番号(0 / 1 / 2)で取り出す。軸ごとのループで使う。
 	float GetAxis(const Vector3& v, int axis)
 	{
 		return axis == 0 ? v.x : (axis == 1 ? v.y : v.z);
 	}
 
+	// 指定した軸の向きの単位ベクトルを作る(例: axis=1, sign=-1 なら (0, -1, 0))
 	Vector3 AxisVector(int axis, float sign)
 	{
 		Vector3 v(0.0f, 0.0f, 0.0f);
@@ -37,6 +43,8 @@ namespace
 
 namespace Collision
 {
+	// 線分 start〜end の上で、point に一番近い点を返す。
+	// point を線分の向きに投影して、その位置を 0〜1 の範囲に収めている。
 	Vector3 ClosestPointOnSegment(
 		const Vector3& start, const Vector3& end, const Vector3& point)
 	{
@@ -44,14 +52,17 @@ namespace Collision
 		const float lengthSquared = segment.LengthSquared();
 		if (lengthSquared < kEpsilon)
 		{
-			return start;
+			return start; // 線分の長さがほぼ 0(点と同じ)
 		}
 
+		// t = 0 なら start、t = 1 なら end
 		const float t = std::clamp(
 			(point - start).Dot(segment) / lengthSquared, 0.0f, 1.0f);
 		return start + segment * t;
 	}
 
+	// 箱の中(表面を含む)で point に一番近い点を返す。
+	// 軸ごとに box.min〜box.max の範囲に収めるだけでよい(箱が軸にそろっているため)。
 	Vector3 ClosestPointOnAABB(const AABB& box, const Vector3& point)
 	{
 		return Vector3(
@@ -60,12 +71,14 @@ namespace Collision
 			std::clamp(point.z, box.min.z, box.max.z));
 	}
 
+	// カプセルと箱が重なっているかを調べる。
+	// カプセルは「線分を radius だけ太らせた形」なので、
+	// 線分と箱の一番近い 2 点の距離が radius より短ければ重なっている。
 	bool CapsuleVsAABB(
 		const Capsule& capsule, const AABB& box, CollisionContact* contact)
 	{
-		// Find the closest pair of points between the segment and the box by
-		// projecting back and forth. Both shapes are convex, so this converges
-		// quickly; a few rounds are enough for character-sized capsules.
+		// 線分上の点 → 箱の上の一番近い点 → 線分上の一番近い点 … と交互に求めると、
+		// 両方とも凸な形なので一番近い 2 点にすぐ近づく。キャラクターの大きさなら 4〜5 回で十分。
 		Vector3 onSegment = ClosestPointOnSegment(
 			capsule.start, capsule.end, box.GetCenter());
 		Vector3 onBox = ClosestPointOnAABB(box, onSegment);
@@ -76,6 +89,7 @@ namespace Collision
 			onBox = ClosestPointOnAABB(box, onSegment);
 		}
 
+		// 2 点の距離が半径以上なら離れている(平方根を取らずに 2 乗どうしで比べる)
 		const Vector3 separation = onSegment - onBox;
 		const float distanceSquared = separation.LengthSquared();
 		const float radius = capsule.radius;
@@ -84,6 +98,7 @@ namespace Collision
 			return false;
 		}
 
+		// 重なっているかだけ知りたいとき(contact が null)はここで終わり
 		if (contact == nullptr)
 		{
 			return true;
@@ -91,22 +106,26 @@ namespace Collision
 
 		if (distanceSquared > kEpsilon * kEpsilon)
 		{
+			// 箱から線分へ向かう向きに、足りない分(半径 - 距離)だけ押し出せばよい
 			const float distance = std::sqrt(distanceSquared);
 			contact->normal = separation / distance;
 			contact->depth = radius - distance;
 			return true;
 		}
 
-		// The segment itself is inside the box. Push out along the box axis
-		// that needs the shortest move.
+		// 線分そのものが箱の中に入っている(距離が 0 で向きが決まらない)。
+		// x / y / z の 6 方向それぞれについて「外に出るのに必要な距離」を計算し、
+		// 一番短く済む方向へ押し出す。
 		float bestDepth = FLT_MAX;
 		for (int axis = 0; axis < 3; ++axis)
 		{
+			// この軸で見たカプセルの範囲(線分の両端 ± 半径)
 			const float capsuleMin =
 				(std::min)(GetAxis(capsule.start, axis), GetAxis(capsule.end, axis)) - radius;
 			const float capsuleMax =
 				(std::max)(GetAxis(capsule.start, axis), GetAxis(capsule.end, axis)) + radius;
 
+			// + 方向へ押し出すなら、カプセルの下端が箱の上端を越えるまで
 			const float pushPositive = GetAxis(box.max, axis) - capsuleMin;
 			if (pushPositive < bestDepth)
 			{
@@ -114,6 +133,7 @@ namespace Collision
 				contact->normal = AxisVector(axis, 1.0f);
 			}
 
+			// - 方向へ押し出すなら、カプセルの上端が箱の下端を下回るまで
 			const float pushNegative = capsuleMax - GetAxis(box.min, axis);
 			if (pushNegative < bestDepth)
 			{
@@ -125,6 +145,7 @@ namespace Collision
 		return true;
 	}
 
+	// レイ(origin から direction へ伸びる半直線)と箱が当たるかを調べる。
 	bool RayVsAABB(
 		const Vector3& origin,
 		const Vector3& direction,
@@ -133,9 +154,11 @@ namespace Collision
 		float& outDistance,
 		Vector3& outNormal)
 	{
-		// Slab test: intersect the ray with the three pairs of parallel planes.
-		float tEnter = 0.0f;
-		float tExit = maxDistance;
+		// スラブ法: 箱を「x の 2 枚の面の間」「y の 2 枚の面の間」「z の 2 枚の面の間」
+		// という 3 つの板(スラブ)の重なりと考える。
+		// レイが 3 つの板すべての中にいる区間 [tEnter, tExit] があれば当たっている。
+		float tEnter = 0.0f;       // 箱に入る距離(3 つの板に入る距離のうち一番遠いもの)
+		float tExit = maxDistance; // 箱から出る距離(3 つの板から出る距離のうち一番近いもの)
 		bool entered = false;
 		Vector3 enterNormal(0.0f, 0.0f, 0.0f);
 
@@ -148,6 +171,7 @@ namespace Collision
 
 			if (std::fabs(d) < kEpsilon)
 			{
+				// この軸の向きに進まないレイ。始点が板の外なら絶対に当たらない
 				if (o < boxMin || o > boxMax)
 				{
 					return false;
@@ -155,12 +179,14 @@ namespace Collision
 				continue;
 			}
 
+			// この軸の 2 枚の面に届く距離
 			float tNear = (boxMin - o) / d;
 			float tFar = (boxMax - o) / d;
-			// Moving in +axis enters through the min face, whose normal is -axis.
+			// + 方向に進むレイは min 側の面から入る。その面の法線は - 方向。
 			Vector3 nearNormal = AxisVector(axis, -1.0f);
 			if (tNear > tFar)
 			{
+				// - 方向に進むレイは max 側の面から入る
 				std::swap(tNear, tFar);
 				nearNormal = AxisVector(axis, 1.0f);
 			}
@@ -168,16 +194,17 @@ namespace Collision
 			if (tNear > tEnter)
 			{
 				tEnter = tNear;
-				enterNormal = nearNormal;
+				enterNormal = nearNormal; // 最後に入った板の面が、当たった面
 				entered = true;
 			}
 			tExit = (std::min)(tExit, tFar);
 			if (tEnter > tExit)
 			{
-				return false;
+				return false; // 入る前に出てしまう = 当たっていない
 			}
 		}
 
+		// 始点がもともと箱の中にある場合は「当たった」と扱わない
 		if (!entered)
 		{
 			return false;
@@ -191,6 +218,7 @@ namespace Collision
 
 int CollisionWorld::AddBox(const AABB& box)
 {
+	// min と max が逆に渡されても大丈夫なように、軸ごとに小さい方・大きい方へそろえる
 	AABB sorted;
 	sorted.min = Vector3::Min(box.min, box.max);
 	sorted.max = Vector3::Max(box.min, box.max);
@@ -216,6 +244,8 @@ bool CollisionWorld::Raycast(
 	}
 	dir.Normalize();
 
+	// 全部の箱と調べて、一番近くで当たったものを返す。
+	// 調べる最大距離を「今までで一番近い距離」に縮めていくので、遠い箱はすぐ外れる。
 	bool found = false;
 	float nearest = maxDistance;
 	for (std::size_t i = 0; i < m_Boxes.size(); ++i)
@@ -241,6 +271,7 @@ bool CollisionWorld::Raycast(
 
 bool CollisionWorld::OverlapCapsule(const Capsule& capsule) const
 {
+	// どれか 1 つの箱とでも重なっていれば true
 	for (const AABB& box : m_Boxes)
 	{
 		if (Collision::CapsuleVsAABB(capsule, box, nullptr))
@@ -254,6 +285,8 @@ bool CollisionWorld::OverlapCapsule(const Capsule& capsule) const
 Capsule CollisionWorld::MakeUprightCapsule(
 	const Vector3& feetPosition, float radius, float height)
 {
+	// 足元から height の高さまでの、まっすぐ立ったカプセルを作る。
+	// 線分の下端は足元から radius 上(下の半球の中心)、上端は頭から radius 下。
 	Capsule capsule;
 	capsule.radius = radius;
 	capsule.start = feetPosition + Vector3(0.0f, radius, 0.0f);
@@ -271,7 +304,8 @@ CollisionWorld::MoveResult CollisionWorld::MoveCapsule(
 	MoveResult result;
 	result.position = feetPosition;
 
-	// Split long moves so one step never jumps past a thin wall.
+	// 大きな移動を一度にすると、薄い壁を飛び越えてすり抜けてしまう。
+	// そこで 1 歩が半径の半分以下になるように分割して、1 歩ごとにめり込みを直す。
 	const float maxStep = (std::max)(radius * 0.5f, 0.01f);
 	const int steps = std::clamp(
 		static_cast<int>(std::ceil(delta.Length() / maxStep)), 1, kMaxMoveSteps);
@@ -288,6 +322,7 @@ CollisionWorld::MoveResult CollisionWorld::MoveCapsule(
 void CollisionWorld::ResolvePenetration(
 	MoveResult& result, float radius, float height) const
 {
+	// 押し出した結果、別の箱にめり込むこともあるので、何も押し出さなくなるまで繰り返す
 	for (int iteration = 0; iteration < kMaxResolveIterations; ++iteration)
 	{
 		bool pushed = false;
@@ -301,11 +336,12 @@ void CollisionWorld::ResolvePenetration(
 				continue;
 			}
 
-			// Pushing out along the contact normal removes only the part of the
-			// move that goes into the surface, which makes the capsule slide.
+			// 面の向き(法線)に押し出すと、面にめり込む方向の動きだけが打ち消され、
+			// 面に沿った方向の動きは残る。これで「壁に沿って滑る」動きになる。
 			result.position += contact.normal * (contact.depth + kSkinWidth);
 			pushed = true;
 
+			// 押し出した向きで、床・天井・壁のどれに当たったかを分ける
 			if (contact.normal.y > kGroundNormalY)
 			{
 				result.grounded = true;

@@ -5,21 +5,32 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
-// One set of lights is shared by every object in the current scene.
+// =============================================================================
+// シーンのライト
+//
+// 環境光・平行光・懐中電灯(スポットライト)の値を 1 つにまとめて持ち、
+// 定数バッファで GPU のシェーダー(shader/modelLighting.hlsli)へ送る。
+// シーンのすべてのオブジェクトが同じ 1 つのライトを共有する。
+// =============================================================================
 class SceneLighting
 {
 public:
+	// 定数バッファ(GPU に送るためのメモリ)を作る
 	bool Init();
 	void Uninit();
+	// 今の値を GPU に送り、ピクセルシェーダーの b0 にセットする。描く前に毎回呼ぶ。
 	bool Bind() const;
 
+	// 平行光(太陽や月のような、どこでも同じ向きの光)の向き・色と、環境光の明るさ
 	void SetLight(
 		const DirectX::SimpleMath::Vector3& direction,
 		const DirectX::SimpleMath::Vector3& color,
 		float ambient);
+	// ---- 懐中電灯 ----
 	void SetFlashPosition(const DirectX::SimpleMath::Vector3& position);
 	void SetFlashDirection(const DirectX::SimpleMath::Vector3& direction);
-	void SetFlashRange(float range);
+	void SetFlashRange(float range); // 光が届く距離
+	// 円錐の内側の角度まではまっすぐ明るく、外側の角度に向かってなめらかに暗くなる
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
 
@@ -39,6 +50,9 @@ public:
 	bool IsFlashEnabled() const;
 
 private:
+	// GPU に送るデータ。シェーダーの cbuffer LightBuffer と同じ並び・同じ大きさにすること。
+	// float4(16 バイト)単位でそろえないと、GPU 側で値がずれて読まれる。
+	// w(4 つ目の値)は使っていない。
 	struct alignas(16) LightData
 	{
 		DirectX::XMFLOAT4 direction{ 1.0f, -1.0f, 0.0f, 0.0f };
@@ -47,13 +61,14 @@ private:
 		DirectX::XMFLOAT4 flashPosition{ 0.0f, 6.0f, -10.0f, 0.0f };
 		DirectX::XMFLOAT4 flashDirection{ 0.0f, -0.1f, 1.0f, 0.0f };
 		DirectX::XMFLOAT4 flashColor{ 2.0f, 1.9f, 1.6f, 0.0f };
-		// x = range, y = outer cone cosine, z = inner cone cosine
+		// x = 届く距離、y = 外側の角度の cos、z = 内側の角度の cos
+		// (シェーダーで毎回角度を計算しなくて済むように、cos にしてから送る)
 		DirectX::XMFLOAT4 flashParams{ 80.0f, 0.75f, 0.93f, 0.0f };
 	};
 
 	static_assert(sizeof(LightData) % 16 == 0,
 		"D3D11 constant buffers require 16-byte alignment");
 
-	LightData m_Data;
-	Microsoft::WRL::ComPtr<ID3D11Buffer> m_Buffer;
+	LightData m_Data;                              // CPU 側の値(Set〜 で書き換える)
+	Microsoft::WRL::ComPtr<ID3D11Buffer> m_Buffer; // GPU 側の定数バッファ
 };

@@ -63,7 +63,8 @@ bool Game::Init()
 	// シーン内のオブジェクトを初期化
 	m_Scene.Init();
 
-	// The tower's size is only known after loading, so its collider is added here.
+	// 塔の大きさはモデルを読み込むまで分からないので、ここで当たり判定の箱を追加する。
+	// (モデルの全頂点を囲む箱なので、丸い塔の角の付近は見た目より少し大きい)
 	DirectX::SimpleMath::Vector3 towerMin;
 	DirectX::SimpleMath::Vector3 towerMax;
 	if (m_Tower != nullptr && m_Tower->GetWorldBounds(towerMin, towerMax))
@@ -74,6 +75,7 @@ bool Game::Init()
 		m_Collision.AddBox(towerBox);
 	}
 
+	// 当たり判定がすべてそろったので、敵の大きさで通れる地点どうしをつなぐ
 	if (m_Enemy != nullptr)
 	{
 		m_Waypoints.Build(m_Collision, m_Enemy->GetAgent(), kWaypointLinkDistance);
@@ -96,7 +98,7 @@ void Game::Update()
 	m_Camera.Update();
 
 	// シーン内の全オブジェクトを更新
-	// Movement is camera-relative and pauses while ImGui is using the keyboard.
+	// プレイヤーはカメラから見た向きで動く。ImGui に文字を入力している間は操作を止める。
 	if (m_Player != nullptr)
 	{
 		m_Player->SetMoveBasis(m_Camera.GetForward());
@@ -106,6 +108,7 @@ void Game::Update()
 
 	m_Scene.Update();
 
+	// デバッグ表示用: プレイヤーの目から正面へレイを飛ばし、何に当たるかを調べる
 	if (m_Player != nullptr)
 	{
 		m_ForwardRayHit = m_Collision.Raycast(
@@ -186,6 +189,7 @@ void Game::Draw()
 	}
 
 	// デバッグ描画
+	// 当たり判定の箱(黄色)、プレイヤー、正面のレイ(当たったら赤、何もなければ灰色)
 	const auto& playerView = m_DebugUI.GetPlayerViewSettings();
 	if (playerView.showColliders)
 	{
@@ -215,6 +219,7 @@ void Game::Draw()
 		}
 	}
 
+	// ウェイポイント(水色)と、敵(視界・経路・警戒度)
 	const auto& enemyView = m_DebugUI.GetEnemyViewSettings();
 	if (enemyView.showWaypoints)
 	{
@@ -267,13 +272,14 @@ void Game::Uninit()
 	Input::Release();
 }
 
-// Test room for W4: outer walls, obstacles to slide along, and a low beam
-// that can only be passed while crouching.
+// テスト用の部屋: 外周の壁、沿って滑る障害物、しゃがまないと通れない低い梁。
+// 箱は BoxObject で作るので、見た目と当たり判定が同じ箱になる。
 void Game::BuildTestLevel()
 {
 	using DirectX::SimpleMath::Color;
 	using DirectX::SimpleMath::Vector3;
 
+	// min と max から AABB を作る小さな関数(ラムダ式)
 	auto makeBox = [](const Vector3& min, const Vector3& max)
 	{
 		AABB box;
@@ -281,43 +287,44 @@ void Game::BuildTestLevel()
 		box.max = max;
 		return box;
 	};
+	// 見える箱を置き、同じ箱を当たり判定にも登録する
 	auto addBox = [&](const Vector3& min, const Vector3& max, const Color& color)
 	{
 		m_Scene.AddObject<BoxObject>(makeBox(min, max), color, &m_Lighting, &m_Collision);
 	};
 
-	// Floor collider under TestPlane (20 x 20, top at y = 0).
+	// 床の当たり判定(見た目は TestPlane。20 x 20 の広さで、上の面が y = 0)
 	m_Collision.AddBox(makeBox(Vector3(-10.0f, -1.0f, -10.0f), Vector3(10.0f, 0.0f, 10.0f)));
 
 	const Color wallColor(0.55f, 0.55f, 0.6f, 1.0f);
 	const Color propColor(0.6f, 0.45f, 0.3f, 1.0f);
 	const float wallHeight = 3.0f;
 
-	// Outer walls
+	// 外周の壁(北・南・西・東)。高さ 3、厚さ 0.4
 	addBox(Vector3(-10.0f, 0.0f, 9.6f), Vector3(10.0f, wallHeight, 10.0f), wallColor);
 	addBox(Vector3(-10.0f, 0.0f, -10.0f), Vector3(10.0f, wallHeight, -9.6f), wallColor);
 	addBox(Vector3(-10.0f, 0.0f, -9.6f), Vector3(-9.6f, wallHeight, 9.6f), wallColor);
 	addBox(Vector3(9.6f, 0.0f, -9.6f), Vector3(10.0f, wallHeight, 9.6f), wallColor);
 
-	// The tower fills the middle (about -4.3 to 4.3 on x and z), so obstacles
-	// sit in the open space around it.
+	// 部屋の真ん中は塔が占めている(x と z が約 -4.3?4.3)ので、
+	// 障害物はその周りの空いている場所に置く。
 
-	// A pillar and a low crate to walk around and slide along
+	// 柱(天井まで)と低い木箱(しゃがむと裏に隠れられる高さ 0.9)
 	addBox(Vector3(-7.5f, 0.0f, 5.0f), Vector3(-6.0f, wallHeight, 6.5f), wallColor);
 	addBox(Vector3(-8.0f, 0.0f, -7.0f), Vector3(-5.0f, 0.9f, -6.0f), propColor);
 
-	// Crouch passage on the east side: the beam's underside is at 1.2, below
-	// standing height (1.8) but above crouching height (1.0). The inner post
-	// leaves no gap to the tower, so the only way through is under the beam.
+	// 東側のしゃがみ通路: 梁の下の面は高さ 1.2。立った身長(1.8)より低く、
+	// しゃがんだ身長(1.0)より高いので、しゃがまないと通れない。
+	// 内側の柱と塔の間にはすき間がないので、通るには梁の下をくぐるしかない。
 	addBox(Vector3(4.6f, 0.0f, 1.0f), Vector3(5.0f, 1.2f, 3.0f), propColor);
 	addBox(Vector3(9.2f, 0.0f, 1.0f), Vector3(9.6f, 1.2f, 3.0f), propColor);
 	addBox(Vector3(4.6f, 1.2f, 1.0f), Vector3(9.6f, 1.6f, 3.0f), propColor);
 
+	// プレイヤーは部屋の南側からスタート
 	m_Player = m_Scene.AddObject<Player>(&m_Collision, Vector3(0.0f, 0.0f, -7.0f));
 
-	// Waypoints in the open floor around the tower. The crouch passage is too
-	// low for the enemy, so going between the east corners means walking all
-	// the way around the west side.
+	// 塔の周りの空いた床に置くウェイポイント。しゃがみ通路は敵には低すぎて通れないので、
+	// 東側の北と南を行き来するときは、西側をぐるっと回る道になる(A* の確認用)。
 	const Vector3 waypoints[] =
 	{
 		{ -8.8f, 0.0f, -8.4f }, { -3.0f, 0.0f, -8.0f }, { 3.0f, 0.0f, -8.0f }, { 7.5f, 0.0f, -7.5f },
@@ -331,6 +338,8 @@ void Game::BuildTestLevel()
 		m_Waypoints.AddNode(point);
 	}
 
+	// 敵は北東からスタートし、北東 -> 南東 -> 北西 の順に巡回する。
+	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
 	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, Vector3(7.5f, 0.0f, 6.0f));
 	// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
 	m_Enemy->SetTargets(m_Player, &m_Lighting);
@@ -341,7 +350,8 @@ void Game::BuildTestLevel()
 	});
 }
 
-// Keeps the camera behind and above the player until W5 adds camera volumes.
+// プレイヤーの後ろ上からついていくカメラ。W5 で部屋ごとのカメラに置き換えるまでの仮のもの。
+// ImGui でカメラを手動で動かしているとき、または追従をオフにしたときは何もしない。
 void Game::UpdateFollowCamera()
 {
 	const auto& view = m_DebugUI.GetPlayerViewSettings();
@@ -353,6 +363,7 @@ void Game::UpdateFollowCamera()
 
 	const DirectX::SimpleMath::Vector3 target =
 		m_Player->GetTransform().position + DirectX::SimpleMath::Vector3(0.0f, 1.0f, 0.0f);
+	// 注視点(プレイヤーの腰あたり)から、後ろ(-z)へ distance、上へ height 離れた位置から見る
 	const DirectX::SimpleMath::Vector3 eye = target +
 		DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
 	m_Camera.SetPose(eye, target);

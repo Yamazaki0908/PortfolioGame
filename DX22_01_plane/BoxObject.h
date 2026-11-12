@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <vector>
 
@@ -9,16 +9,23 @@
 #include "Shader.h"
 #include "VertexBuffer.h"
 
-// Solid, lit box used for walls and obstacles. When a CollisionWorld is given,
-// the same box is registered as a collider so what you see is what you hit.
+// =============================================================================
+// 箱のオブジェクト(壁・障害物)
+//
+// ライトで照らされる、色付きの箱を描く。CollisionWorld を渡すと、
+// 同じ大きさの箱を当たり判定にも登録する。見た目と当たり判定が同じ箱から
+// 作られるので、「見えている所でぶつかる」がずれない。
+// =============================================================================
 class BoxObject : public GameObject
 {
 public:
+	// bounds: 箱の範囲(ワールド座標)、collision: null なら当たり判定は登録しない
 	BoxObject(const AABB& bounds,
 		const DirectX::SimpleMath::Color& color,
 		SceneLighting* lighting,
 		CollisionWorld* collision);
 
+	// 頂点バッファ・インデックスバッファ・シェーダーを作る
 	void Init() override;
 	void Draw(Camera* camera) override;
 
@@ -29,10 +36,10 @@ private:
 	DirectX::SimpleMath::Color m_Color;
 	SceneLighting* m_Lighting = nullptr;
 
-	std::vector<VERTEX_3D> m_Vertices;
-	std::vector<unsigned int> m_Indices;
+	std::vector<VERTEX_3D> m_Vertices;   // 6 面 × 4 頂点 = 24 頂点
+	std::vector<unsigned int> m_Indices; // 6 面 × 2 三角形 × 3 = 36 個
 	VertexBuffer<VERTEX_3D> m_VertexBuffer;
 	IndexBuffer m_IndexBuffer;
 	Shader m_Shader;
-	bool m_Ready = false;
+	bool m_Ready = false; // GPU の準備ができたか(Init を 2 回呼ばれても作り直さない)
 };
