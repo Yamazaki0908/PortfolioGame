@@ -49,6 +49,8 @@ bool Game::Init()
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	ImGui::StyleColorsDark();
+	// デバッグ画面を日本語で表示するため、Windows の日本語フォントを読み込む
+	GameDebugUI::LoadJapaneseFont(16.0f);
 	const bool imguiWin32Initialized = ImGui_ImplWin32_Init(Application::GetWindow());
 	const bool imguiDx11Initialized = ImGui_ImplDX11_Init(
 		Renderer::GetDevice(),

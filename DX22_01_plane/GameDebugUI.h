@@ -65,6 +65,10 @@ public:
 		bool showVision = true; // 視界コーン、体へのレイ、警戒度のバー
 	};
 
+	// ImGui に日本語フォントを読み込む。ImGui::CreateContext の後、最初のフレームの前に呼ぶ。
+	// 見つからなければ false(ImGui の標準フォントのままになり、日本語は ? で表示される)。
+	static bool LoadJapaneseFont(float size);
+
 	void Draw();
 	// forwardHit is null when the forward ray hit nothing.
 	void DrawPlayer(Player& player, const RaycastHit* forwardHit);

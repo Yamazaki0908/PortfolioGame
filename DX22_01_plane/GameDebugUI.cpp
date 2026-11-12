@@ -1,131 +1,234 @@
 ﻿#include "GameDebugUI.h"
 
+#include <Windows.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
 #include "Collision.h"
 #include "Enemy.h"
 #include "Player.h"
 #include "WaypointGraph.h"
 #include "imgui.h"
 
-#include <algorithm>
-#include <cstdio>
+// =============================================================================
+// 日本語の表示について
+//
+// ・ImGui は UTF-8 の文字列しか正しく表示できない。Visual Studio は普通の "日本語" を
+//   Shift-JIS に変換してしまうので、日本語の文字列は必ず u8"日本語" と書く
+//   (C++17 では u8"" は UTF-8 の const char[] になり、そのまま ImGui に渡せる)。
+// ・フォントは LoadJapaneseFont で Windows に入っているものを読み込む。
+//   読み込む漢字は常用漢字などの約 3000 字だけなので、「蔽」「錐」「閾」のような
+//   難しい字や、「→」「○」などの記号は出ない(? になる)。使わないように注意。
+// ・ウィンドウ名の "表示名###ID" は、### より後ろを ID として使う ImGui の書き方。
+//   英語のころと ID を同じにしておくと、imgui.ini に保存された位置がそのまま使える。
+// =============================================================================
+
+namespace
+{
+	// 敵の状態の表示名(日本語と、コード上の名前を並べる)
+	const char* StateLabel(Enemy::State state)
+	{
+		switch (state)
+		{
+		case Enemy::State::Patrol: return u8"巡回(Patrol)";
+		case Enemy::State::Alert: return u8"警戒(Alert)";
+		case Enemy::State::Investigate: return u8"調査(Investigate)";
+		case Enemy::State::Chase: return u8"追跡(Chase)";
+		case Enemy::State::Lost: return u8"見失い(Lost)";
+		}
+		return "?";
+	}
+
+	const char* MoveStatusLabel(Enemy::MoveStatus status)
+	{
+		switch (status)
+		{
+		case Enemy::MoveStatus::Idle: return u8"停止";
+		case Enemy::MoveStatus::Moving: return u8"移動中";
+		case Enemy::MoveStatus::Arrived: return u8"到着";
+		case Enemy::MoveStatus::NoPath: return u8"経路なし";
+		}
+		return "?";
+	}
+
+	const char* PlayerStateLabel(Player::MoveState state)
+	{
+		switch (state)
+		{
+		case Player::MoveState::Idle: return u8"待機(Idle)";
+		case Player::MoveState::Walk: return u8"歩き(Walk)";
+		case Player::MoveState::Run: return u8"走り(Run)";
+		case Player::MoveState::Crouch: return u8"しゃがみ(Crouch)";
+		case Player::MoveState::CrouchWalk: return u8"しゃがみ歩き(CrouchWalk)";
+		case Player::MoveState::Fall: return u8"落下(Fall)";
+		}
+		return "?";
+	}
+
+	const char* YesNo(bool value)
+	{
+		return value ? u8"はい" : u8"いいえ";
+	}
+
+	const char* SeenLabel(bool visible)
+	{
+		return visible ? u8"見える" : u8"隠れ";
+	}
+}
+
+bool GameDebugUI::LoadJapaneseFont(float size)
+{
+	// Windows のフォントフォルダ(普通は C:\Windows\Fonts)から、
+	// メイリオ → 游ゴシック → MS ゴシック の順に探して、最初に見つかったものを使う。
+	char windowsDirectory[MAX_PATH] = {};
+	if (GetWindowsDirectoryA(windowsDirectory, MAX_PATH) == 0)
+	{
+		return false;
+	}
+
+	const char* candidates[] = { "meiryo.ttc", "YuGothM.ttc", "msgothic.ttc" };
+	ImGuiIO& io = ImGui::GetIO();
+	for (const char* fileName : candidates)
+	{
+		const std::string path = std::string(windowsDirectory) + "\\Fonts\\" + fileName;
+		// ファイルがないと ImGui の中で assert になるので、先に存在を確かめる
+		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+		{
+			continue;
+		}
+
+		ImFontConfig config;
+		config.FontNo = 0; // .ttc は複数のフォントをまとめたファイル。1 番目を使う
+		if (io.Fonts->AddFontFromFileTTF(path.c_str(), size, &config,
+			io.Fonts->GetGlyphRangesJapanese()) != nullptr)
+		{
+			return true;
+		}
+	}
+
+	OutputDebugStringA("Japanese font not found. ImGui uses its default font.\n");
+	return false;
+}
 
 // 敵のデバッグウィンドウ。
 // 上から「今の状態」→「見えているもの(知覚)」→「状態遷移の履歴」→「調整用の数値」の順。
 void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 {
-	ImGui::SetNextWindowSize(ImVec2(380.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin("Enemy"))
+	ImGui::SetNextWindowSize(ImVec2(440.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin(u8"敵###Enemy"))
 	{
 		// ---- 今の状態と警戒度 ----
-		ImGui::Text("State: %s (%.1f s)  Move: %s",
-			Enemy::GetStateName(enemy.GetState()),
+		ImGui::Text(u8"状態: %s(%.1f 秒)  移動: %s",
+			StateLabel(enemy.GetState()),
 			enemy.GetStateTime(),
-			Enemy::GetMoveStatusName(enemy.GetMoveStatus()));
+			MoveStatusLabel(enemy.GetMoveStatus()));
 
 		const Enemy::Settings& settings = enemy.GetSettings();
-		char suspicionText[32];
-		std::snprintf(suspicionText, sizeof(suspicionText), "Suspicion %.2f", enemy.GetSuspicion());
+		char suspicionText[64];
+		std::snprintf(suspicionText, sizeof(suspicionText), u8"警戒度 %.2f", enemy.GetSuspicion());
 		ImGui::ProgressBar(enemy.GetSuspicion(), ImVec2(-1.0f, 0.0f), suspicionText);
-		ImGui::Text("Thresholds: alert %.2f  investigate %.2f  chase 1.00",
+		ImGui::Text(u8"しきい値: 警戒 %.2f / 調査 %.2f / 追跡 1.00",
 			settings.alertThreshold, settings.investigateThreshold);
-		ImGui::Text("Time since seen: %.1f s  Caught: %d%s",
+		ImGui::Text(u8"最後に見てから: %.1f 秒  捕まえた回数: %d%s",
 			(std::min)(enemy.GetTimeSinceSeen(), 999.0f),
 			enemy.GetCatchCount(),
-			enemy.IsTouchingPlayer() ? "  (touching)" : "");
+			enemy.IsTouchingPlayer() ? u8"(接触中)" : "");
 
 		// ---- 知覚(今フレームの判定結果) ----
-		if (ImGui::CollapsingHeader("Perception", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"知覚###Perception", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			const EnemyPerception::SightResult& sight = enemy.GetSight();
-			ImGui::Text("Distance %.1f  Angle %.0f deg  %s%s",
+			ImGui::Text(u8"距離 %.1f  角度 %.0f 度  %s%s",
 				sight.distance, sight.angleDeg,
-				sight.inCone ? "[in cone] " : "",
-				sight.inNearSense ? "[near]" : "");
-			ImGui::Text("Body visible: head %s  chest %s  knee %s",
-				sight.bodyPointVisible[0] ? "o" : "x",
-				sight.bodyPointVisible[1] ? "o" : "x",
-				sight.bodyPointVisible[2] ? "o" : "x");
-			ImGui::Text("Light at player %.2f  Flashlight seen %s",
-				sight.sceneBrightness, sight.flashlightVisible ? "yes" : "no");
-			ImGui::Text("Brightness %.2f  -> view distance %.1f",
+				sight.inCone ? u8"[視界内] " : "",
+				sight.inNearSense ? u8"[気配の範囲]" : "");
+			ImGui::Text(u8"体: 頭 %s / 胸 %s / ひざ %s",
+				SeenLabel(sight.bodyPointVisible[0]),
+				SeenLabel(sight.bodyPointVisible[1]),
+				SeenLabel(sight.bodyPointVisible[2]));
+			ImGui::Text(u8"プレイヤー位置の明るさ %.2f  懐中電灯が見える: %s",
+				sight.sceneBrightness, YesNo(sight.flashlightVisible));
+			ImGui::Text(u8"明るさ %.2f  ->  見える距離 %.1f",
 				sight.brightness, sight.effectiveViewDistance);
-			ImGui::Text("Score %.2f  %s", sight.score,
-				sight.bodySeen ? "(body seen)" : (sight.lightGlimpse ? "(light only)" : ""));
+			ImGui::Text(u8"見えやすさ %.2f  %s", sight.score,
+				sight.bodySeen ? u8"(体が見えた)" : (sight.lightGlimpse ? u8"(光だけ見えた)" : ""));
 		}
 
 		// ---- 状態遷移の履歴(新しい順) ----
-		if (ImGui::CollapsingHeader("Transitions", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"状態遷移の履歴###Transitions", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			for (const Enemy::TransitionRecord& record : enemy.GetTransitionLog())
 			{
-				ImGui::Text("%6.1f  %s -> %s : %s", record.time,
-					Enemy::GetStateName(record.from),
-					Enemy::GetStateName(record.to),
+				ImGui::Text(u8"%6.1f 秒  %s -> %s : %s", record.time,
+					StateLabel(record.from),
+					StateLabel(record.to),
 					record.reason.c_str());
 			}
 			if (enemy.GetTransitionLog().empty())
 			{
-				ImGui::TextUnformatted("(none yet)");
+				ImGui::TextUnformatted(u8"(まだありません)");
 			}
 		}
 
 		// ---- デバッグ操作 ----
 		bool aiEnabled = enemy.IsAIEnabled();
-		if (ImGui::Checkbox("AI enabled", &aiEnabled))
+		if (ImGui::Checkbox(u8"AI を動かす", &aiEnabled))
 		{
 			enemy.SetAIEnabled(aiEnabled);
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Respawn##Enemy")) { enemy.Respawn(); }
-		if (ImGui::Button("Patrol")) { enemy.ForceState(Enemy::State::Patrol, "debug button"); }
+		if (ImGui::Button(u8"初期位置に戻す##Enemy")) { enemy.Respawn(); }
+		if (ImGui::Button(u8"巡回させる")) { enemy.ForceState(Enemy::State::Patrol, u8"デバッグボタン"); }
 		ImGui::SameLine();
-		if (ImGui::Button("Investigate player")) { enemy.ForceState(Enemy::State::Investigate, "debug button"); }
+		if (ImGui::Button(u8"プレイヤーを調査させる")) { enemy.ForceState(Enemy::State::Investigate, u8"デバッグボタン"); }
 		ImGui::SameLine();
-		if (ImGui::Button("Chase")) { enemy.ForceState(Enemy::State::Chase, "debug button"); }
+		if (ImGui::Button(u8"追跡させる")) { enemy.ForceState(Enemy::State::Chase, u8"デバッグボタン"); }
 
 		// ---- 調整用の数値 ----
-		if (ImGui::CollapsingHeader("Perception settings"))
+		if (ImGui::CollapsingHeader(u8"知覚の調整###Perception settings"))
 		{
 			EnemyPerception::Settings& perception = enemy.GetPerceptionSettings();
-			ImGui::SliderFloat("View distance", &perception.viewDistance, 2.0f, 30.0f);
-			ImGui::SliderFloat("View half angle", &perception.viewHalfAngleDeg, 10.0f, 85.0f);
-			ImGui::SliderFloat("Near sense distance", &perception.nearSenseDistance, 0.0f, 5.0f);
-			ImGui::SliderFloat("Full brightness", &perception.fullBrightness, 0.1f, 2.0f);
-			ImGui::SliderFloat("Dark view scale", &perception.darkViewScale, 0.1f, 1.0f);
-			ImGui::SliderFloat("Dark visibility", &perception.darkVisibility, 0.0f, 1.0f);
-			ImGui::SliderFloat("Flashlight brightness", &perception.beaconBrightness, 0.0f, 1.0f);
-			ImGui::SliderFloat("In-beam brightness", &perception.beaconInBeamBrightness, 0.0f, 2.0f);
-			ImGui::SliderFloat("Light glimpse score", &perception.lightGlimpseScore, 0.0f, 1.0f);
-			ImGui::SliderFloat("Crouch factor", &perception.crouchFactor, 0.0f, 1.0f);
-			ImGui::SliderFloat("Idle factor", &perception.idleFactor, 0.0f, 1.0f);
-			ImGui::SliderFloat("Run factor", &perception.runFactor, 1.0f, 3.0f);
+			ImGui::SliderFloat(u8"見える最大距離", &perception.viewDistance, 2.0f, 30.0f);
+			ImGui::SliderFloat(u8"視界の半分の角度", &perception.viewHalfAngleDeg, 10.0f, 85.0f);
+			ImGui::SliderFloat(u8"気配で気づく距離", &perception.nearSenseDistance, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"十分明るいとみなす明るさ", &perception.fullBrightness, 0.1f, 2.0f);
+			ImGui::SliderFloat(u8"暗いときの見える距離の倍率", &perception.darkViewScale, 0.1f, 1.0f);
+			ImGui::SliderFloat(u8"暗いときの見えやすさの下限", &perception.darkVisibility, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"懐中電灯の目立ちやすさ", &perception.beaconBrightness, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"照らされたときのまぶしさ", &perception.beaconInBeamBrightness, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"光だけ見えたときの見えやすさ", &perception.lightGlimpseScore, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"しゃがみの倍率", &perception.crouchFactor, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"止まっているときの倍率", &perception.idleFactor, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"走っているときの倍率", &perception.runFactor, 1.0f, 3.0f);
 		}
 
-		if (ImGui::CollapsingHeader("Suspicion settings"))
+		if (ImGui::CollapsingHeader(u8"警戒度の調整###Suspicion settings"))
 		{
 			Enemy::Settings& edit = enemy.GetSettings();
-			ImGui::SliderFloat("Gain", &edit.suspicionGain, 0.1f, 5.0f);
-			ImGui::SliderFloat("Decay", &edit.suspicionDecay, 0.0f, 1.0f);
-			ImGui::SliderFloat("Alert threshold", &edit.alertThreshold, 0.05f, edit.investigateThreshold - 0.05f);
-			ImGui::SliderFloat("Investigate threshold", &edit.investigateThreshold, edit.alertThreshold + 0.05f, 0.95f);
-			ImGui::SliderFloat("Light-only cap", &edit.lightOnlyCap, 0.0f, 1.0f);
-			ImGui::SliderFloat("Look around time", &edit.lookAroundTime, 0.5f, 10.0f);
-			ImGui::SliderFloat("Search time", &edit.searchTime, 0.5f, 15.0f);
-			ImGui::SliderFloat("Lose sight time", &edit.loseSightTime, 0.2f, 6.0f);
+			ImGui::SliderFloat(u8"上がる速さ", &edit.suspicionGain, 0.1f, 5.0f);
+			ImGui::SliderFloat(u8"下がる速さ", &edit.suspicionDecay, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"警戒のしきい値", &edit.alertThreshold, 0.05f, edit.investigateThreshold - 0.05f);
+			ImGui::SliderFloat(u8"調査のしきい値", &edit.investigateThreshold, edit.alertThreshold + 0.05f, 0.95f);
+			ImGui::SliderFloat(u8"光だけのときの上限", &edit.lightOnlyCap, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"調査で見回す時間", &edit.lookAroundTime, 0.5f, 10.0f);
+			ImGui::SliderFloat(u8"見失った後に探す時間", &edit.searchTime, 0.5f, 15.0f);
+			ImGui::SliderFloat(u8"見失うまでの時間", &edit.loseSightTime, 0.2f, 6.0f);
 		}
 
-		if (ImGui::CollapsingHeader("Movement##Enemy"))
+		if (ImGui::CollapsingHeader(u8"移動の調整###Movement##Enemy"))
 		{
 			Enemy::Settings& edit = enemy.GetSettings();
-			ImGui::SliderFloat("Walk speed##Enemy", &edit.walkSpeed, 0.5f, 8.0f);
-			ImGui::SliderFloat("Investigate speed", &edit.investigateSpeed, 0.5f, 8.0f);
-			ImGui::SliderFloat("Search speed", &edit.searchSpeed, 0.5f, 8.0f);
-			ImGui::SliderFloat("Chase speed##Enemy", &edit.chaseSpeed, 0.5f, 10.0f);
-			ImGui::SliderFloat("Acceleration##Enemy", &edit.acceleration, 1.0f, 40.0f);
-			ImGui::SliderFloat("Turn speed##Enemy", &edit.turnSpeed, 1.0f, 30.0f);
-			ImGui::SliderFloat("Repath interval", &edit.repathInterval, 0.1f, 3.0f);
-			ImGui::SliderFloat("Patrol wait", &edit.patrolWait, 0.0f, 5.0f);
-			ImGui::Text("Path: point %d / %d, %.2f left  (A* expanded %d of %d nodes)",
+			ImGui::SliderFloat(u8"巡回の速さ", &edit.walkSpeed, 0.5f, 8.0f);
+			ImGui::SliderFloat(u8"調査の速さ", &edit.investigateSpeed, 0.5f, 8.0f);
+			ImGui::SliderFloat(u8"探すときの速さ", &edit.searchSpeed, 0.5f, 8.0f);
+			ImGui::SliderFloat(u8"追跡の速さ", &edit.chaseSpeed, 0.5f, 10.0f);
+			ImGui::SliderFloat(u8"加速##Enemy", &edit.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"向きを変える速さ##Enemy", &edit.turnSpeed, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"経路を探し直す間隔", &edit.repathInterval, 0.1f, 3.0f);
+			ImGui::SliderFloat(u8"巡回地点で止まる時間", &edit.patrolWait, 0.0f, 5.0f);
+			ImGui::Text(u8"経路: %d / %d 点目、残り %.2f(A* が調べた地点 %d / %d)",
 				static_cast<int>(enemy.GetPathIndex()),
 				static_cast<int>(enemy.GetPath().size()),
 				enemy.GetRemainingPathLength(),
@@ -133,70 +236,71 @@ void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 				static_cast<int>(waypoints.GetNodes().size()));
 		}
 
-		if (ImGui::CollapsingHeader("View##Enemy", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"表示###View##Enemy", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::Checkbox("Show vision", &m_EnemyView.showVision);
+			ImGui::Checkbox(u8"視界", &m_EnemyView.showVision);
 			ImGui::SameLine();
-			ImGui::Checkbox("Show path", &m_EnemyView.showPath);
+			ImGui::Checkbox(u8"経路", &m_EnemyView.showPath);
 			ImGui::SameLine();
-			ImGui::Checkbox("Show waypoints", &m_EnemyView.showWaypoints);
+			ImGui::Checkbox(u8"ウェイポイント", &m_EnemyView.showWaypoints);
 		}
 	}
 	ImGui::End();
 }
+
 void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 {
-	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin("Player"))
+	ImGui::SetNextWindowSize(ImVec2(400.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin(u8"プレイヤー###Player"))
 	{
-		ImGui::TextUnformatted("WASD / Arrows: move  Shift: run  C: crouch  F: light");
+		ImGui::TextUnformatted(u8"WASD / 矢印: 移動  Shift: 走る  C: しゃがむ  F: 懐中電灯");
 
 		const auto& position = player.GetTransform().position;
-		ImGui::Text("State: %s", Player::GetMoveStateName(player.GetMoveState()));
-		ImGui::Text("Position: %.2f, %.2f, %.2f", position.x, position.y, position.z);
-		ImGui::Text("Speed: %.2f  Height: %.2f",
+		ImGui::Text(u8"状態: %s", PlayerStateLabel(player.GetMoveState()));
+		ImGui::Text(u8"位置: %.2f, %.2f, %.2f", position.x, position.y, position.z);
+		ImGui::Text(u8"速さ: %.2f  高さ: %.2f",
 			player.GetHorizontalSpeed(), player.GetCurrentHeight());
-		ImGui::Text("Grounded: %s  Stand blocked: %s",
-			player.IsGrounded() ? "yes" : "no",
-			player.IsStandBlocked() ? "yes" : "no");
-		ImGui::Text("Flashlight: %s", player.IsFlashlightOn() ? "on" : "off");
+		ImGui::Text(u8"接地: %s  頭上が塞がっている: %s",
+			YesNo(player.IsGrounded()),
+			YesNo(player.IsStandBlocked()));
+		ImGui::Text(u8"懐中電灯: %s", player.IsFlashlightOn() ? u8"点灯" : u8"消灯");
 		if (forwardHit != nullptr)
 		{
-			ImGui::Text("Forward ray: hit box %d at %.2f",
+			ImGui::Text(u8"正面のレイ: 箱 %d に %.2f で当たった",
 				forwardHit->boxIndex, forwardHit->distance);
 		}
 		else
 		{
-			ImGui::TextUnformatted("Forward ray: no hit");
+			ImGui::TextUnformatted(u8"正面のレイ: 何もない");
 		}
 
-		if (ImGui::Button("Respawn"))
+		if (ImGui::Button(u8"初期位置に戻す##Player"))
 		{
 			player.Respawn();
 		}
 
-		if (ImGui::CollapsingHeader("Movement"))
+		if (ImGui::CollapsingHeader(u8"移動の調整###Movement"))
 		{
 			Player::Settings& settings = player.GetSettings();
-			ImGui::SliderFloat("Walk speed", &settings.walkSpeed, 0.5f, 10.0f);
-			ImGui::SliderFloat("Run speed", &settings.runSpeed, 0.5f, 15.0f);
-			ImGui::SliderFloat("Crouch speed", &settings.crouchSpeed, 0.2f, 5.0f);
-			ImGui::SliderFloat("Acceleration", &settings.acceleration, 1.0f, 40.0f);
-			ImGui::SliderFloat("Gravity", &settings.gravity, 1.0f, 60.0f);
-			ImGui::SliderFloat("Radius", &settings.radius, 0.1f, 1.0f);
-			ImGui::SliderFloat("Stand height", &settings.standHeight,
+			ImGui::SliderFloat(u8"歩く速さ", &settings.walkSpeed, 0.5f, 10.0f);
+			ImGui::SliderFloat(u8"走る速さ", &settings.runSpeed, 0.5f, 15.0f);
+			ImGui::SliderFloat(u8"しゃがみ歩きの速さ", &settings.crouchSpeed, 0.2f, 5.0f);
+			ImGui::SliderFloat(u8"加速##Player", &settings.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"重力", &settings.gravity, 1.0f, 60.0f);
+			ImGui::SliderFloat(u8"半径", &settings.radius, 0.1f, 1.0f);
+			ImGui::SliderFloat(u8"立っているときの高さ", &settings.standHeight,
 				settings.crouchHeight + 0.1f, 3.0f);
-			ImGui::SliderFloat("Crouch height", &settings.crouchHeight,
+			ImGui::SliderFloat(u8"しゃがんだときの高さ", &settings.crouchHeight,
 				settings.radius * 2.0f, settings.standHeight - 0.1f);
 		}
 
-		if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::Checkbox("Camera follows player", &m_PlayerView.followCamera);
-			ImGui::SliderFloat("Camera distance", &m_PlayerView.cameraDistance, 2.0f, 30.0f);
-			ImGui::SliderFloat("Camera height", &m_PlayerView.cameraHeight, 0.5f, 20.0f);
-			ImGui::Checkbox("Show colliders", &m_PlayerView.showColliders);
-			ImGui::Checkbox("Show forward ray", &m_PlayerView.showForwardRay);
+			ImGui::Checkbox(u8"カメラがプレイヤーを追う", &m_PlayerView.followCamera);
+			ImGui::SliderFloat(u8"カメラの距離", &m_PlayerView.cameraDistance, 2.0f, 30.0f);
+			ImGui::SliderFloat(u8"カメラの高さ", &m_PlayerView.cameraHeight, 0.5f, 20.0f);
+			ImGui::Checkbox(u8"当たり判定の箱", &m_PlayerView.showColliders);
+			ImGui::Checkbox(u8"正面のレイ", &m_PlayerView.showForwardRay);
 		}
 	}
 	ImGui::End();
@@ -205,63 +309,60 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 void GameDebugUI::Draw()
 {
 	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
-	ImGui::Begin("Debug Draw");
-	ImGui::Checkbox("Enabled", &m_DebugDraw.enabled);
+	ImGui::Begin(u8"デバッグ形状###Debug Draw");
+	ImGui::Checkbox(u8"表示する", &m_DebugDraw.enabled);
 
-	ImGui::Text("Sphere");
-	ImGui::DragFloat3("Position##Sphere", &m_DebugDraw.spherePosition.x, 0.1f);
-	ImGui::DragFloat("Radius##Sphere", &m_DebugDraw.sphereRadius, 0.1f, 0.01f, 20.0f);
+	ImGui::TextUnformatted(u8"球");
+	ImGui::DragFloat3(u8"位置##Sphere", &m_DebugDraw.spherePosition.x, 0.1f);
+	ImGui::DragFloat(u8"半径##Sphere", &m_DebugDraw.sphereRadius, 0.1f, 0.01f, 20.0f);
 
-	ImGui::Text("Cone");
-	ImGui::DragFloat3("Apex##Cone", &m_DebugDraw.coneApex.x, 0.1f);
-	ImGui::DragFloat3("Direction##Cone", &m_DebugDraw.coneDirection.x, 0.1f);
-	ImGui::DragFloat("Height##Cone", &m_DebugDraw.coneHeight, 0.1f, 0.01f, 30.0f);
-	ImGui::DragFloat("Radius##Cone", &m_DebugDraw.coneRadius, 0.1f, 0.01f, 20.0f);
+	ImGui::TextUnformatted(u8"コーン");
+	ImGui::DragFloat3(u8"頂点##Cone", &m_DebugDraw.coneApex.x, 0.1f);
+	ImGui::DragFloat3(u8"向き##Cone", &m_DebugDraw.coneDirection.x, 0.1f);
+	ImGui::DragFloat(u8"高さ##Cone", &m_DebugDraw.coneHeight, 0.1f, 0.01f, 30.0f);
+	ImGui::DragFloat(u8"半径##Cone", &m_DebugDraw.coneRadius, 0.1f, 0.01f, 20.0f);
 
-	ImGui::Text("Capsule");
-	ImGui::DragFloat3("Start##Capsule", &m_DebugDraw.capsuleStart.x, 0.1f);
-	ImGui::DragFloat3("End##Capsule", &m_DebugDraw.capsuleEnd.x, 0.1f);
-	ImGui::DragFloat("Radius##Capsule", &m_DebugDraw.capsuleRadius, 0.1f, 0.01f, 20.0f);
+	ImGui::TextUnformatted(u8"カプセル");
+	ImGui::DragFloat3(u8"始点##Capsule", &m_DebugDraw.capsuleStart.x, 0.1f);
+	ImGui::DragFloat3(u8"終点##Capsule", &m_DebugDraw.capsuleEnd.x, 0.1f);
+	ImGui::DragFloat(u8"半径##Capsule", &m_DebugDraw.capsuleRadius, 0.1f, 0.01f, 20.0f);
 	ImGui::End();
 
-	if (ImGui::Begin("Lighting"))
+	if (ImGui::Begin(u8"ライティング###Lighting"))
 	{
-		ImGui::DragFloat3("Direction", m_Lighting.direction, 0.005f);
-		ImGui::ColorEdit3("Light color", m_Lighting.color);
-		ImGui::SliderFloat("Ambient", &m_Lighting.ambient, 0.0f, 0.5f);
+		ImGui::DragFloat3(u8"平行光の向き", m_Lighting.direction, 0.005f);
+		ImGui::ColorEdit3(u8"平行光の色", m_Lighting.color);
+		ImGui::SliderFloat(u8"環境光", &m_Lighting.ambient, 0.0f, 0.5f);
 		ImGui::Separator();
-		ImGui::DragFloat3("Flash position", m_Lighting.flashPosition, 0.1f);
-		ImGui::DragFloat3("Flash direction", m_Lighting.flashDirection, 0.01f);
-		ImGui::SliderFloat("Flash range", &m_Lighting.flashRange, 1.0f, 100.0f);
+		ImGui::DragFloat3(u8"懐中電灯の位置", m_Lighting.flashPosition, 0.1f);
+		ImGui::DragFloat3(u8"懐中電灯の向き", m_Lighting.flashDirection, 0.01f);
+		ImGui::SliderFloat(u8"懐中電灯の届く距離", &m_Lighting.flashRange, 1.0f, 100.0f);
 		ImGui::SliderFloat(
-			"Flash inner angle",
+			u8"内側の角度",
 			&m_Lighting.flashInnerAngleDeg,
 			1.0f,
 			m_Lighting.flashOuterAngleDeg - 1.0f);
 
 		ImGui::SliderFloat(
-			"Flash outer angle",
+			u8"外側の角度",
 			&m_Lighting.flashOuterAngleDeg,
 			m_Lighting.flashInnerAngleDeg + 1.0f,
 			89.0f);
 
-		ImGui::Checkbox("Flash held by player", &m_Lighting.flashHeldByPlayer);
-		ImGui::Checkbox(
-			"Flash follows camera",
-			&m_Lighting.flashFollowCamera);
-
-		ImGui::Checkbox("Flash enabled", &m_Lighting.flashEnabled);
+		ImGui::Checkbox(u8"プレイヤーが持つ", &m_Lighting.flashHeldByPlayer);
+		ImGui::Checkbox(u8"カメラに付ける", &m_Lighting.flashFollowCamera);
+		ImGui::Checkbox(u8"懐中電灯を使う", &m_Lighting.flashEnabled);
 	}
 	ImGui::End();
 
-	if (ImGui::Begin("Camera Debug"))
+	if (ImGui::Begin(u8"カメラ###Camera Debug"))
 	{
-		ImGui::Checkbox("Edit camera pose", &m_CameraSettings.editPose);
+		ImGui::Checkbox(u8"カメラを手動で動かす", &m_CameraSettings.editPose);
 
 		if (m_CameraSettings.editPose)
 		{
-			ImGui::DragFloat3("Position", m_CameraSettings.position, 0.1f);
-			ImGui::DragFloat3("Target", m_CameraSettings.target, 0.1f);
+			ImGui::DragFloat3(u8"位置##Camera", m_CameraSettings.position, 0.1f);
+			ImGui::DragFloat3(u8"注視点", m_CameraSettings.target, 0.1f);
 		}
 	}
 	ImGui::End();
