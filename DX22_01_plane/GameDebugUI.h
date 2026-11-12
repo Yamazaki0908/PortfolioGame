@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <SimpleMath.h>
 
@@ -36,8 +36,10 @@ public:
 		float flashRange = 80.0f;
 		float flashInnerAngleDeg = 21.565f;
 		float flashOuterAngleDeg = 41.409f;
+		// 懐中電灯の持ち主: プレイヤーが持つ(優先)> カメラに付ける > 上の位置と向きで固定
+		bool flashHeldByPlayer = true;
 		bool flashFollowCamera = true;
-		bool flashEnabled = true;
+		bool flashEnabled = true; // デバッグ用の主電源。プレイヤーの F キーとは別
 	};
 
 	struct CameraSettings
@@ -60,6 +62,7 @@ public:
 	{
 		bool showWaypoints = true;
 		bool showPath = true;
+		bool showVision = true; // 視界コーン、体へのレイ、警戒度のバー
 	};
 
 	void Draw();

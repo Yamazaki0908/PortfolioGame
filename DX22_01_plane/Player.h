@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <SimpleMath.h>
 
@@ -65,6 +65,14 @@ public:
 	bool IsCrouching() const;
 	bool IsStandBlocked() const { return m_StandBlocked; }
 
+	// ---- 懐中電灯(F キー / Y ボタンで点灯・消灯) ----
+	// 点けると周りが見えるが、敵からも見つかりやすくなる。
+	bool IsFlashlightOn() const { return m_FlashlightOn; }
+	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
+	// 手元の位置(しゃがむと一緒に下がる)と、向いている方向から少し下を照らす向き
+	DirectX::SimpleMath::Vector3 GetFlashlightPosition() const;
+	DirectX::SimpleMath::Vector3 GetFlashlightDirection() const;
+
 	void AddDebugShapes(DebugDraw& debugDraw) const;
 
 private:
@@ -73,6 +81,7 @@ private:
 		DirectX::SimpleMath::Vector2 move{ 0.0f, 0.0f };
 		bool run = false;
 		bool crouchToggle = false;
+		bool flashlightToggle = false;
 	};
 
 	InputState ReadInput() const;
@@ -89,5 +98,6 @@ private:
 	bool m_StandBlocked = false;
 	bool m_Grounded = false;
 	bool m_InputEnabled = true;
+	bool m_FlashlightOn = true; // 最初は点けた状態で始まる
 	MoveState m_MoveState = MoveState::Idle;
 };

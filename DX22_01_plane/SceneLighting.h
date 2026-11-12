@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <DirectXMath.h>
 #include <SimpleMath.h>
@@ -22,6 +22,21 @@ public:
 	void SetFlashRange(float range);
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
+
+	// ---- CPU 側の明るさ計算(敵の知覚で使う) ----
+	// シェーダー(shader/modelLighting.hlsli の GetModelBrightness)と同じ式で、
+	// position がどれくらい明るいかを返す(RGB を輝度 1 つにまとめた値)。
+	// 画面で暗く見える場所は、判定でもちゃんと暗くなる。
+	// キャラクターの体は丸く、どこかの面は光の方を向いているので、
+	// シェーダーにある「面の向き」の項は 1(真正面から当たっている)として計算する。
+	// ライトを増やしたら(12/3 からの作業)、ここにも同じように足していく。
+	float SampleBrightness(const DirectX::SimpleMath::Vector3& position) const;
+
+	// 懐中電灯の光が point にどれだけ届いているか(0〜1)。
+	// 円錐の内側ほど、ライトに近いほど 1 に近い。シェーダーの cone * rangeFactor と同じ。
+	float SampleFlashCone(const DirectX::SimpleMath::Vector3& point) const;
+
+	bool IsFlashEnabled() const;
 
 private:
 	struct alignas(16) LightData
