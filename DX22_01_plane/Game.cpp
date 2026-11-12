@@ -114,6 +114,9 @@ void Game::Update()
 	}
 
 	UpdateFollowCamera();
+
+	// ライト(懐中電灯の位置など)をこのフレームの状態に合わせる
+	UpdateLighting();
 }
 
 // 描画
@@ -154,41 +157,6 @@ void Game::Draw()
 				cameraDebug.target[1],
 				cameraDebug.target[2]));
 	}
-
-	const auto& lighting = m_DebugUI.GetLightingSettings();
-	m_Lighting.SetLight(
-		DirectX::SimpleMath::Vector3(
-			lighting.direction[0],
-			lighting.direction[1],
-			lighting.direction[2]),
-		DirectX::SimpleMath::Vector3(
-			lighting.color[0],
-			lighting.color[1],
-			lighting.color[2]),
-		lighting.ambient);
-
-	DirectX::SimpleMath::Vector3 flashPosition(
-		lighting.flashPosition[0],
-		lighting.flashPosition[1],
-		lighting.flashPosition[2]);
-	DirectX::SimpleMath::Vector3 flashDirection(
-		lighting.flashDirection[0],
-		lighting.flashDirection[1],
-		lighting.flashDirection[2]);
-
-	if (lighting.flashFollowCamera)
-	{
-		flashPosition = m_Camera.GetPosition();
-		flashDirection = m_Camera.GetForward();
-	}
-
-	m_Lighting.SetFlashPosition(flashPosition);
-	m_Lighting.SetFlashDirection(flashDirection);
-	m_Lighting.SetFlashRange(lighting.flashRange);
-	m_Lighting.SetFlashConeAngles(
-		lighting.flashInnerAngleDeg,
-		lighting.flashOuterAngleDeg);
-	m_Lighting.SetFlashEnabled(lighting.flashEnabled);
 
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
@@ -252,7 +220,7 @@ void Game::Draw()
 	}
 	if (m_Enemy != nullptr)
 	{
-		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath);
+		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath, enemyView.showVision);
 	}
 
 	m_DebugDraw.Draw(&m_Camera);
@@ -362,7 +330,8 @@ void Game::BuildTestLevel()
 	}
 
 	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, Vector3(7.5f, 0.0f, 6.0f));
-	m_Enemy->SetPlayer(m_Player);
+	// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
+	m_Enemy->SetTargets(m_Player, &m_Lighting);
 	m_Enemy->SetPatrolRoute({
 		Vector3(7.5f, 0.0f, 6.0f),
 		Vector3(7.5f, 0.0f, -3.0f),
@@ -385,4 +354,53 @@ void Game::UpdateFollowCamera()
 	const DirectX::SimpleMath::Vector3 eye = target +
 		DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
 	m_Camera.SetPose(eye, target);
+}
+
+// ライトの設定を ImGui の値とプレイヤーの懐中電灯から決める。
+// Update の中で呼ぶので、敵の明るさ判定(SceneLighting::SampleBrightness)と
+// 画面の描画が同じライトの状態を使う。
+void Game::UpdateLighting()
+{
+	const auto& lighting = m_DebugUI.GetLightingSettings();
+	m_Lighting.SetLight(
+		DirectX::SimpleMath::Vector3(
+			lighting.direction[0],
+			lighting.direction[1],
+			lighting.direction[2]),
+		DirectX::SimpleMath::Vector3(
+			lighting.color[0],
+			lighting.color[1],
+			lighting.color[2]),
+		lighting.ambient);
+
+	DirectX::SimpleMath::Vector3 flashPosition(
+		lighting.flashPosition[0],
+		lighting.flashPosition[1],
+		lighting.flashPosition[2]);
+	DirectX::SimpleMath::Vector3 flashDirection(
+		lighting.flashDirection[0],
+		lighting.flashDirection[1],
+		lighting.flashDirection[2]);
+	bool flashOn = lighting.flashEnabled;
+
+	// 懐中電灯の持ち主: プレイヤー(F キーで点灯・消灯)> カメラ > ImGui の位置
+	if (lighting.flashHeldByPlayer && m_Player != nullptr)
+	{
+		flashPosition = m_Player->GetFlashlightPosition();
+		flashDirection = m_Player->GetFlashlightDirection();
+		flashOn = flashOn && m_Player->IsFlashlightOn();
+	}
+	else if (lighting.flashFollowCamera)
+	{
+		flashPosition = m_Camera.GetPosition();
+		flashDirection = m_Camera.GetForward();
+	}
+
+	m_Lighting.SetFlashPosition(flashPosition);
+	m_Lighting.SetFlashDirection(flashDirection);
+	m_Lighting.SetFlashRange(lighting.flashRange);
+	m_Lighting.SetFlashConeAngles(
+		lighting.flashInnerAngleDeg,
+		lighting.flashOuterAngleDeg);
+	m_Lighting.SetFlashEnabled(flashOn);
 }

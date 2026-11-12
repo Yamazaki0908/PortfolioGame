@@ -43,6 +43,7 @@ private:
 
 	void BuildTestLevel();
 	void UpdateFollowCamera();
+	void UpdateLighting();
 
 public:
 	Game(); // コンストラクタ

@@ -1,4 +1,4 @@
-#include "Player.h"
+﻿#include "Player.h"
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +63,7 @@ void Player::Respawn()
 	m_WantsCrouch = false;
 	m_StandBlocked = false;
 	m_Grounded = false;
+	m_FlashlightOn = true;
 	m_MoveState = MoveState::Idle;
 }
 
@@ -112,6 +113,8 @@ Player::InputState Player::ReadInput() const
 		Input::GetButtonPress(XINPUT_LEFT_THUMB);
 	input.crouchToggle = Input::GetKeyTrigger(VK_C) ||
 		Input::GetButtonTrigger(XINPUT_B);
+	input.flashlightToggle = Input::GetKeyTrigger(VK_F) ||
+		Input::GetButtonTrigger(XINPUT_Y);
 	return input;
 }
 
@@ -126,6 +129,10 @@ void Player::Update()
 	if (input.crouchToggle)
 	{
 		m_WantsCrouch = !m_WantsCrouch;
+	}
+	if (input.flashlightToggle)
+	{
+		m_FlashlightOn = !m_FlashlightOn;
 	}
 	UpdateHeight(kDeltaTime);
 
@@ -265,6 +272,22 @@ Vector3 Player::GetFacing() const
 {
 	const float yaw = m_Transform.rotation.y;
 	return Vector3(std::sin(yaw), 0.0f, std::cos(yaw));
+}
+
+Vector3 Player::GetFlashlightPosition() const
+{
+	// 手元: 体の高さの 75% の位置で、少し前に出す
+	return m_Transform.position +
+		Vector3(0.0f, m_CurrentHeight * 0.75f, 0.0f) +
+		GetFacing() * (m_Settings.radius + 0.05f);
+}
+
+Vector3 Player::GetFlashlightDirection() const
+{
+	// 正面より少し下向き(足元から前方の床を照らす)
+	Vector3 direction = GetFacing() + Vector3(0.0f, -0.25f, 0.0f);
+	direction.Normalize();
+	return direction;
 }
 
 float Player::GetHorizontalSpeed() const
