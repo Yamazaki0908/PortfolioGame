@@ -58,6 +58,9 @@ public:
 	void SetMoveBasis(const DirectX::SimpleMath::Vector3& forward);
 	// false にすると入力を読まない(ImGui に文字を打っている間など)
 	void SetInputEnabled(bool enabled) { m_InputEnabled = enabled; }
+	// 移動の入力(キーかスティック)が入っているか。
+	// カメラが切り替わったときの「入力の引き継ぎ」で、手を離したかを見るのに使う。
+	bool HasMoveInput() const { return m_HasMoveInput; }
 	// 最初の位置・状態に戻す
 	void Respawn();
 
@@ -120,6 +123,7 @@ private:
 	bool m_StandBlocked = false;
 	bool m_Grounded = false;
 	bool m_InputEnabled = true;
+	bool m_HasMoveInput = false;
 	bool m_FlashlightOn = true; // 最初は点けた状態で始まる
 	MoveState m_MoveState = MoveState::Idle;
 };

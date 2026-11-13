@@ -164,7 +164,11 @@
     <ClCompile Include="..\imgui\imgui_widgets.cpp" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="BoxObject.cpp" />
+    <ClCompile Include="CameraDirector.cpp" />
+    <ClCompile Include="CharacterBody.cpp" />
     <ClCompile Include="Enemy.cpp" />
+    <ClCompile Include="GameHUD.cpp" />
+    <ClCompile Include="Stage.cpp" />
     <ClCompile Include="EnemyPerception.cpp" />
     <ClCompile Include="Collision.cpp" />
     <ClCompile Include="ApplicationWindow.cpp" />
@@ -206,7 +210,11 @@
     <ClInclude Include="..\imgui\imstb_truetype.h" />
     <ClInclude Include="Application.h" />
     <ClInclude Include="BoxObject.h" />
+    <ClInclude Include="CameraDirector.h" />
+    <ClInclude Include="CharacterBody.h" />
     <ClInclude Include="Enemy.h" />
+    <ClInclude Include="GameHUD.h" />
+    <ClInclude Include="Stage.h" />
     <ClInclude Include="EnemyPerception.h" />
     <ClInclude Include="Collision.h" />
     <ClInclude Include="Camera.h" />

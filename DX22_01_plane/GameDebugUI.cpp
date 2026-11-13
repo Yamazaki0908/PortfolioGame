@@ -9,6 +9,7 @@
 #include "Collision.h"
 #include "Enemy.h"
 #include "Player.h"
+#include "Stage.h"
 #include "WaypointGraph.h"
 #include "imgui.h"
 
@@ -110,6 +111,44 @@ bool GameDebugUI::LoadJapaneseFont(float size)
 
 	OutputDebugStringA("Japanese font not found. ImGui uses its default font.\n");
 	return false;
+}
+
+// ステージのデバッグウィンドウ: ゲームの状態、部屋のカメラ、鍵、部屋へのワープ
+int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info)
+{
+	int warp = -1;
+	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin(u8"ステージ###Stage"))
+	{
+		const auto& shots = stage.GetShots();
+		ImGui::Text(u8"ゲームの状態: %s", info.stateName);
+		ImGui::Text(u8"カメラ: %d %s", info.shotIndex,
+			(info.shotIndex >= 0 && info.shotIndex < static_cast<int>(shots.size()))
+				? shots[info.shotIndex].roomName : "");
+		ImGui::Text(u8"カメラ切り替え: %d 回  入力の引き継ぎ: %s",
+			info.cutCount, info.basisHeld ? u8"中" : u8"なし");
+		ImGui::Text(u8"鍵: 倉庫 %s / 出口 %s",
+			(info.keys & (1u << Stage::KeyStorage)) ? u8"あり" : u8"なし",
+			(info.keys & (1u << Stage::KeyExit)) ? u8"あり" : u8"なし");
+
+		// 部屋の真ん中へワープ(1〜6 キーでも同じ)
+		ImGui::TextUnformatted(u8"ワープ(1 から 6 キー):");
+		for (int i = 0; i < static_cast<int>(shots.size()); ++i)
+		{
+			char label[64];
+			std::snprintf(label, sizeof(label), "%d %s", i + 1, shots[i].roomName);
+			if (i % 3 != 0)
+			{
+				ImGui::SameLine();
+			}
+			if (ImGui::Button(label))
+			{
+				warp = i;
+			}
+		}
+	}
+	ImGui::End();
+	return warp;
 }
 
 // 敵のデバッグウィンドウ。

@@ -95,6 +95,10 @@ public:
 	void Clear();
 	const std::vector<AABB>& GetBoxes() const { return m_Boxes; }
 
+	// 箱を一時的に無効にする(開いたドアなど)。無効な箱はぶつからず、レイも素通りする。
+	void SetBoxEnabled(int index, bool enabled);
+	bool IsBoxEnabled(int index) const;
+
 	// 全部の箱の中で、一番近くで当たったものを hit に入れる(hit は null でもよい)
 	bool Raycast(
 		const DirectX::SimpleMath::Vector3& origin,
@@ -124,4 +128,5 @@ private:
 	void ResolvePenetration(MoveResult& result, float radius, float height) const;
 
 	std::vector<AABB> m_Boxes;
+	std::vector<bool> m_Enabled; // m_Boxes と同じ番号で、その箱が有効か
 };

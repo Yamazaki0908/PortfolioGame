@@ -4,6 +4,7 @@
 
 class Enemy;
 class Player;
+class Stage;
 class WaypointGraph;
 struct RaycastHit;
 
@@ -59,10 +60,11 @@ public:
 		float target[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
-	// 「プレイヤー」ウィンドウの表示設定(追従カメラは W5 のカメラシステムまでの仮のもの)
+	// 「プレイヤー」ウィンドウの表示設定。普段は部屋ごとの固定カメラを使い、
+	// followCamera をオンにするとデバッグ用にプレイヤーの後ろからついていく。
 	struct PlayerViewSettings
 	{
-		bool followCamera = true;
+		bool followCamera = false;
 		float cameraDistance = 9.0f;
 		float cameraHeight = 6.0f;
 		bool showColliders = true;
@@ -86,6 +88,18 @@ public:
 	// forwardHit: プレイヤーの正面のレイが何にも当たらなかったときは null
 	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
 	void DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints);
+
+	// 「ステージ」ウィンドウに出す、ゲームの今の様子
+	struct StageInfo
+	{
+		const char* stateName = "";  // ゲームの状態(タイトル・プレイ中など)
+		int shotIndex = -1;          // 今の部屋のカメラ
+		bool basisHeld = false;      // カメラ切り替え前の向きで動いているか(入力の引き継ぎ中)
+		int cutCount = 0;            // カメラを切り替えた回数
+		unsigned int keys = 0;       // 持っている鍵
+	};
+	// 「ステージ」ウィンドウ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
+	int DrawStage(const Stage& stage, const StageInfo& info);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

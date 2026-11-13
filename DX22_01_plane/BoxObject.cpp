@@ -21,7 +21,7 @@ BoxObject::BoxObject(const AABB& bounds, const Color& color,
 	// 見た目と同じ箱を当たり判定にも登録する
 	if (collision != nullptr)
 	{
-		collision->AddBox(m_Bounds);
+		m_ColliderIndex = collision->AddBox(m_Bounds);
 	}
 }
 
@@ -105,7 +105,7 @@ void BoxObject::Init()
 void BoxObject::Draw(Camera* camera)
 {
 	// ライトの定数バッファを GPU に送れなければ描かない
-	if (!m_Ready || camera == nullptr ||
+	if (!m_Ready || !m_Visible || camera == nullptr ||
 		m_Lighting == nullptr || !m_Lighting->Bind())
 	{
 		return;

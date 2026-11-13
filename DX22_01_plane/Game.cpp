@@ -1,25 +1,70 @@
 #include "Game.h"
 #include "Application.h"
-#include "BoxObject.h"
+#include "CharacterBody.h"
 #include "Enemy.h"
 #include "Player.h"
 #include "Renderer.h"
-#include "StaticModel.h"
-#include "TestPlane.h"
 #include "input.h"
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+
+#include <string>
+
+namespace
+{
+	// Application は Update を 60Hz 固定で呼ぶ
+	constexpr float kDeltaTime = 1.0f / 60.0f;
+}
 
 // コンストラクタ
 Game::Game()
 {
 	// シーンの構成はGameの初期化時ではなく、オブジェクト生成時に決める
 	// GPUリソースの生成はScene::Init()で行うため、ここでは生成だけに留める
-	m_Scene.AddObject<TestPlane>(&m_Lighting);
-	m_Tower = m_Scene.AddObject<StaticModel>(
-		"assets/model/fairytower/FairyTower.fbx", &m_Lighting);
-	BuildTestLevel();
+
+	// 5 部屋の館(壁・床・家具・鍵・ドア)と、敵のウェイポイントの地点を作る
+	m_Stage.Build(m_Scene, &m_Lighting, m_Collision, m_Waypoints);
+
+	// プレイヤーは玄関からスタート
+	m_Player = m_Scene.AddObject<Player>(&m_Collision, m_Stage.GetPlayerSpawn());
+
+	// 敵は廊下からスタートして巡回する。
+	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
+	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, m_Stage.GetEnemySpawn());
+	// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
+	m_Enemy->SetTargets(m_Player, &m_Lighting);
+	m_Enemy->SetPatrolRoute(m_Stage.GetPatrolRoute());
+
+	// プレイヤーと敵の見た目(仮の体)。位置・向き・身長は毎フレームここから受け取る。
+	m_Scene.AddObject<CharacterBody>(
+		[this]()
+		{
+			CharacterBody::Pose pose;
+			pose.feet = m_Player->GetTransform().position;
+			pose.yaw = m_Player->GetTransform().rotation.y;
+			pose.height = m_Player->GetCurrentHeight();
+			pose.radius = m_Player->GetSettings().radius;
+			return pose;
+		},
+		&m_Lighting,
+		DirectX::SimpleMath::Color(0.55f, 0.60f, 0.70f, 1.0f),  // 体: 青みがかった灰色
+		DirectX::SimpleMath::Color(1.6f, 1.6f, 1.5f, 1.0f),     // 顔の帯: 白
+		CharacterBody::FaceStyle::Visor);
+	m_Scene.AddObject<CharacterBody>(
+		[this]()
+		{
+			CharacterBody::Pose pose;
+			pose.feet = m_Enemy->GetTransform().position;
+			pose.yaw = m_Enemy->GetTransform().rotation.y;
+			pose.height = m_Enemy->GetSettings().height;
+			pose.radius = m_Enemy->GetSettings().radius;
+			return pose;
+		},
+		&m_Lighting,
+		DirectX::SimpleMath::Color(0.32f, 0.28f, 0.28f, 1.0f),  // 体: 暗い色(懐中電灯で照らさないと見えにくい)
+		DirectX::SimpleMath::Color(6.0f, 0.5f, 0.3f, 1.0f),     // 目: 赤。暗闇でも光って見える
+		CharacterBody::FaceStyle::Eyes);
 }
 
 // デストラクタ
@@ -49,7 +94,7 @@ bool Game::Init()
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	ImGui::StyleColorsDark();
-	// デバッグ画面を日本語で表示するため、Windows の日本語フォントを読み込む
+	// ゲーム画面とデバッグ画面を日本語で表示するため、Windows の日本語フォントを読み込む
 	GameDebugUI::LoadJapaneseFont(16.0f);
 	const bool imguiWin32Initialized = ImGui_ImplWin32_Init(Application::GetWindow());
 	const bool imguiDx11Initialized = ImGui_ImplDX11_Init(
@@ -63,26 +108,12 @@ bool Game::Init()
 	// シーン内のオブジェクトを初期化
 	m_Scene.Init();
 
-	// 塔の大きさはモデルを読み込むまで分からないので、ここで当たり判定の箱を追加する。
-	// (モデルの全頂点を囲む箱なので、丸い塔の角の付近は見た目より少し大きい)
-	DirectX::SimpleMath::Vector3 towerMin;
-	DirectX::SimpleMath::Vector3 towerMax;
-	if (m_Tower != nullptr && m_Tower->GetWorldBounds(towerMin, towerMax))
-	{
-		AABB towerBox;
-		towerBox.min = towerMin;
-		towerBox.max = towerMax;
-		m_Collision.AddBox(towerBox);
-	}
-
-	// 当たり判定がすべてそろったので、敵の大きさで通れる地点どうしをつなぐ
-	if (m_Enemy != nullptr)
-	{
-		m_Waypoints.Build(m_Collision, m_Enemy->GetAgent(), kWaypointLinkDistance);
-	}
-
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
+
+	// 鍵・ドア・プレイヤー・敵を最初の状態にして、タイトル画面から始める
+	StartGame();
+	m_State = State::Title;
 
 	return true;
 }
@@ -97,31 +128,177 @@ void Game::Update()
 	// カメラ更新
 	m_Camera.Update();
 
-	// シーン内の全オブジェクトを更新
-	// プレイヤーはカメラから見た向きで動く。ImGui に文字を入力している間は操作を止める。
-	if (m_Player != nullptr)
+	// F1 でデバッグ画面の表示を切り替える
+	if (Input::GetKeyTrigger(VK_F1))
 	{
-		m_Player->SetMoveBasis(m_Camera.GetForward());
-		m_Player->SetInputEnabled(
-			!(m_ImGuiInitialized && ImGui::GetIO().WantCaptureKeyboard));
+		m_ShowDebug = !m_ShowDebug;
 	}
 
+	// 決定の入力(タイトル・ゲームオーバー・クリア画面で使う)
+	const bool confirm = Input::GetKeyTrigger(VK_RETURN) ||
+		Input::GetKeyTrigger(VK_SPACE) ||
+		Input::GetButtonTrigger(XINPUT_A) ||
+		Input::GetButtonTrigger(XINPUT_START);
+
+	// ゲームの流れ: タイトル -> 遊ぶ -> (捕まる -> やり直し) -> 脱出 -> タイトル
+	switch (m_State)
+	{
+	case State::Title:
+		if (confirm)
+		{
+			StartGame();
+			m_State = State::Playing;
+		}
+		break;
+
+	case State::Playing:
+		UpdatePlaying();
+		break;
+
+	case State::GameOver:
+		if (confirm || Input::GetKeyTrigger(VK_R))
+		{
+			StartGame();
+			m_State = State::Playing;
+		}
+		break;
+
+	case State::Clear:
+		if (confirm)
+		{
+			StartGame();
+			m_State = State::Title;
+		}
+		break;
+	}
+
+	m_HUD.Update(kDeltaTime);
+
+	// カメラとライトを、このフレームのプレイヤーの位置に合わせる
+	UpdateCamera();
+	UpdateLighting();
+}
+
+// 最初から遊び始める(やり直しも同じ)
+void Game::StartGame()
+{
+	// ドアを閉めて鍵を元の場所に戻し、敵の通れる道もドアが閉じた状態で作り直す
+	m_Stage.Reset(m_Collision);
+	RebuildWaypoints();
+
+	if (m_Player != nullptr)
+	{
+		m_Player->Respawn();
+	}
+	if (m_Enemy != nullptr)
+	{
+		m_Enemy->Respawn();
+	}
+
+	m_Keys = 0;
+	m_PlayTime = 0.0f;
+	m_Action = Stage::Action();
+	m_HUD.ClearMessage();
+	m_CameraDirector.Reset();
+}
+
+// 遊んでいる間の 1 フレーム
+void Game::UpdatePlaying()
+{
+	if (m_Player == nullptr || m_Enemy == nullptr)
+	{
+		return;
+	}
+
+	m_PlayTime += kDeltaTime;
+
+	// プレイヤーの移動の向き。部屋のカメラのときは、カメラが切り替わっても
+	// 移動の入力を離すまでは前のカメラの向きのまま動く(入力の引き継ぎ)。
+	// ImGui に文字を入力している間は操作を止める。
+	const bool inputEnabled = !(m_ImGuiInitialized && ImGui::GetIO().WantCaptureKeyboard);
+	const bool debugCamera = m_ShowDebug &&
+		(m_DebugUI.GetCameraSettings().editPose || m_DebugUI.GetPlayerViewSettings().followCamera);
+	if (debugCamera)
+	{
+		m_Player->SetMoveBasis(m_Camera.GetForward());
+	}
+	else
+	{
+		m_Player->SetMoveBasis(m_CameraDirector.UpdateMoveBasis(m_Player->HasMoveInput()));
+	}
+	m_Player->SetInputEnabled(inputEnabled);
+
+	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 6 のキー、またはステージウィンドウのボタン
+	if (m_ShowDebug && inputEnabled)
+	{
+		for (int i = 0; i < static_cast<int>(m_Stage.GetShots().size()) && i < 9; ++i)
+		{
+			if (Input::GetKeyTrigger(VK_1 + i))
+			{
+				m_PendingWarp = i;
+			}
+		}
+	}
+	if (m_PendingWarp >= 0)
+	{
+		WarpToRoom(m_PendingWarp);
+		m_PendingWarp = -1;
+	}
+
+	// シーン内の全オブジェクトを更新(プレイヤーが動き、敵が見て動く)
 	m_Scene.Update();
 
 	// デバッグ表示用: プレイヤーの目から正面へレイを飛ばし、何に当たるかを調べる
-	if (m_Player != nullptr)
+	m_ForwardRayHit = m_Collision.Raycast(
+		m_Player->GetEyePosition(),
+		m_Player->GetFacing(),
+		kForwardRayLength,
+		&m_ForwardHit);
+
+	// ---- 調べる(鍵を拾う・扉を開ける) ----
+	m_Action = m_Stage.FindAction(m_Player->GetTransform().position, m_Keys);
+	const bool interact = inputEnabled &&
+		(Input::GetKeyTrigger(VK_E) || Input::GetButtonTrigger(XINPUT_A));
+	if (interact)
 	{
-		m_ForwardRayHit = m_Collision.Raycast(
-			m_Player->GetEyePosition(),
-			m_Player->GetFacing(),
-			kForwardRayLength,
-			&m_ForwardHit);
+		switch (m_Action.type)
+		{
+		case Stage::ActionType::TakeKey:
+		{
+			const int keyId = m_Stage.GetKeys()[m_Action.index].id;
+			m_Stage.Perform(m_Action, m_Collision, m_Keys);
+			m_HUD.ShowMessage(std::string(Stage::GetKeyName(keyId)) + u8"を手に入れた", 3.0f);
+			break;
+		}
+		case Stage::ActionType::OpenDoor:
+		{
+			const std::string doorName = m_Stage.GetDoors()[m_Action.index].name;
+			if (m_Stage.Perform(m_Action, m_Collision, m_Keys))
+			{
+				// ドアが開いて通れる場所が増えたので、敵の道を作り直す
+				RebuildWaypoints();
+			}
+			m_HUD.ShowMessage(doorName + u8"を開けた", 3.0f);
+			break;
+		}
+		case Stage::ActionType::Locked:
+			m_HUD.ShowMessage(u8"鍵がかかっている。どこかに鍵があるはずだ", 3.0f);
+			break;
+		case Stage::ActionType::Escape:
+			m_State = State::Clear;
+			return;
+		default:
+			break;
+		}
+		// 調べた後の状態で案内を出し直す
+		m_Action = m_Stage.FindAction(m_Player->GetTransform().position, m_Keys);
 	}
 
-	UpdateFollowCamera();
-
-	// ライト(懐中電灯の位置など)をこのフレームの状態に合わせる
-	UpdateLighting();
+	// ---- 敵に捕まったらゲームオーバー ----
+	if (m_Enemy->IsTouchingPlayer())
+	{
+		m_State = State::GameOver;
+	}
 }
 
 // 描画
@@ -137,99 +314,71 @@ void Game::Draw()
 		ImGui_ImplWin32_NewFrame();
 		ImGui::NewFrame();
 
-		m_DebugUI.Draw();
-		if (m_Player != nullptr)
+		// ゲーム画面の文字(状態ごとに出すものが違う)
+		switch (m_State)
 		{
-			m_DebugUI.DrawPlayer(
-				*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
-		}
-		if (m_Enemy != nullptr)
+		case State::Title:
+			m_HUD.DrawTitle();
+			break;
+		case State::Playing:
 		{
-			m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
+			GameHUD::PlayingInfo info;
+			const int shot = m_CameraDirector.GetShotIndex();
+			info.roomName = (shot >= 0) ? m_Stage.GetShots()[shot].roomName : "";
+			info.objective = m_Stage.GetObjective(m_Keys);
+			info.keys = m_Keys;
+			info.prompt = m_Action.prompt;
+			info.playTime = m_PlayTime;
+			info.flashlightOn = m_Player != nullptr && m_Player->IsFlashlightOn();
+			info.chased = m_Enemy != nullptr && m_Enemy->GetState() == Enemy::State::Chase;
+			m_HUD.DrawPlaying(info);
+			break;
 		}
-	}
+		case State::GameOver:
+			m_HUD.DrawGameOver(m_PlayTime);
+			break;
+		case State::Clear:
+			m_HUD.DrawClear(m_PlayTime);
+			break;
+		}
 
-	const auto& cameraDebug = m_DebugUI.GetCameraSettings();
-	if (cameraDebug.editPose)
-	{
-		m_Camera.SetPose(
-			DirectX::SimpleMath::Vector3(
-				cameraDebug.position[0],
-				cameraDebug.position[1],
-				cameraDebug.position[2]),
-			DirectX::SimpleMath::Vector3(
-				cameraDebug.target[0],
-				cameraDebug.target[1],
-				cameraDebug.target[2]));
+		// デバッグ画面(F1 で表示・非表示)
+		if (m_ShowDebug)
+		{
+			m_DebugUI.Draw();
+			if (m_Player != nullptr)
+			{
+				m_DebugUI.DrawPlayer(
+					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+			}
+			if (m_Enemy != nullptr)
+			{
+				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
+			}
+
+			GameDebugUI::StageInfo stageInfo;
+			stageInfo.stateName = GetStateName();
+			stageInfo.shotIndex = m_CameraDirector.GetShotIndex();
+			stageInfo.basisHeld = m_CameraDirector.IsBasisHeld();
+			stageInfo.cutCount = m_CameraDirector.GetCutCount();
+			stageInfo.keys = m_Keys;
+			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo);
+			if (warp >= 0 && m_State == State::Playing)
+			{
+				m_PendingWarp = warp; // 次の Update でワープする
+			}
+		}
 	}
 
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
 
-	// UIで変更された値からデバッグ形状を生成
-	const auto& debug = m_DebugUI.GetDebugDrawSettings();
-	m_DebugDraw.BeginFrame();
-	if (debug.enabled)
-	{
-		m_DebugDraw.AddSphere(
-			debug.spherePosition,
-			debug.sphereRadius,
-			DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f));
-		m_DebugDraw.AddCone(
-			debug.coneApex,
-			debug.coneDirection,
-			debug.coneHeight,
-			debug.coneRadius,
-			DirectX::SimpleMath::Color(0.2f, 1.0f, 0.2f, 1.0f));
-		m_DebugDraw.AddCapsule(
-			debug.capsuleStart,
-			debug.capsuleEnd,
-			debug.capsuleRadius,
-			DirectX::SimpleMath::Color(0.2f, 0.6f, 1.0f, 1.0f));
-	}
-
 	// デバッグ描画
-	// 当たり判定の箱(黄色)、プレイヤー、正面のレイ(当たったら赤、何もなければ灰色)
-	const auto& playerView = m_DebugUI.GetPlayerViewSettings();
-	if (playerView.showColliders)
+	m_DebugDraw.BeginFrame();
+	if (m_ShowDebug)
 	{
-		for (const AABB& box : m_Collision.GetBoxes())
-		{
-			m_DebugDraw.AddBox(box.min, box.max,
-				DirectX::SimpleMath::Color(1.0f, 0.85f, 0.2f, 1.0f));
-		}
+		DrawDebugShapes();
 	}
-	if (m_Player != nullptr)
-	{
-		m_Player->AddDebugShapes(m_DebugDraw);
-		if (playerView.showForwardRay)
-		{
-			const DirectX::SimpleMath::Vector3 origin = m_Player->GetEyePosition();
-			const DirectX::SimpleMath::Vector3 end = m_ForwardRayHit
-				? m_ForwardHit.point
-				: origin + m_Player->GetFacing() * kForwardRayLength;
-			const DirectX::SimpleMath::Color rayColor = m_ForwardRayHit
-				? DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f)
-				: DirectX::SimpleMath::Color(0.6f, 0.6f, 0.6f, 1.0f);
-			m_DebugDraw.AddLine(origin, end, rayColor);
-			if (m_ForwardRayHit)
-			{
-				m_DebugDraw.AddSphere(end, 0.08f, rayColor, 8, 4);
-			}
-		}
-	}
-
-	// ウェイポイント(水色)と、敵(視界・経路・警戒度)
-	const auto& enemyView = m_DebugUI.GetEnemyViewSettings();
-	if (enemyView.showWaypoints)
-	{
-		m_Waypoints.AddDebugShapes(m_DebugDraw);
-	}
-	if (m_Enemy != nullptr)
-	{
-		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath, enemyView.showVision);
-	}
-
 	m_DebugDraw.Draw(&m_Camera);
 
 	if (m_ImGuiInitialized)
@@ -272,101 +421,81 @@ void Game::Uninit()
 	Input::Release();
 }
 
-// テスト用の部屋: 外周の壁、沿って滑る障害物、しゃがまないと通れない低い梁。
-// 箱は BoxObject で作るので、見た目と当たり判定が同じ箱になる。
-void Game::BuildTestLevel()
+// デバッグ用: プレイヤーを部屋(カメラの範囲)の真ん中へ移す
+void Game::WarpToRoom(int shot)
 {
-	using DirectX::SimpleMath::Color;
-	using DirectX::SimpleMath::Vector3;
-
-	// min と max から AABB を作る小さな関数(ラムダ式)
-	auto makeBox = [](const Vector3& min, const Vector3& max)
+	const auto& shots = m_Stage.GetShots();
+	if (m_Player == nullptr || shot < 0 || shot >= static_cast<int>(shots.size()))
 	{
-		AABB box;
-		box.min = min;
-		box.max = max;
-		return box;
-	};
-	// 見える箱を置き、同じ箱を当たり判定にも登録する
-	auto addBox = [&](const Vector3& min, const Vector3& max, const Color& color)
-	{
-		m_Scene.AddObject<BoxObject>(makeBox(min, max), color, &m_Lighting, &m_Collision);
-	};
-
-	// 床の当たり判定(見た目は TestPlane。20 x 20 の広さで、上の面が y = 0)
-	m_Collision.AddBox(makeBox(Vector3(-10.0f, -1.0f, -10.0f), Vector3(10.0f, 0.0f, 10.0f)));
-
-	const Color wallColor(0.55f, 0.55f, 0.6f, 1.0f);
-	const Color propColor(0.6f, 0.45f, 0.3f, 1.0f);
-	const float wallHeight = 3.0f;
-
-	// 外周の壁(北・南・西・東)。高さ 3、厚さ 0.4
-	addBox(Vector3(-10.0f, 0.0f, 9.6f), Vector3(10.0f, wallHeight, 10.0f), wallColor);
-	addBox(Vector3(-10.0f, 0.0f, -10.0f), Vector3(10.0f, wallHeight, -9.6f), wallColor);
-	addBox(Vector3(-10.0f, 0.0f, -9.6f), Vector3(-9.6f, wallHeight, 9.6f), wallColor);
-	addBox(Vector3(9.6f, 0.0f, -9.6f), Vector3(10.0f, wallHeight, 9.6f), wallColor);
-
-	// 部屋の真ん中は塔が占めている(x と z が約 -4.3?4.3)ので、
-	// 障害物はその周りの空いている場所に置く。
-
-	// 柱(天井まで)と低い木箱(しゃがむと裏に隠れられる高さ 0.9)
-	addBox(Vector3(-7.5f, 0.0f, 5.0f), Vector3(-6.0f, wallHeight, 6.5f), wallColor);
-	addBox(Vector3(-8.0f, 0.0f, -7.0f), Vector3(-5.0f, 0.9f, -6.0f), propColor);
-
-	// 東側のしゃがみ通路: 梁の下の面は高さ 1.2。立った身長(1.8)より低く、
-	// しゃがんだ身長(1.0)より高いので、しゃがまないと通れない。
-	// 内側の柱と塔の間にはすき間がないので、通るには梁の下をくぐるしかない。
-	addBox(Vector3(4.6f, 0.0f, 1.0f), Vector3(5.0f, 1.2f, 3.0f), propColor);
-	addBox(Vector3(9.2f, 0.0f, 1.0f), Vector3(9.6f, 1.2f, 3.0f), propColor);
-	addBox(Vector3(4.6f, 1.2f, 1.0f), Vector3(9.6f, 1.6f, 3.0f), propColor);
-
-	// プレイヤーは部屋の南側からスタート
-	m_Player = m_Scene.AddObject<Player>(&m_Collision, Vector3(0.0f, 0.0f, -7.0f));
-
-	// 塔の周りの空いた床に置くウェイポイント。しゃがみ通路は敵には低すぎて通れないので、
-	// 東側の北と南を行き来するときは、西側をぐるっと回る道になる(A* の確認用)。
-	const Vector3 waypoints[] =
-	{
-		{ -8.8f, 0.0f, -8.4f }, { -3.0f, 0.0f, -8.0f }, { 3.0f, 0.0f, -8.0f }, { 7.5f, 0.0f, -7.5f },
-		{ -8.8f, 0.0f, -4.5f }, { -6.8f, 0.0f, -2.0f }, { -6.8f, 0.0f, 2.5f },
-		{ -8.6f, 0.0f, 5.7f }, { -5.2f, 0.0f, 5.7f },
-		{ -8.0f, 0.0f, 8.4f }, { -3.0f, 0.0f, 8.0f }, { 3.0f, 0.0f, 8.0f }, { 7.5f, 0.0f, 7.5f },
-		{ 7.5f, 0.0f, 4.5f }, { 7.5f, 0.0f, -0.5f },
-	};
-	for (const Vector3& point : waypoints)
-	{
-		m_Waypoints.AddNode(point);
+		return;
 	}
-
-	// 敵は北東からスタートし、北東 -> 南東 -> 北西 の順に巡回する。
-	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
-	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, Vector3(7.5f, 0.0f, 6.0f));
-	// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
-	m_Enemy->SetTargets(m_Player, &m_Lighting);
-	m_Enemy->SetPatrolRoute({
-		Vector3(7.5f, 0.0f, 6.0f),
-		Vector3(7.5f, 0.0f, -3.0f),
-		Vector3(-8.5f, 0.0f, 7.5f),
-	});
+	const CameraShot& room = shots[shot];
+	m_Player->GetTransform().position = DirectX::SimpleMath::Vector3(
+		(room.minX + room.maxX) * 0.5f, 0.0f, (room.minZ + room.maxZ) * 0.5f);
 }
 
-// プレイヤーの後ろ上からついていくカメラ。W5 で部屋ごとのカメラに置き換えるまでの仮のもの。
-// ImGui でカメラを手動で動かしているとき、または追従をオフにしたときは何もしない。
-void Game::UpdateFollowCamera()
+const char* Game::GetStateName() const
 {
-	const auto& view = m_DebugUI.GetPlayerViewSettings();
-	if (m_Player == nullptr || !view.followCamera ||
-		m_DebugUI.GetCameraSettings().editPose)
+	switch (m_State)
+	{
+	case State::Title: return u8"タイトル";
+	case State::Playing: return u8"プレイ中";
+	case State::GameOver: return u8"ゲームオーバー";
+	case State::Clear: return u8"クリア";
+	}
+	return "?";
+}
+
+// ドアの開け閉めに合わせて、敵の大きさで通れる地点どうしをつなぎ直す
+void Game::RebuildWaypoints()
+{
+	if (m_Enemy != nullptr)
+	{
+		m_Waypoints.Build(m_Collision, m_Enemy->GetAgent(), kWaypointLinkDistance);
+	}
+}
+
+// カメラを決める。優先順位: ImGui の手動カメラ > 追従カメラ(デバッグ用)> 部屋の固定カメラ
+void Game::UpdateCamera()
+{
+	if (m_Player == nullptr)
 	{
 		return;
 	}
 
-	const DirectX::SimpleMath::Vector3 target =
-		m_Player->GetTransform().position + DirectX::SimpleMath::Vector3(0.0f, 1.0f, 0.0f);
-	// 注視点(プレイヤーの腰あたり)から、後ろ(-z)へ distance、上へ height 離れた位置から見る
-	const DirectX::SimpleMath::Vector3 eye = target +
-		DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
-	m_Camera.SetPose(eye, target);
+	// 部屋のカメラは、デバッグ用のカメラを使っている間も選び続けておく
+	// (デバッグ用のカメラをやめたとき、すぐに正しい部屋のカメラに戻れるように)
+	const DirectX::SimpleMath::Vector3 playerPosition = m_Player->GetTransform().position;
+	m_CameraDirector.Update(m_Stage, playerPosition);
+
+	const auto& cameraDebug = m_DebugUI.GetCameraSettings();
+	const auto& view = m_DebugUI.GetPlayerViewSettings();
+	if (m_ShowDebug && cameraDebug.editPose)
+	{
+		// ImGui で位置と見る点を手で決める
+		m_Camera.SetPose(
+			DirectX::SimpleMath::Vector3(
+				cameraDebug.position[0],
+				cameraDebug.position[1],
+				cameraDebug.position[2]),
+			DirectX::SimpleMath::Vector3(
+				cameraDebug.target[0],
+				cameraDebug.target[1],
+				cameraDebug.target[2]));
+	}
+	else if (m_ShowDebug && view.followCamera)
+	{
+		// プレイヤーの後ろ上からついていく(全体を見たいときのデバッグ用)
+		const DirectX::SimpleMath::Vector3 target =
+			playerPosition + DirectX::SimpleMath::Vector3(0.0f, 1.0f, 0.0f);
+		const DirectX::SimpleMath::Vector3 eye = target +
+			DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
+		m_Camera.SetPose(eye, target);
+	}
+	else
+	{
+		m_CameraDirector.Apply(m_Camera);
+	}
 }
 
 // ライトの設定を ImGui の値とプレイヤーの懐中電灯から決める。
@@ -416,4 +545,75 @@ void Game::UpdateLighting()
 		lighting.flashInnerAngleDeg,
 		lighting.flashOuterAngleDeg);
 	m_Lighting.SetFlashEnabled(flashOn);
+}
+
+// 当たり判定・プレイヤー・敵などのデバッグ用の線を描く
+void Game::DrawDebugShapes()
+{
+	// UIで変更された値からデバッグ形状を生成
+	const auto& debug = m_DebugUI.GetDebugDrawSettings();
+	if (debug.enabled)
+	{
+		m_DebugDraw.AddSphere(
+			debug.spherePosition,
+			debug.sphereRadius,
+			DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f));
+		m_DebugDraw.AddCone(
+			debug.coneApex,
+			debug.coneDirection,
+			debug.coneHeight,
+			debug.coneRadius,
+			DirectX::SimpleMath::Color(0.2f, 1.0f, 0.2f, 1.0f));
+		m_DebugDraw.AddCapsule(
+			debug.capsuleStart,
+			debug.capsuleEnd,
+			debug.capsuleRadius,
+			DirectX::SimpleMath::Color(0.2f, 0.6f, 1.0f, 1.0f));
+	}
+
+	// 当たり判定の箱(黄色。開いたドアなど無効な箱は描かない)、
+	// プレイヤー、正面のレイ(当たったら赤、何もなければ灰色)
+	const auto& playerView = m_DebugUI.GetPlayerViewSettings();
+	if (playerView.showColliders)
+	{
+		const auto& boxes = m_Collision.GetBoxes();
+		for (int i = 0; i < static_cast<int>(boxes.size()); ++i)
+		{
+			if (m_Collision.IsBoxEnabled(i))
+			{
+				m_DebugDraw.AddBox(boxes[i].min, boxes[i].max,
+					DirectX::SimpleMath::Color(1.0f, 0.85f, 0.2f, 1.0f));
+			}
+		}
+	}
+	if (m_Player != nullptr)
+	{
+		m_Player->AddDebugShapes(m_DebugDraw);
+		if (playerView.showForwardRay)
+		{
+			const DirectX::SimpleMath::Vector3 origin = m_Player->GetEyePosition();
+			const DirectX::SimpleMath::Vector3 end = m_ForwardRayHit
+				? m_ForwardHit.point
+				: origin + m_Player->GetFacing() * kForwardRayLength;
+			const DirectX::SimpleMath::Color rayColor = m_ForwardRayHit
+				? DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f)
+				: DirectX::SimpleMath::Color(0.6f, 0.6f, 0.6f, 1.0f);
+			m_DebugDraw.AddLine(origin, end, rayColor);
+			if (m_ForwardRayHit)
+			{
+				m_DebugDraw.AddSphere(end, 0.08f, rayColor, 8, 4);
+			}
+		}
+	}
+
+	// ウェイポイント(水色)と、敵(視界・経路・警戒度)
+	const auto& enemyView = m_DebugUI.GetEnemyViewSettings();
+	if (enemyView.showWaypoints)
+	{
+		m_Waypoints.AddDebugShapes(m_DebugDraw);
+	}
+	if (m_Enemy != nullptr)
+	{
+		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath, enemyView.showVision);
+	}
 }

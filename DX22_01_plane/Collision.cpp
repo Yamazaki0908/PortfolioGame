@@ -223,12 +223,27 @@ int CollisionWorld::AddBox(const AABB& box)
 	sorted.min = Vector3::Min(box.min, box.max);
 	sorted.max = Vector3::Max(box.min, box.max);
 	m_Boxes.push_back(sorted);
+	m_Enabled.push_back(true);
 	return static_cast<int>(m_Boxes.size()) - 1;
 }
 
 void CollisionWorld::Clear()
 {
 	m_Boxes.clear();
+	m_Enabled.clear();
+}
+
+void CollisionWorld::SetBoxEnabled(int index, bool enabled)
+{
+	if (index >= 0 && index < static_cast<int>(m_Enabled.size()))
+	{
+		m_Enabled[index] = enabled;
+	}
+}
+
+bool CollisionWorld::IsBoxEnabled(int index) const
+{
+	return index >= 0 && index < static_cast<int>(m_Enabled.size()) && m_Enabled[index];
 }
 
 bool CollisionWorld::Raycast(
@@ -250,6 +265,10 @@ bool CollisionWorld::Raycast(
 	float nearest = maxDistance;
 	for (std::size_t i = 0; i < m_Boxes.size(); ++i)
 	{
+		if (!m_Enabled[i])
+		{
+			continue; // 開いたドアなど、無効な箱はレイが素通りする
+		}
 		float distance = 0.0f;
 		Vector3 normal;
 		if (Collision::RayVsAABB(origin, dir, nearest, m_Boxes[i], distance, normal) &&
@@ -271,10 +290,10 @@ bool CollisionWorld::Raycast(
 
 bool CollisionWorld::OverlapCapsule(const Capsule& capsule) const
 {
-	// どれか 1 つの箱とでも重なっていれば true
-	for (const AABB& box : m_Boxes)
+	// どれか 1 つの(有効な)箱とでも重なっていれば true
+	for (std::size_t i = 0; i < m_Boxes.size(); ++i)
 	{
-		if (Collision::CapsuleVsAABB(capsule, box, nullptr))
+		if (m_Enabled[i] && Collision::CapsuleVsAABB(capsule, m_Boxes[i], nullptr))
 		{
 			return true;
 		}
@@ -326,12 +345,16 @@ void CollisionWorld::ResolvePenetration(
 	for (int iteration = 0; iteration < kMaxResolveIterations; ++iteration)
 	{
 		bool pushed = false;
-		for (const AABB& box : m_Boxes)
+		for (std::size_t i = 0; i < m_Boxes.size(); ++i)
 		{
+			if (!m_Enabled[i])
+			{
+				continue;
+			}
 			const Capsule capsule =
 				MakeUprightCapsule(result.position, radius, height);
 			CollisionContact contact;
-			if (!Collision::CapsuleVsAABB(capsule, box, &contact))
+			if (!Collision::CapsuleVsAABB(capsule, m_Boxes[i], &contact))
 			{
 				continue;
 			}

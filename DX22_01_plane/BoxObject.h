@@ -31,6 +31,12 @@ public:
 
 	const AABB& GetBounds() const { return m_Bounds; }
 
+	// 見えなくする(拾った鍵、開いたドアなど)。当たり判定は CollisionWorld 側で切り替える。
+	void SetVisible(bool visible) { m_Visible = visible; }
+	bool IsVisible() const { return m_Visible; }
+	// 当たり判定に登録した箱の番号(登録していなければ -1)
+	int GetColliderIndex() const { return m_ColliderIndex; }
+
 private:
 	AABB m_Bounds;
 	DirectX::SimpleMath::Color m_Color;
@@ -42,4 +48,6 @@ private:
 	IndexBuffer m_IndexBuffer;
 	Shader m_Shader;
 	bool m_Ready = false; // GPU の準備ができたか(Init を 2 回呼ばれても作り直さない)
+	bool m_Visible = true;
+	int m_ColliderIndex = -1;
 };

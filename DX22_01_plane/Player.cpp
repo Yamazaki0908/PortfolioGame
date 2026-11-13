@@ -70,6 +70,7 @@ void Player::Respawn()
 	m_WantsCrouch = false;
 	m_StandBlocked = false;
 	m_Grounded = false;
+	m_HasMoveInput = false;
 	m_FlashlightOn = true;
 	m_MoveState = MoveState::Idle;
 }
@@ -140,6 +141,7 @@ void Player::Update()
 
 	// ---- 入力と切り替え ----
 	const InputState input = m_InputEnabled ? ReadInput() : InputState{};
+	m_HasMoveInput = input.move.LengthSquared() > 0.01f;
 	if (input.crouchToggle)
 	{
 		m_WantsCrouch = !m_WantsCrouch;

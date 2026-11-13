@@ -1,22 +1,34 @@
 #pragma once
 #include "Camera.h"
+#include "CameraDirector.h"
 #include "DebugDraw.h"
 #include "GameDebugUI.h"
+#include "GameHUD.h"
 #include "Scene.h"
 #include "SceneLighting.h"
 #include "Collision.h"
+#include "Stage.h"
 #include "WaypointGraph.h"
 
 class Enemy;
 class Player;
-class StaticModel;
 
 class Game
 {
 private:
+	// ゲームの流れ(状態)
+	enum class State
+	{
+		Title,    // タイトル画面(Enter / A で開始)
+		Playing,  // 遊んでいる
+		GameOver, // 敵に捕まった(R / Enter / A でやり直し)
+		Clear,    // 出口から脱出した(Enter / A でタイトルへ)
+	};
 
 	// カメラ
 	Camera  m_Camera;
+	// 部屋ごとの固定カメラを選び、カメラが切り替わったときの入力の引き継ぎもする
+	CameraDirector m_CameraDirector;
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	SceneLighting m_Lighting;
@@ -26,24 +38,44 @@ private:
 	DebugDraw m_DebugDraw;
 	GameDebugUI m_DebugUI;
 	bool m_ImGuiInitialized = false;
+	// デバッグ画面(ImGui のウィンドウと線の表示)を出すか。F1 キーで切り替え。
+	// Debug ビルドは最初から表示、Release ビルドは最初は隠す。
+#ifdef _DEBUG
+	bool m_ShowDebug = true;
+#else
+	bool m_ShowDebug = false;
+#endif
 
-	// ステージの当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
+	// ゲーム画面の表示(目標・持ち物・タイトルなど)
+	GameHUD m_HUD;
+	State m_State = State::Title;
+	float m_PlayTime = 0.0f;       // 遊び始めてからの秒数
+	unsigned int m_Keys = 0;       // 持っている鍵(ビット。Stage::KeyId の番号)
+	Stage::Action m_Action;        // プレイヤーの近くで調べられるもの
+	int m_PendingWarp = -1;        // デバッグ画面のボタンで頼まれた、ワープ先の部屋(-1 = なし)
+
+	// ステージ(5 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
 	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
+	Stage m_Stage;
 	CollisionWorld m_Collision;
 	Player* m_Player = nullptr;
-	StaticModel* m_Tower = nullptr; // 塔のモデル(読み込んだ後に大きさから当たり判定を作る)
 	RaycastHit m_ForwardHit;
 	bool m_ForwardRayHit = false;
 
 	// 敵が道を探すためのウェイポイント。地点はコンストラクタで置き、リンク(つながり)は
-	// 塔を含めたすべての当たり判定がそろった Init で作る。
-	static constexpr float kWaypointLinkDistance = 7.5f;
+	// すべての当たり判定がそろった Init で作る。ドアが開いたときも作り直す。
+	static constexpr float kWaypointLinkDistance = 6.5f;
 	WaypointGraph m_Waypoints;
 	Enemy* m_Enemy = nullptr;
 
-	void BuildTestLevel();     // テスト用の部屋を作る
-	void UpdateFollowCamera(); // プレイヤーの後ろを追いかけるカメラ(仮)
+	void StartGame();          // 最初から遊び始める(やり直しも同じ)
+	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
+	void UpdateCamera();       // 部屋のカメラ・追従カメラ・手動カメラのどれかを使う
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
+	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
+	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く
+	void WarpToRoom(int shot); // デバッグ用: プレイヤーを部屋の真ん中へ移す
+	const char* GetStateName() const;
 
 public:
 	Game(); // コンストラクタ
