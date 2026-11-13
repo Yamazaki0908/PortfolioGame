@@ -2,6 +2,8 @@
 
 #include <SimpleMath.h>
 
+#include "ThirdPersonCamera.h"
+
 class Enemy;
 class Player;
 class Stage;
@@ -60,10 +62,12 @@ public:
 		float target[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
-	// 「プレイヤー」ウィンドウの表示設定。普段は部屋ごとの固定カメラを使い、
-	// followCamera をオンにするとデバッグ用にプレイヤーの後ろからついていく。
+	// 「プレイヤー」ウィンドウの表示設定。普段は三人称カメラを使う。
+	// fixedCameras をオンにすると部屋ごとの固定カメラ、followCamera をオンにすると
+	// 真上寄りの後ろから見るデバッグ用カメラになる。
 	struct PlayerViewSettings
 	{
+		bool fixedCameras = false;
 		bool followCamera = false;
 		float cameraDistance = 9.0f;
 		float cameraHeight = 6.0f;
@@ -99,7 +103,8 @@ public:
 		unsigned int keys = 0;       // 持っている鍵
 	};
 	// 「ステージ」ウィンドウ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
-	int DrawStage(const Stage& stage, const StageInfo& info);
+	// camera: 三人称カメラの調整用の数値(スライダーで変える)
+	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

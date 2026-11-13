@@ -168,6 +168,8 @@
     <ClCompile Include="CharacterBody.cpp" />
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="GameHUD.cpp" />
+    <ClCompile Include="LookInput.cpp" />
+    <ClCompile Include="ThirdPersonCamera.cpp" />
     <ClCompile Include="Stage.cpp" />
     <ClCompile Include="EnemyPerception.cpp" />
     <ClCompile Include="Collision.cpp" />
@@ -214,6 +216,8 @@
     <ClInclude Include="CharacterBody.h" />
     <ClInclude Include="Enemy.h" />
     <ClInclude Include="GameHUD.h" />
+    <ClInclude Include="LookInput.h" />
+    <ClInclude Include="ThirdPersonCamera.h" />
     <ClInclude Include="Stage.h" />
     <ClInclude Include="EnemyPerception.h" />
     <ClInclude Include="Collision.h" />

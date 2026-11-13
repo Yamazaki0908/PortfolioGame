@@ -83,8 +83,8 @@ void GameHUD::DrawTitle() const
 		"",
 		u8"Enter / A ボタン: はじめる",
 		"",
-		u8"WASD: 移動   Shift: 走る   C: しゃがむ",
-		u8"F: 懐中電灯   E: 調べる",
+		u8"WASD: 移動   マウス: 視点   Shift: 走る",
+		u8"C: しゃがむ   F: 懐中電灯   E: 調べる",
 	};
 	DrawCenterScreen("##Title", "PortfolioGame", lines, 6, 0.75f, 3.0f);
 }

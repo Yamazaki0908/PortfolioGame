@@ -215,7 +215,8 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	}
 
 	// ---- スタート位置と巡回ルート ----
-	m_PlayerSpawn = Vector3(-7.0f, 0.0f, -10.0f); // 玄関の南側
+	// 玄関の真ん中あたり(後ろに三人称カメラが入る余裕を空けておく)
+	m_PlayerSpawn = Vector3(-7.0f, 0.0f, -7.5f);
 	m_EnemySpawn = Vector3(2.0f, 0.0f, -2.0f);    // 廊下の真ん中
 	// 廊下の西端 → 東端 → 出口ホール → 倉庫 をぐるぐる回る
 	m_PatrolRoute =

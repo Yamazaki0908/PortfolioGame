@@ -1,6 +1,8 @@
 #pragma once
 #include "Camera.h"
 #include "CameraDirector.h"
+#include "LookInput.h"
+#include "ThirdPersonCamera.h"
 #include "DebugDraw.h"
 #include "GameDebugUI.h"
 #include "GameHUD.h"
@@ -27,8 +29,12 @@ private:
 
 	// カメラ
 	Camera  m_Camera;
-	// 部屋ごとの固定カメラを選び、カメラが切り替わったときの入力の引き継ぎもする
+	// 三人称カメラ(プレイヤーの肩越しに後ろから映す。普段はこれを使う)と、視点を回す入力
+	ThirdPersonCamera m_ThirdPerson;
+	LookInput m_Look;
+	// 部屋ごとの固定カメラ(デバッグ画面で切り替えたときだけ使う)
 	CameraDirector m_CameraDirector;
+	int m_RoomShot = -1; // プレイヤーがいる部屋の番号(画面に部屋の名前を出すため)
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	SceneLighting m_Lighting;
@@ -70,7 +76,8 @@ private:
 
 	void StartGame();          // 最初から遊び始める(やり直しも同じ)
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
-	void UpdateCamera();       // 部屋のカメラ・追従カメラ・手動カメラのどれかを使う
+	void UpdateCamera();       // 三人称カメラ・固定カメラ・デバッグ用カメラのどれかを使う
+	bool UsesThirdPerson() const; // 今、三人称カメラを使っているか
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
 	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く

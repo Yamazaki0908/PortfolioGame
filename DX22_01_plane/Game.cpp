@@ -45,6 +45,8 @@ Game::Game()
 			pose.yaw = m_Player->GetTransform().rotation.y;
 			pose.height = m_Player->GetCurrentHeight();
 			pose.radius = m_Player->GetSettings().radius;
+			// 三人称カメラが壁よけで体のすぐ近くまで寄ったときは、画面がふさがるので体を描かない
+			pose.visible = !(UsesThirdPerson() && m_ThirdPerson.GetCurrentDistance() < 0.6f);
 			return pose;
 		},
 		&m_Lighting,
@@ -200,6 +202,21 @@ void Game::StartGame()
 	m_Action = Stage::Action();
 	m_HUD.ClearMessage();
 	m_CameraDirector.Reset();
+	m_RoomShot = -1;
+	if (m_Player != nullptr)
+	{
+		// 三人称カメラをプレイヤーの真後ろに置き直す
+		m_ThirdPerson.Reset(m_Player->GetEyePosition(), m_Player->GetTransform().rotation.y);
+	}
+}
+
+// 今、三人称カメラを使っているか(デバッグ画面で固定カメラや手動カメラにしていなければ true)
+bool Game::UsesThirdPerson() const
+{
+	const auto& view = m_DebugUI.GetPlayerViewSettings();
+	const bool debugCamera = m_ShowDebug &&
+		(m_DebugUI.GetCameraSettings().editPose || view.followCamera);
+	return !debugCamera && !view.fixedCameras;
 }
 
 // 遊んでいる間の 1 フレーム
@@ -212,19 +229,24 @@ void Game::UpdatePlaying()
 
 	m_PlayTime += kDeltaTime;
 
-	// プレイヤーの移動の向き。部屋のカメラのときは、カメラが切り替わっても
-	// 移動の入力を離すまでは前のカメラの向きのまま動く(入力の引き継ぎ)。
+	// プレイヤーの移動の向き(W で進む方向)。
+	//   三人称カメラ: カメラが向いている左右の方向
+	//   固定カメラ: カメラが切り替わっても、移動の入力を離すまでは前のカメラの向き(入力の引き継ぎ)
+	//   デバッグ用カメラ: そのカメラの向き
 	// ImGui に文字を入力している間は操作を止める。
 	const bool inputEnabled = !(m_ImGuiInitialized && ImGui::GetIO().WantCaptureKeyboard);
-	const bool debugCamera = m_ShowDebug &&
-		(m_DebugUI.GetCameraSettings().editPose || m_DebugUI.GetPlayerViewSettings().followCamera);
-	if (debugCamera)
+	const auto& view = m_DebugUI.GetPlayerViewSettings();
+	if (UsesThirdPerson())
 	{
-		m_Player->SetMoveBasis(m_Camera.GetForward());
+		m_Player->SetMoveBasis(m_ThirdPerson.GetMoveForward());
+	}
+	else if (view.fixedCameras && !(m_ShowDebug && (m_DebugUI.GetCameraSettings().editPose || view.followCamera)))
+	{
+		m_Player->SetMoveBasis(m_CameraDirector.UpdateMoveBasis(m_Player->HasMoveInput()));
 	}
 	else
 	{
-		m_Player->SetMoveBasis(m_CameraDirector.UpdateMoveBasis(m_Player->HasMoveInput()));
+		m_Player->SetMoveBasis(m_Camera.GetForward());
 	}
 	m_Player->SetInputEnabled(inputEnabled);
 
@@ -323,8 +345,7 @@ void Game::Draw()
 		case State::Playing:
 		{
 			GameHUD::PlayingInfo info;
-			const int shot = m_CameraDirector.GetShotIndex();
-			info.roomName = (shot >= 0) ? m_Stage.GetShots()[shot].roomName : "";
+			info.roomName = (m_RoomShot >= 0) ? m_Stage.GetShots()[m_RoomShot].roomName : "";
 			info.objective = m_Stage.GetObjective(m_Keys);
 			info.keys = m_Keys;
 			info.prompt = m_Action.prompt;
@@ -358,11 +379,11 @@ void Game::Draw()
 
 			GameDebugUI::StageInfo stageInfo;
 			stageInfo.stateName = GetStateName();
-			stageInfo.shotIndex = m_CameraDirector.GetShotIndex();
+			stageInfo.shotIndex = m_RoomShot;
 			stageInfo.basisHeld = m_CameraDirector.IsBasisHeld();
 			stageInfo.cutCount = m_CameraDirector.GetCutCount();
 			stageInfo.keys = m_Keys;
-			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo);
+			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo, m_ThirdPerson.GetSettings());
 			if (warp >= 0 && m_State == State::Playing)
 			{
 				m_PendingWarp = warp; // 次の Update でワープする
@@ -395,6 +416,9 @@ void Game::Draw()
 // 終了処理
 void Game::Uninit()
 {
+	// マウスカーソルの固定をやめて、矢印に戻す
+	m_Look.Unlock(Application::GetWindow());
+
 	// カメラ終了処理
 	m_Camera.Uninit();
 
@@ -455,7 +479,8 @@ void Game::RebuildWaypoints()
 	}
 }
 
-// カメラを決める。優先順位: ImGui の手動カメラ > 追従カメラ(デバッグ用)> 部屋の固定カメラ
+// カメラを決める。優先順位:
+//   ImGui の手動カメラ > 見下ろしのデバッグカメラ > 部屋の固定カメラ(切り替えたとき)> 三人称カメラ
 void Game::UpdateCamera()
 {
 	if (m_Player == nullptr)
@@ -463,10 +488,45 @@ void Game::UpdateCamera()
 		return;
 	}
 
-	// 部屋のカメラは、デバッグ用のカメラを使っている間も選び続けておく
-	// (デバッグ用のカメラをやめたとき、すぐに正しい部屋のカメラに戻れるように)
+	// プレイヤーがいる部屋(画面に部屋の名前を出すため)と、固定カメラの選択は、
+	// どのカメラを使っている間も続けておく(切り替えたとき、すぐに正しいカメラになるように)
 	const DirectX::SimpleMath::Vector3 playerPosition = m_Player->GetTransform().position;
+	m_RoomShot = m_Stage.FindShot(playerPosition, m_RoomShot);
 	m_CameraDirector.Update(m_Stage, playerPosition);
+
+	// ---- 三人称カメラ ----
+	// 遊んでいる間(デバッグ画面なし)はマウスカーソルを固定して隠し、マウスで視点を回す。
+	// デバッグ画面を出している間は、右ボタンでドラッグしたときだけ回す。
+	const bool thirdPerson = UsesThirdPerson();
+	const bool playing = m_State == State::Playing;
+	ThirdPersonCamera::Settings& cameraSettings = m_ThirdPerson.GetSettings();
+	const DirectX::SimpleMath::Vector2 look = m_Look.Update(
+		Application::GetWindow(),
+		thirdPerson && playing && !m_ShowDebug,
+		m_ShowDebug,
+		cameraSettings.mouseSensitivity,
+		cameraSettings.stickSpeed,
+		kDeltaTime);
+	if (m_ImGuiInitialized)
+	{
+		// カーソルを隠している間は、ImGui にカーソルの形を変えさせない
+		ImGuiIO& io = ImGui::GetIO();
+		if (m_Look.IsLocked())
+		{
+			io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+		}
+		else
+		{
+			io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+		}
+	}
+	m_ThirdPerson.Update(
+		kDeltaTime,
+		(thirdPerson && playing) ? look : DirectX::SimpleMath::Vector2(0.0f, 0.0f),
+		m_Player->GetEyePosition(),
+		m_Player->GetTransform().rotation.y,
+		playing && m_Player->GetHorizontalSpeed() > 0.5f,
+		m_Collision);
 
 	const auto& cameraDebug = m_DebugUI.GetCameraSettings();
 	const auto& view = m_DebugUI.GetPlayerViewSettings();
@@ -492,9 +552,13 @@ void Game::UpdateCamera()
 			DirectX::SimpleMath::Vector3(0.0f, view.cameraHeight, -view.cameraDistance);
 		m_Camera.SetPose(eye, target);
 	}
-	else
+	else if (view.fixedCameras)
 	{
 		m_CameraDirector.Apply(m_Camera);
+	}
+	else
+	{
+		m_ThirdPerson.Apply(m_Camera);
 	}
 }
 

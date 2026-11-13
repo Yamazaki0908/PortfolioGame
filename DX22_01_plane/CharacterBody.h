@@ -30,6 +30,7 @@ public:
 		float yaw = 0.0f;     // 向き(0 で +z を向く)
 		float height = 1.8f;  // 身長
 		float radius = 0.35f; // 体の半径
+		bool visible = true;  // false なら描かない(カメラが体のすぐ近くまで寄ったときなど)
 	};
 	using PoseProvider = std::function<Pose()>;
 

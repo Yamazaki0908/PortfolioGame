@@ -172,11 +172,16 @@ void CharacterBody::Draw(Camera* camera)
 		return;
 	}
 
+	const Pose pose = m_Provider();
+	if (!pose.visible)
+	{
+		return;
+	}
+
 	camera->SetCamera();
 
 	// メッシュ(半径 0.25、高さ 1)を、実際の半径と身長に合わせて拡大し、向きと位置を合わせる。
 	// しゃがむと高さだけが縮むので、体が少しつぶれた形になる。
-	const Pose pose = m_Provider();
 	const float widthScale = pose.radius / kMeshRadius;
 	Matrix world = Matrix::CreateScale(widthScale, pose.height, widthScale) *
 		Matrix::CreateRotationY(pose.yaw) *

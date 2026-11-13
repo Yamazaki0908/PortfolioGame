@@ -114,7 +114,7 @@ bool GameDebugUI::LoadJapaneseFont(float size)
 }
 
 // ステージのデバッグウィンドウ: ゲームの状態、部屋のカメラ、鍵、部屋へのワープ
-int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info)
+int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera)
 {
 	int warp = -1;
 	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
@@ -145,6 +145,20 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info)
 			{
 				warp = i;
 			}
+		}
+
+		// 三人称カメラの調整(デバッグ画面を出している間は、右ボタンのドラッグで視点を回す)
+		if (ImGui::CollapsingHeader(u8"三人称カメラ###ThirdPerson", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox(u8"固定カメラにする", &m_PlayerView.fixedCameras);
+			ImGui::SliderFloat(u8"距離", &camera.distance, 1.0f, 8.0f);
+			ImGui::SliderFloat(u8"肩へずらす量", &camera.shoulderOffset, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"マウス感度", &camera.mouseSensitivity, 0.0005f, 0.01f, "%.4f");
+			ImGui::SliderFloat(u8"スティックで回る速さ", &camera.stickSpeed, 0.5f, 6.0f);
+			ImGui::Checkbox(u8"自動でプレイヤーの後ろへ戻る", &camera.autoFollow);
+			ImGui::SliderFloat(u8"戻り始めるまでの秒数", &camera.autoFollowDelay, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"戻る速さ", &camera.autoFollowRate, 0.1f, 6.0f);
+			ImGui::SliderFloat(u8"壁から離す距離", &camera.wallMargin, 0.0f, 0.8f);
 		}
 	}
 	ImGui::End();
@@ -335,7 +349,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::Checkbox(u8"カメラがプレイヤーを追う", &m_PlayerView.followCamera);
+			ImGui::Checkbox(u8"上から見下ろすデバッグカメラ", &m_PlayerView.followCamera);
 			ImGui::SliderFloat(u8"カメラの距離", &m_PlayerView.cameraDistance, 2.0f, 30.0f);
 			ImGui::SliderFloat(u8"カメラの高さ", &m_PlayerView.cameraHeight, 0.5f, 20.0f);
 			ImGui::Checkbox(u8"当たり判定の箱", &m_PlayerView.showColliders);
