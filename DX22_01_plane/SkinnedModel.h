@@ -1,0 +1,114 @@
+﻿#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include "GameObject.h"
+#include "IndexBuffer.h"
+#include "SceneLighting.h"
+#include "SkeletalAnimation.h"
+#include "VertexBuffer.h"
+
+// スキンメッシュ用の頂点: 普通の頂点に「どの骨に、どれだけ引っぱられるか」(最大 4 本)を足したもの
+struct SKINNED_VERTEX
+{
+	DirectX::SimpleMath::Vector3 position;
+	DirectX::SimpleMath::Vector3 normal;
+	DirectX::SimpleMath::Color color;
+	DirectX::SimpleMath::Vector2 uv;
+	uint8_t boneIndex[4];  // 骨の番号
+	float boneWeight[4];   // 重み(合計 1)
+};
+
+// =============================================================================
+// スキンメッシュ(骨で動くモデル)
+//
+//   1. Init で、モデル(Mixamo の FBX など)の頂点・骨・テクスチャを読み込む
+//   2. AddClip でアニメーションのファイルを読み込む(骨の名前で対応させる)
+//   3. Play で再生するアニメーションを切り替える(前のアニメーションから fadeSeconds かけて混ぜる)
+//   4. 毎フレーム UpdateAnimation で時間を進めて骨の行列を計算し、Draw で描く
+//
+// 骨の行列は定数バッファ(b3)で頂点シェーダー(shader/skinnedModelVS.hlsl)に送り、
+// GPU が頂点ごとに骨の動きを反映する。
+// =============================================================================
+class SkinnedModel : public GameObject
+{
+public:
+	static constexpr int kMaxBones = 128; // シェーダーの Bones[128] と同じにする
+
+	SkinnedModel(const std::string& path, SceneLighting* lighting);
+
+	void Init() override;
+	void Draw(Camera* camera) override;
+
+	bool IsLoaded() const { return !m_Meshes.empty(); }
+	void SetVisible(bool visible) { m_Visible = visible; }
+	const Skeleton& GetSkeleton() const { return m_Skeleton; }
+
+	// アニメーションを読み込み、その番号を返す(失敗したら -1)。Init の後に呼ぶ。
+	int AddClip(const std::string& path, const std::string& rootNodeName = "mixamorig:Hips");
+	const AnimationClip* GetClip(int index) const;
+
+	// clip を再生する。今と同じ clip なら何もしない(restart が true なら最初から)。
+	// fadeSeconds: 前のアニメーションから混ぜながら切り替える時間。loop: 繰り返すか
+	void Play(int clip, float fadeSeconds, bool loop = true, bool restart = false);
+	void SetPlaybackRate(float rate) { m_Rate = rate; }
+	int GetCurrentClip() const { return m_Current.clip; }
+	// 繰り返さないアニメーションが最後まで再生されたか
+	bool IsFinished() const;
+
+	// 時間を進めて、骨の行列を計算する
+	void UpdateAnimation(float deltaTime);
+
+private:
+	struct Mesh
+	{
+		VertexBuffer<SKINNED_VERTEX> vertexBuffer;
+		IndexBuffer indexBuffer;
+		unsigned int indexCount = 0;
+		unsigned int materialIndex = 0;
+	};
+
+	// 再生中のアニメーションの状態
+	struct Playback
+	{
+		int clip = -1;
+		float time = 0.0f; // 秒
+		bool loop = true;
+	};
+
+	void Advance(Playback& playback, float deltaTime) const;
+	bool CreateShaders();
+
+	std::string m_FilePath;
+	SceneLighting* m_Lighting = nullptr;
+	bool m_Visible = true;
+
+	Skeleton m_Skeleton;
+	std::vector<AnimationClip> m_Clips;
+	std::vector<Mesh> m_Meshes;
+	std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_Textures;
+
+	// 再生の状態と、切り替え(フェード)の進み具合
+	Playback m_Current;
+	Playback m_Previous;
+	float m_FadeTime = 0.0f;
+	float m_FadeDuration = 0.0f;
+	float m_Rate = 1.0f;
+
+	// 計算用(毎フレーム使い回す)
+	Pose m_Bind, m_PoseA, m_PoseB, m_Pose;
+	std::vector<DirectX::SimpleMath::Matrix> m_Globals;
+	std::vector<DirectX::SimpleMath::Matrix> m_SkinMatrices;
+
+	// GPU
+	Microsoft::WRL::ComPtr<ID3D11VertexShader> m_VertexShader;
+	Microsoft::WRL::ComPtr<ID3D11InputLayout> m_InputLayout;
+	Microsoft::WRL::ComPtr<ID3D11PixelShader> m_TexturedPixelShader;
+	Microsoft::WRL::ComPtr<ID3D11PixelShader> m_UntexturedPixelShader;
+	Microsoft::WRL::ComPtr<ID3D11Buffer> m_BoneBuffer;
+};

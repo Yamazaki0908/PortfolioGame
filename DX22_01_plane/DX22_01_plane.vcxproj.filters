@@ -87,6 +87,18 @@
     <ClCompile Include="LookInput.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="ModelTexture.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
+     <ClCompile Include="PlayerAnimator.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
+     <ClCompile Include="SkeletalAnimation.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
+     <ClCompile Include="SkinnedModel.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
     <ClCompile Include="ThirdPersonCamera.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
@@ -182,6 +194,18 @@
     <ClInclude Include="LookInput.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="ModelTexture.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+     <ClInclude Include="PlayerAnimator.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+     <ClInclude Include="SkeletalAnimation.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+     <ClInclude Include="SkinnedModel.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="ThirdPersonCamera.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -248,6 +272,9 @@
       <Filter>リソース ファイル</Filter>
     </FxCompile>
     <FxCompile Include="shader\staticModelVS.hlsl">
+      <Filter>リソース ファイル</Filter>
+    </FxCompile>
+    <FxCompile Include="shader\skinnedModelVS.hlsl">
       <Filter>リソース ファイル</Filter>
     </FxCompile>
     <FxCompile Include="shader\unlitTexturePS.hlsl">

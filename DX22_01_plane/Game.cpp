@@ -4,6 +4,7 @@
 #include "Enemy.h"
 #include "Player.h"
 #include "Renderer.h"
+#include "SkinnedModel.h"
 #include "input.h"
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
@@ -29,6 +30,10 @@ Game::Game()
 	// プレイヤーは玄関からスタート
 	m_Player = m_Scene.AddObject<Player>(&m_Collision, m_Stage.GetPlayerSpawn());
 
+	// プレイヤーの 3D モデル(Mixamo、骨で動くスキンメッシュ)。ファイルがないときは読み込みに失敗し、
+	// 代わりに下の仮の体(カプセル)を表示する。位置やアニメーションは UpdatePlayerModel で毎フレーム合わせる。
+	m_PlayerModel = m_Scene.AddObject<SkinnedModel>(kPlayerModelPath, &m_Lighting);
+
 	// 敵は廊下からスタートして巡回する。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
 	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, m_Stage.GetEnemySpawn());
@@ -45,8 +50,10 @@ Game::Game()
 			pose.yaw = m_Player->GetTransform().rotation.y;
 			pose.height = m_Player->GetCurrentHeight();
 			pose.radius = m_Player->GetSettings().radius;
-			// 三人称カメラが壁よけで体のすぐ近くまで寄ったときは、画面がふさがるので体を描かない
-			pose.visible = !(UsesThirdPerson() && m_ThirdPerson.GetCurrentDistance() < 0.6f);
+			// 3D モデルを読み込めたときは仮の体を出さない。
+			// 三人称カメラが壁よけで体のすぐ近くまで寄ったときも、画面がふさがるので描かない。
+			pose.visible = !(m_PlayerModel != nullptr && m_PlayerModel->IsLoaded()) &&
+				!IsCameraInsidePlayer();
 			return pose;
 		},
 		&m_Lighting,
@@ -109,6 +116,12 @@ bool Game::Init()
 
 	// シーン内のオブジェクトを初期化
 	m_Scene.Init();
+
+	// プレイヤーのアニメーションを読み込む(モデルの骨の名前と対応させるので、モデルの読み込みの後)
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	{
+		m_PlayerAnimator.Load(*m_PlayerModel, kPlayerAnimationFolder);
+	}
 
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
@@ -189,6 +202,7 @@ void Game::Update()
 	// カメラとライトを、このフレームのプレイヤーの位置に合わせる
 	UpdateCamera();
 	UpdateLighting();
+	UpdatePlayerModel();
 }
 
 // 最初から遊び始める(やり直しも同じ)
@@ -201,6 +215,10 @@ void Game::StartGame()
 	if (m_Player != nullptr)
 	{
 		m_Player->Respawn();
+	}
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	{
+		m_PlayerAnimator.Reset(*m_PlayerModel);
 	}
 	if (m_Enemy != nullptr)
 	{
@@ -455,6 +473,35 @@ void Game::Uninit()
 	Input::Release();
 }
 
+// 三人称カメラが壁よけで、プレイヤーの体のすぐ近くまで寄っているか
+bool Game::IsCameraInsidePlayer() const
+{
+	return UsesThirdPerson() && m_ThirdPerson.GetCurrentDistance() < 0.6f;
+}
+
+// プレイヤーの 3D モデルのアニメーションを進め、位置・向き・大きさをプレイヤーに合わせる
+void Game::UpdatePlayerModel()
+{
+	if (m_PlayerModel == nullptr || m_Player == nullptr || !m_PlayerModel->IsLoaded())
+	{
+		return;
+	}
+
+	// 動きの状態からアニメーションを選び(捕まったら倒れる)、時間を進めて骨を動かす
+	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, m_State == State::GameOver);
+	m_PlayerModel->UpdateAnimation(kDeltaTime);
+
+	// Mixamo のモデルはセンチメートル単位なので 0.01 倍してメートルに直す。
+	// モデルの正面の向きのずれ(Mixamo は -Z を向いている)は PlayerAnimator が求めている。
+	Transform& transform = m_PlayerModel->GetTransform();
+	transform.position = m_Player->GetTransform().position;
+	transform.rotation = DirectX::SimpleMath::Vector3(
+		0.0f, m_Player->GetTransform().rotation.y + m_PlayerAnimator.GetModelYawOffset(), 0.0f);
+	const float scale = PlayerAnimator::kModelScale;
+	transform.scale = DirectX::SimpleMath::Vector3(scale, scale, scale);
+
+	m_PlayerModel->SetVisible(!IsCameraInsidePlayer());
+}
 // デバッグ用: プレイヤーを部屋(カメラの範囲)の真ん中へ移す
 void Game::WarpToRoom(int shot)
 {

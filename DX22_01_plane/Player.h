@@ -24,7 +24,8 @@ public:
 	struct Settings
 	{
 		float walkSpeed = 3.0f;      // 歩く速さ(1 秒に進む距離)
-		float runSpeed = 6.0f;       // 走る速さ
+		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を速めに再生して自然に見える範囲にしている
+		float runSpeed = 4.5f;
 		float crouchSpeed = 1.5f;    // しゃがみ歩きの速さ
 		float acceleration = 14.0f;  // 大きいほど早く目標の速さになる(止まるときも同じ)
 		float turnSpeed = 12.0f;     // 大きいほど早く進む方向を向く

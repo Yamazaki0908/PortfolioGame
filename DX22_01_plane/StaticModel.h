@@ -47,7 +47,13 @@ public:
 	bool GetWorldBounds(DirectX::SimpleMath::Vector3& outMin,
 		DirectX::SimpleMath::Vector3& outMax) const;
 
+	// 読み込みに成功したか(ファイルがないときは false。代わりの見た目を出すのに使う)
+	bool IsLoaded() const { return !m_Meshes.empty(); }
+	// false にすると描かない(三人称カメラが体のすぐ近くまで寄ったときなど)
+	void SetVisible(bool visible) { m_Visible = visible; }
+
 private:
+	bool m_Visible = true;
 	std::string m_FilePath;
 	Assimp::Importer m_Importer;
 

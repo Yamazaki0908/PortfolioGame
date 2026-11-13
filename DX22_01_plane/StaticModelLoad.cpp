@@ -1,5 +1,6 @@
 ﻿#include "StaticModel.h"
 #include "Renderer.h"
+#include "ModelTexture.h"
 
 #include <Windows.h>
 
@@ -57,56 +58,11 @@ void StaticModel::Init()
 	const std::filesystem::path modelDirectory =
 		std::filesystem::path(m_FilePath).parent_path();
 
-	// ---- マテリアルごとに、色のテクスチャを読み込む ----
+	// ---- マテリアルごとに、色のテクスチャを読み込む(埋め込み・外のファイルの両方に対応)----
 	for (unsigned int i = 0; i < scene->mNumMaterials; ++i)
 	{
-		const aiMaterial* material = scene->mMaterials[i];
-		aiString textureName;
-
-		// 古い形式は DIFFUSE、新しい形式(PBR)は BASE_COLOR に色のテクスチャが入っている
-
-		aiReturn result = material->GetTexture(
-			aiTextureType_DIFFUSE, 0, &textureName);
-		if (result != AI_SUCCESS)
-		{
-			result = material->GetTexture(
-				aiTextureType_BASE_COLOR, 0, &textureName);
-		}
-
-		if (result != AI_SUCCESS || textureName.length == 0)
-		{
-			output << "Material[" << i << "] has no color texture\n";
-			continue;
-		}
-
-		// 名前が * で始まるのは、モデルファイルの中に埋め込まれたテクスチャ(今は未対応)
-		if (textureName.data[0] == '*')
-		{
-			output << "Material[" << i << "] uses an embedded texture\n";
-			continue;
-		}
-
-		// FBX には、モデルを作った人の PC の絶対パス(C:\Users\... など)が入っていることがある。
-		// そのままでは見つからないので、ファイル名だけを取り出してモデルと同じフォルダから読む。
-		// WIC は PNG / JPG などを読める Windows の機能。
-		const std::filesystem::path imagePath = modelDirectory /
-			std::filesystem::path(textureName.C_Str()).filename();
-		const HRESULT hr = DirectX::CreateWICTextureFromFile(
-			Renderer::GetDevice(),
-			imagePath.wstring().c_str(),
-			nullptr,
-			m_DiffuseTextures[i].GetAddressOf());
-
-		if (FAILED(hr))
-		{
-			m_DiffuseTextures[i].Reset();
-			output << "Texture load failed: " << imagePath.string()
-				<< " HRESULT=0x" << std::hex
-				<< static_cast<unsigned int>(hr) << std::dec << "\n";
-			continue;
-		}
-
-		output << "Texture loaded: " << imagePath.string() << "\n";
+		output << "Material[" << i << "]:\n";
+		LoadModelTexture(scene, scene->mMaterials[i], modelDirectory, m_DiffuseTextures[i], output);
 	}
 
     // ---- メッシュごとに、Assimp の頂点をこのプロジェクトの頂点(VERTEX_3D)に変換する ----
@@ -237,4 +193,8 @@ void StaticModel::Init()
 	const std::string loadLog = output.str();
 	OutputDebugStringA(loadLog.c_str());
 	std::cout << loadLog << std::flush;
+
+	// 必要なもの(頂点・テクスチャ)はもう GPU に送ったので、Assimp が読み込んだデータを捨てる。
+	// Mixamo のモデルは埋め込みテクスチャだけで 100MB 以上あるので、持ち続けるとメモリの無駄になる。
+	m_Importer.FreeScene();
 }

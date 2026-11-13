@@ -6,6 +6,7 @@
 #include "DebugDraw.h"
 #include "GameDebugUI.h"
 #include "GameHUD.h"
+#include "PlayerAnimator.h"
 #include "Scene.h"
 #include "SceneLighting.h"
 #include "Collision.h"
@@ -14,6 +15,7 @@
 
 class Enemy;
 class Player;
+class SkinnedModel;
 
 class Game
 {
@@ -67,6 +69,14 @@ private:
 	CollisionWorld m_Collision;
 	Player* m_Player = nullptr;
 	RaycastHit m_ForwardHit;
+
+	// プレイヤーの 3D モデル(Mixamo の FBX、骨で動くスキンメッシュ)とアニメーション。
+	// ファイルは容量と配布条件のためリポジトリに含めず、各自 assets/model/player/ に置く。
+	// モデルがないときは仮の体(カプセル)で表示する。
+	static constexpr const char* kPlayerModelPath = "assets/model/player/Ch15_nonPBR.fbx";
+	static constexpr const char* kPlayerAnimationFolder = "assets/model/player/";
+	SkinnedModel* m_PlayerModel = nullptr;
+	PlayerAnimator m_PlayerAnimator;
 	bool m_ForwardRayHit = false;
 
 	// 敵が道を探すためのウェイポイント。地点はコンストラクタで置き、リンク(つながり)は
@@ -79,6 +89,8 @@ private:
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
 	void UpdateCamera();       // 三人称カメラ・固定カメラ・デバッグ用カメラのどれかを使う
 	bool UsesThirdPerson() const; // 今、三人称カメラを使っているか
+	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
+	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
 	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く

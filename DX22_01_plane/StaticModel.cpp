@@ -38,7 +38,7 @@ bool StaticModel::GetWorldBounds(Vector3& outMin, Vector3& outMax) const
 void StaticModel::Draw(Camera* camera)
 {
 	// ライトの定数バッファを GPU に送れなければ描かない
-	if (camera == nullptr || m_Meshes.empty() ||
+	if (!m_Visible || camera == nullptr || m_Meshes.empty() ||
 		m_Lighting == nullptr || !m_Lighting->Bind())
 	{
 		return;

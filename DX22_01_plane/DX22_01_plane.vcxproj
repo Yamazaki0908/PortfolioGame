@@ -169,6 +169,10 @@
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="GameHUD.cpp" />
     <ClCompile Include="LookInput.cpp" />
+    <ClCompile Include="ModelTexture.cpp" />
+    <ClCompile Include="PlayerAnimator.cpp" />
+    <ClCompile Include="SkeletalAnimation.cpp" />
+    <ClCompile Include="SkinnedModel.cpp" />
     <ClCompile Include="ThirdPersonCamera.cpp" />
     <ClCompile Include="Stage.cpp" />
     <ClCompile Include="EnemyPerception.cpp" />
@@ -217,6 +221,10 @@
     <ClInclude Include="Enemy.h" />
     <ClInclude Include="GameHUD.h" />
     <ClInclude Include="LookInput.h" />
+    <ClInclude Include="ModelTexture.h" />
+    <ClInclude Include="PlayerAnimator.h" />
+    <ClInclude Include="SkeletalAnimation.h" />
+    <ClInclude Include="SkinnedModel.h" />
     <ClInclude Include="ThirdPersonCamera.h" />
     <ClInclude Include="Stage.h" />
     <ClInclude Include="EnemyPerception.h" />
@@ -262,6 +270,10 @@
     </FxCompile>
     <FxCompile Include="shader\staticModelVS.hlsl">
       <ShaderType>Vertex</ShaderType>
+    </FxCompile>
+    <FxCompile Include="shader\skinnedModelVS.hlsl">
+      <ShaderType>Vertex</ShaderType>
+      <ShaderModel>5.0</ShaderModel>
     </FxCompile>
     <FxCompile Include="shader\unlitTexturePS.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Pixel</ShaderType>
