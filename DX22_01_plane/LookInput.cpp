@@ -41,10 +41,9 @@ void LookInput::Unlock(HWND window)
 	SetClassLongPtr(window, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(arrow));
 	SetCursor(arrow);
 	m_Locked = false;
-	m_HasLast = false;
 }
 
-Vector2 LookInput::Update(HWND window, bool lockCursor, bool dragOnly,
+Vector2 LookInput::Update(HWND window, bool lockCursor,
 	float mouseSensitivity, float stickSpeed, float deltaTime)
 {
 	Vector2 delta(0.0f, 0.0f);
@@ -69,21 +68,6 @@ Vector2 LookInput::Update(HWND window, bool lockCursor, bool dragOnly,
 		delta.x += static_cast<float>(cursor.x - center.x) * mouseSensitivity;
 		delta.y += static_cast<float>(cursor.y - center.y) * mouseSensitivity;
 		SetCursorPos(center.x, center.y);
-	}
-
-	if (!m_Locked)
-	{
-		// 右ボタンでドラッグしている間だけ、前のフレームからの動きで回す
-		POINT cursor{};
-		GetCursorPos(&cursor);
-		const bool dragging = dragOnly && focused && Input::GetKeyPress(VK_RBUTTON);
-		if (dragging && m_HasLast)
-		{
-			delta.x += static_cast<float>(cursor.x - m_Last.x) * mouseSensitivity;
-			delta.y += static_cast<float>(cursor.y - m_Last.y) * mouseSensitivity;
-		}
-		m_Last = cursor;
-		m_HasLast = true;
 	}
 
 	// ---- 右スティック ----

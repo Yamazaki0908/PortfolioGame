@@ -9,9 +9,9 @@ class CollisionWorld;
 // 三人称カメラ(プレイヤーの肩越しに後ろから映す)
 //
 // しくみ:
-//   1. 回転の中心(ピボット)= プレイヤーの頭の少し上。しゃがむと一緒に下がる。
+//   1. 回転の中心(ピボット)= プレイヤーの目の高さ。しゃがむと一緒に下がる。
 //   2. 向き(yaw = 左右、pitch = 上下)はマウスか右スティックで回す。
-//      しばらく操作しないと、歩いている間はプレイヤーの後ろへゆっくり戻る(自動追従)。
+//      autoFollow をオンにすると、しばらく操作しないで歩いている間はプレイヤーの後ろへゆっくり戻る。
 //   3. ピボットから右肩の方へずらし、向きの反対側へ distance 下がった所がカメラ(この線を「腕」と呼ぶ)。
 //   4. 壁よけ: ピボット → カメラの腕の線にレイを飛ばし、壁に当たったらその手前までカメラを寄せる。
 //      頭とカメラの間に壁が挟まらないので、プレイヤーが壁に隠れない。
@@ -22,15 +22,17 @@ class ThirdPersonCamera
 public:
 	struct Settings
 	{
-		float distance = 3.4f;          // プレイヤーからカメラまでの距離
-		float shoulderOffset = 0.6f;    // 右肩へずらす量(0 で真後ろ)。プレイヤーが画面の左寄りに映る
-		float pivotRaise = 0.25f;       // 目の高さより少し上を回転の中心にする(頭で前がふさがらないように)
-		float pitchMinDeg = -25.0f;     // 見上げられる角度
-		float pitchMaxDeg = 60.0f;      // 見下ろせる角度
-		float defaultPitchDeg = 10.0f;  // 最初の上下の角度(少し見下ろす)
+		// 肩のすぐ後ろ・目の高さから映す、近めの肩越しカメラ。
+		// プレイヤーは画面の左寄りに映り、右側に進む先が大きく見える。
+		float distance = 2.0f;          // プレイヤーからカメラまでの距離
+		float shoulderOffset = 0.7f;    // 右肩へずらす量(0 で真後ろ)
+		float pivotRaise = 0.05f;       // 回転の中心を目の高さからどれだけ上げるか
+		float pitchMinDeg = -40.0f;     // 見上げられる角度
+		float pitchMaxDeg = 50.0f;      // 見下ろせる角度
+		float defaultPitchDeg = 5.0f;   // 最初の上下の角度(ほぼ水平)
 		float mouseSensitivity = 0.0025f; // マウス 1 ピクセルで回る角度(ラジアン)
 		float stickSpeed = 2.6f;        // 右スティックをいっぱいに倒したとき 1 秒に回る角度(ラジアン)
-		bool autoFollow = true;         // 操作しないとプレイヤーの後ろへ戻る
+		bool autoFollow = false;        // 操作しないとプレイヤーの後ろへ戻る(最初はオフ)
 		float autoFollowDelay = 1.5f;   // 最後に操作してから戻り始めるまでの秒数
 		float autoFollowRate = 1.2f;    // 戻る速さ(大きいほど早い)
 		float wallMargin = 0.25f;       // 壁からカメラを離す距離

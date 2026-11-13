@@ -135,6 +135,16 @@ void Game::Update()
 	{
 		m_ShowDebug = !m_ShowDebug;
 	}
+	// Tab でマウスカーソルを出す / 戻す(デバッグ画面の ImGui をマウスで触りたいとき)。
+	// デバッグ画面を閉じているときは、いつもカーソルを固定して視点操作に使う。
+	if (Input::GetKeyTrigger(VK_TAB))
+	{
+		m_CursorFree = !m_CursorFree;
+	}
+	if (!m_ShowDebug)
+	{
+		m_CursorFree = false;
+	}
 
 	// 決定の入力(タイトル・ゲームオーバー・クリア画面で使う)
 	const bool confirm = Input::GetKeyTrigger(VK_RETURN) ||
@@ -495,29 +505,29 @@ void Game::UpdateCamera()
 	m_CameraDirector.Update(m_Stage, playerPosition);
 
 	// ---- 三人称カメラ ----
-	// 遊んでいる間(デバッグ画面なし)はマウスカーソルを固定して隠し、マウスで視点を回す。
-	// デバッグ画面を出している間は、右ボタンでドラッグしたときだけ回す。
+	// 遊んでいる間はマウスカーソルを固定して隠し、マウスを動かすだけで視点を回す(クリック不要)。
+	// デバッグ画面の ImGui を触るときは Tab でカーソルを出す(そのあいだはマウスで視点は回らない)。
 	const bool thirdPerson = UsesThirdPerson();
 	const bool playing = m_State == State::Playing;
 	ThirdPersonCamera::Settings& cameraSettings = m_ThirdPerson.GetSettings();
 	const DirectX::SimpleMath::Vector2 look = m_Look.Update(
 		Application::GetWindow(),
-		thirdPerson && playing && !m_ShowDebug,
-		m_ShowDebug,
+		thirdPerson && playing && !m_CursorFree,
 		cameraSettings.mouseSensitivity,
 		cameraSettings.stickSpeed,
 		kDeltaTime);
 	if (m_ImGuiInitialized)
 	{
-		// カーソルを隠している間は、ImGui にカーソルの形を変えさせない
+		// カーソルを隠している間は、ImGui にマウスを使わせない
+		// (カーソルの形を変えさせない、真ん中にあるウィンドウを勝手にクリックさせない)
 		ImGuiIO& io = ImGui::GetIO();
 		if (m_Look.IsLocked())
 		{
-			io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+			io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse;
 		}
 		else
 		{
-			io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+			io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
 		}
 	}
 	m_ThirdPerson.Update(

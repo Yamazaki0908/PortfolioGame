@@ -147,9 +147,10 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			}
 		}
 
-		// 三人称カメラの調整(デバッグ画面を出している間は、右ボタンのドラッグで視点を回す)
+		// 三人称カメラの調整(マウスでスライダーを触るときは、Tab でカーソルを出す)
 		if (ImGui::CollapsingHeader(u8"三人称カメラ###ThirdPerson", ImGuiTreeNodeFlags_DefaultOpen))
 		{
+			ImGui::TextUnformatted(u8"Tab: マウスカーソルを出す / 戻す");
 			ImGui::Checkbox(u8"固定カメラにする", &m_PlayerView.fixedCameras);
 			ImGui::SliderFloat(u8"距離", &camera.distance, 1.0f, 8.0f);
 			ImGui::SliderFloat(u8"肩へずらす量", &camera.shoulderOffset, 0.0f, 1.0f);

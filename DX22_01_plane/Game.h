@@ -35,6 +35,7 @@ private:
 	// 部屋ごとの固定カメラ(デバッグ画面で切り替えたときだけ使う)
 	CameraDirector m_CameraDirector;
 	int m_RoomShot = -1; // プレイヤーがいる部屋の番号(画面に部屋の名前を出すため)
+	bool m_CursorFree = false; // Tab でマウスカーソルを出している(デバッグ画面を触るとき)
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	SceneLighting m_Lighting;
