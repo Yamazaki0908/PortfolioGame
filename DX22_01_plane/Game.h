@@ -16,6 +16,8 @@
 class Enemy;
 class Player;
 class SkinnedModel;
+class StaticModel;
+class FlashlightProp;
 
 class Game
 {
@@ -77,6 +79,19 @@ private:
 	static constexpr const char* kPlayerAnimationFolder = "assets/model/player/";
 	SkinnedModel* m_PlayerModel = nullptr;
 	PlayerAnimator m_PlayerAnimator;
+
+	// 手に持つ小物: 拳銃(Sketchfab のモデル、CC BY)と懐中電灯(コードで作った自作モデル)。
+	// 拳銃のモデルには展示用のマガジンが 4 つ入っているので、銃本体のノードだけを使い、
+	// テクスチャは縮小した画像(1024)をマテリアルの名前で指定する。
+	static constexpr const char* kGunModelPath =
+		"assets/model/gun/minebea-p9-japanese-licence-p220/source/sketchfab_p220.fbx";
+	static constexpr const char* kGunTextureFolder =
+		"assets/model/gun/minebea-p9-japanese-licence-p220/textures/1k/";
+	static constexpr float kGunLength = 20.0f; // 拳銃の全長(cm)。読み込んだ大きさからこの長さに合わせる
+	StaticModel* m_GunProp = nullptr;
+	FlashlightProp* m_FlashlightProp = nullptr;
+	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列
+	DirectX::SimpleMath::Matrix m_ItemWorld; // 手に持つ小物の座標(ワールド)。デバッグ表示にも使う
 	bool m_ForwardRayHit = false;
 
 	// 敵が道を探すためのウェイポイント。地点はコンストラクタで置き、リンク(つながり)は
@@ -91,6 +106,7 @@ private:
 	bool UsesThirdPerson() const; // 今、三人称カメラを使っているか
 	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
 	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
+	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
 	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く

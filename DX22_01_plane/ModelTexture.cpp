@@ -59,20 +59,28 @@ bool LoadModelTexture(const aiScene* scene, const aiMaterial* material,
 	// ---- 外のファイル ----
 	// FBX には、モデルを作った人の PC の絶対パス(C:\Users\... など)が入っていることがある。
 	// そのままでは見つからないので、ファイル名だけを取り出してモデルと同じフォルダから読む。
-	const std::filesystem::path imagePath = modelDirectory /
-		std::filesystem::path(textureName.C_Str()).filename();
+	return LoadTextureFile(modelDirectory / std::filesystem::path(textureName.C_Str()).filename(),
+		outTexture, log);
+}
+
+bool LoadTextureFile(const std::filesystem::path& path,
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& outTexture,
+	std::ostream& log)
+{
+	outTexture.Reset();
+	// WIC は PNG / JPG などを読める Windows の機能
 	const HRESULT hr = DirectX::CreateWICTextureFromFile(
 		Renderer::GetDevice(),
-		imagePath.wstring().c_str(),
+		path.wstring().c_str(),
 		nullptr,
 		outTexture.GetAddressOf());
 	if (FAILED(hr))
 	{
 		outTexture.Reset();
-		log << "  texture load failed: " << imagePath.string() << " HRESULT=0x" << std::hex
+		log << "  texture load failed: " << path.string() << " HRESULT=0x" << std::hex
 			<< static_cast<unsigned int>(hr) << std::dec << "\n";
 		return false;
 	}
-	log << "  texture loaded: " << imagePath.string() << "\n";
+	log << "  texture loaded: " << path.string() << "\n";
 	return true;
 }

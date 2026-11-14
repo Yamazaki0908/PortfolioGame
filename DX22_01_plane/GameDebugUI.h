@@ -2,6 +2,7 @@
 
 #include <SimpleMath.h>
 
+#include "PlayerAnimator.h"
 #include "ThirdPersonCamera.h"
 
 class Enemy;
@@ -105,6 +106,8 @@ public:
 	// 「ステージ」ウィンドウ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
 	// camera: 三人称カメラの調整用の数値(スライダーで変える)
 	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
+	// 「持ち物」ウィンドウ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
+	void DrawHeldItems(PlayerAnimator::Settings& settings);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

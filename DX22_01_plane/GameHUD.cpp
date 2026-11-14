@@ -84,7 +84,7 @@ void GameHUD::DrawTitle() const
 		u8"Enter / A ボタン: はじめる",
 		"",
 		u8"WASD: 移動   マウス: 視点   Shift: 走る",
-		u8"C: しゃがむ   F: 懐中電灯   E: 調べる",
+		u8"C: しゃがむ   F: 懐中電灯   Q: 持ち替え   E: 調べる",
 	};
 	DrawCenterScreen("##Title", "PortfolioGame", lines, 6, 0.75f, 3.0f);
 }
@@ -154,6 +154,7 @@ void GameHUD::DrawPlaying(const PlayingInfo& info) const
 	ImGui::SetNextWindowBgAlpha(0.35f);
 	ImGui::Begin("##Time", nullptr, kOverlayFlags);
 	ImGui::Text(u8"時間 %s", time);
+	ImGui::Text(u8"持っているもの: %s", info.holdingGun ? u8"拳銃" : u8"懐中電灯");
 	ImGui::Text(u8"懐中電灯: %s", info.flashlightOn ? u8"点灯" : u8"消灯");
 	ImGui::End();
 

@@ -25,6 +25,7 @@ public:
 		const char* prompt = "";   // 近くで調べられるもの(空なら出さない)
 		float playTime = 0.0f;     // 経過時間(秒)
 		bool flashlightOn = true;
+		bool holdingGun = false;   // 銃を持っている(ライトは腰で消えている)
 		bool chased = false;       // 敵に追われている
 	};
 

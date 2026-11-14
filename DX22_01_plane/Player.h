@@ -87,9 +87,20 @@ public:
 	// 立ち上がりたいのに、頭の上が塞がっていて立てない
 	bool IsStandBlocked() const { return m_StandBlocked; }
 
+	// ---- 持っているもの(Q キー / 十字キーの上で持ち替え) ----
+	// ライトを持っているときは右手でライトを構え、銃を持っているときは銃を下げて持つ。
+	// 銃を持っている間、ライトは腰に付けて消している(暗い中を進むことになる)。
+	enum class Equipment
+	{
+		Flashlight,
+		Gun,
+	};
+	Equipment GetEquipment() const { return m_Equipment; }
+	void SetEquipment(Equipment equipment) { m_Equipment = equipment; }
+
 	// ---- 懐中電灯(F キー / Y ボタンで点灯・消灯) ----
-	// 点けると周りが見えるが、敵からも見つかりやすくなる。
-	bool IsFlashlightOn() const { return m_FlashlightOn; }
+	// 点けると周りが見えるが、敵からも見つかりやすくなる。銃を持っている間は消えている。
+	bool IsFlashlightOn() const { return m_Equipment == Equipment::Flashlight && m_FlashlightOn; }
 	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
 	// 手元の位置(しゃがむと一緒に下がる)と、向いている方向から少し下を照らす向き
 	DirectX::SimpleMath::Vector3 GetFlashlightPosition() const;
@@ -106,6 +117,7 @@ private:
 		bool run = false;              // 走るボタンを押している
 		bool crouchToggle = false;     // しゃがむボタンを押した瞬間
 		bool flashlightToggle = false; // 懐中電灯のボタンを押した瞬間
+		bool equipmentToggle = false;  // 持ち替えのボタンを押した瞬間
 	};
 
 	InputState ReadInput() const;
@@ -126,5 +138,6 @@ private:
 	bool m_InputEnabled = true;
 	bool m_HasMoveInput = false;
 	bool m_FlashlightOn = true; // 最初は点けた状態で始まる
+	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
 	MoveState m_MoveState = MoveState::Idle;
 };

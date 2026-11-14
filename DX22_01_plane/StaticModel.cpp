@@ -35,6 +35,26 @@ bool StaticModel::GetWorldBounds(Vector3& outMin, Vector3& outMax) const
 	return found;
 }
 
+bool StaticModel::GetLocalBounds(Vector3& outMin, Vector3& outMax) const
+{
+	bool found = false;
+	for (const MeshData& mesh : m_Meshes)
+	{
+		for (const VERTEX_3D& vertex : mesh.vertices)
+		{
+			if (!found)
+			{
+				outMin = outMax = vertex.position;
+				found = true;
+				continue;
+			}
+			outMin = Vector3::Min(outMin, vertex.position);
+			outMax = Vector3::Max(outMax, vertex.position);
+		}
+	}
+	return found;
+}
+
 void StaticModel::Draw(Camera* camera)
 {
 	// ライトの定数バッファを GPU に送れなければ描かない
@@ -47,7 +67,8 @@ void StaticModel::Draw(Camera* camera)
 	camera->SetCamera();
 
 	// 位置・回転・大きさから作ったワールド行列をシェーダーへ送る
-	Matrix worldMatrix = GetTransform().GetWorldMatrix();
+	// (手の骨にくっつけるときなどは、外から渡された行列を使う)
+	Matrix worldMatrix = m_UseWorldOverride ? m_WorldOverride : GetTransform().GetWorldMatrix();
 	Renderer::SetWorldMatrix(&worldMatrix);
 
 	ID3D11DeviceContext* deviceContext =

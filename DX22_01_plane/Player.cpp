@@ -72,6 +72,7 @@ void Player::Respawn()
 	m_Grounded = false;
 	m_HasMoveInput = false;
 	m_FlashlightOn = true;
+	m_Equipment = Equipment::Flashlight;
 	m_MoveState = MoveState::Idle;
 }
 
@@ -129,6 +130,8 @@ Player::InputState Player::ReadInput() const
 		Input::GetButtonTrigger(XINPUT_B);
 	input.flashlightToggle = Input::GetKeyTrigger(VK_F) ||
 		Input::GetButtonTrigger(XINPUT_Y);
+	input.equipmentToggle = Input::GetKeyTrigger(VK_Q) ||
+		Input::GetButtonTrigger(XINPUT_UP);
 	return input;
 }
 
@@ -146,9 +149,15 @@ void Player::Update()
 	{
 		m_WantsCrouch = !m_WantsCrouch;
 	}
-	if (input.flashlightToggle)
+	// 懐中電灯の点灯・消灯は、ライトを持っているときだけ
+	if (input.flashlightToggle && m_Equipment == Equipment::Flashlight)
 	{
 		m_FlashlightOn = !m_FlashlightOn;
+	}
+	// ライト ⇔ 銃 の持ち替え(ライトを点けていたかどうかは覚えておき、戻したら元どおり)
+	if (input.equipmentToggle)
+	{
+		m_Equipment = m_Equipment == Equipment::Flashlight ? Equipment::Gun : Equipment::Flashlight;
 	}
 	UpdateHeight(kDeltaTime);
 

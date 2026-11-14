@@ -347,6 +347,52 @@ void SkinnedModel::UpdateAnimation(float deltaTime)
 	m_Skeleton.ComputeSkinMatrices(m_Globals, m_SkinMatrices);
 }
 
+bool SkinnedModel::ApplyTwoBoneIK(int upper, int lower, int end,
+	const Vector3& target, const Vector3& pole)
+{
+	if (!IsLoaded())
+	{
+		return false;
+	}
+	const bool reached = SolveTwoBoneIK(m_Skeleton, m_Pose, upper, lower, end, target, pole);
+	// IK で回した骨と、その先の骨(手・指)の行列を計算し直す
+	m_Skeleton.ComputeGlobals(m_Pose, m_Globals);
+	m_Skeleton.ComputeSkinMatrices(m_Globals, m_SkinMatrices);
+	return reached;
+}
+
+void SkinnedModel::OrientBone(int lower, int end, const Matrix& rotation, float forearmShare)
+{
+	if (!IsLoaded())
+	{
+		return;
+	}
+	OrientEndWithForearmTwist(m_Skeleton, m_Pose, lower, end, rotation, forearmShare);
+}
+
+void SkinnedModel::SetLocalRotation(int node, const DirectX::SimpleMath::Quaternion& rotation)
+{
+	if (node >= 0 && node < static_cast<int>(m_Pose.size()))
+	{
+		m_Pose[node].rotation = rotation;
+	}
+}
+
+void SkinnedModel::RefreshBones()
+{
+	if (!IsLoaded())
+	{
+		return;
+	}
+	m_Skeleton.ComputeGlobals(m_Pose, m_Globals);
+	m_Skeleton.ComputeSkinMatrices(m_Globals, m_SkinMatrices);
+}
+
+const Matrix* SkinnedModel::GetNodeGlobal(int node) const
+{
+	return (node >= 0 && node < static_cast<int>(m_Globals.size())) ? &m_Globals[node] : nullptr;
+}
+
 // =============================================================================
 // 描画
 // =============================================================================

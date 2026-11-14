@@ -300,6 +300,182 @@ void AnimationClip::Sample(float time, Pose& pose) const
 	}
 }
 
+// =============================================================================
+// 2 本の骨の IK
+// =============================================================================
+
+namespace
+{
+	// ベクトル from を to の向きへ回す回転行列(行ベクトル用)。
+	// 回転の向き(右回り・左回り)を間違えないように、両方を試して合う方を使う。
+	Matrix RotationBetween(Vector3 from, Vector3 to)
+	{
+		from.Normalize();
+		to.Normalize();
+		Vector3 axis = from.Cross(to);
+		const float axisLength = axis.Length();
+		const float cosAngle = std::clamp(from.Dot(to), -1.0f, 1.0f);
+		if (axisLength < 0.00001f)
+		{
+			return Matrix(); // ほぼ同じ向き(真逆はこの IK では起きないので扱わない)
+		}
+		axis /= axisLength;
+		const float angle = std::acos(cosAngle);
+		const Matrix a = Matrix::CreateFromAxisAngle(axis, angle);
+		const Matrix b = Matrix::CreateFromAxisAngle(axis, -angle);
+		const float errorA = (Vector3::TransformNormal(from, a) - to).LengthSquared();
+		const float errorB = (Vector3::TransformNormal(from, b) - to).LengthSquared();
+		return errorA <= errorB ? a : b;
+	}
+
+	// ノードを、モデル空間の点 pivot を中心に rotation だけ回し、ローカルな姿勢に書き戻す
+	void RotateNodeAround(const Skeleton& skeleton, Pose& pose, const std::vector<Matrix>& globals,
+		int node, const Matrix& rotation, const Vector3& pivot)
+	{
+		// 新しいワールド = 今のワールド × (pivot を原点へ → 回す → 戻す)
+		const Matrix newGlobal = globals[node] *
+			Matrix::CreateTranslation(-pivot) * rotation * Matrix::CreateTranslation(pivot);
+		// ローカル = ワールド × 親のワールドの逆行列
+		const int parent = skeleton.GetNodes()[node].parent;
+		const Matrix local = parent >= 0 ? newGlobal * globals[parent].Invert() : newGlobal;
+		pose[node] = Decompose(local);
+	}
+}
+
+bool SolveTwoBoneIK(const Skeleton& skeleton, Pose& pose,
+	int upper, int lower, int end, const Vector3& target, const Vector3& pole)
+{
+	const int count = static_cast<int>(skeleton.GetNodes().size());
+	if (upper < 0 || lower < 0 || end < 0 || upper >= count || lower >= count || end >= count)
+	{
+		return false;
+	}
+
+	std::vector<Matrix> globals;
+	skeleton.ComputeGlobals(pose, globals);
+	const Vector3 shoulder = globals[upper].Translation();
+	const Vector3 elbow = globals[lower].Translation();
+	const Vector3 wrist = globals[end].Translation();
+	const float upperLength = (elbow - shoulder).Length();
+	const float lowerLength = (wrist - elbow).Length();
+
+	// 肩から目標までの距離。腕の長さより遠ければ、まっすぐ伸ばした所まで
+	Vector3 toTarget = target - shoulder;
+	float distance = toTarget.Length();
+	if (distance < 0.0001f)
+	{
+		return false;
+	}
+	const Vector3 direction = toTarget / distance;
+	const bool reachable = distance <= upperLength + lowerLength - 0.001f;
+	distance = std::clamp(distance,
+		std::fabs(upperLength - lowerLength) + 0.001f, upperLength + lowerLength - 0.001f);
+
+	// ひじを曲げる向き: pole のうち、肩 → 目標の向きに直角な成分
+	Vector3 bend = pole - direction * pole.Dot(direction);
+	if (bend.LengthSquared() < 0.000001f)
+	{
+		bend = (elbow - shoulder) - direction * (elbow - shoulder).Dot(direction); // 今の曲げ方を使う
+	}
+	bend.Normalize();
+
+	// 余弦定理で肩の角度を求め、新しいひじの位置を決める
+	const float cosShoulder = std::clamp(
+		(upperLength * upperLength + distance * distance - lowerLength * lowerLength) /
+		(2.0f * upperLength * distance), -1.0f, 1.0f);
+	const float sinShoulder = std::sqrt(1.0f - cosShoulder * cosShoulder);
+	const Vector3 newElbow = shoulder + direction * (upperLength * cosShoulder) + bend * (upperLength * sinShoulder);
+	const Vector3 newWrist = shoulder + direction * distance;
+
+	// 1. 上腕を回して、ひじを新しい位置へ
+	RotateNodeAround(skeleton, pose, globals, upper, RotationBetween(elbow - shoulder, newElbow - shoulder), shoulder);
+	// 2. 前腕を回して、手首を新しい位置へ(上腕を回したので、計算し直してから)
+	skeleton.ComputeGlobals(pose, globals);
+	const Vector3 movedElbow = globals[lower].Translation();
+	const Vector3 movedWrist = globals[end].Translation();
+	RotateNodeAround(skeleton, pose, globals, lower, RotationBetween(movedWrist - movedElbow, newWrist - movedElbow), movedElbow);
+	return reachable;
+}
+
+void SetNodeGlobalRotation(const Skeleton& skeleton, Pose& pose, const std::vector<Matrix>& globals,
+	int node, const Matrix& rotation)
+{
+	const int count = static_cast<int>(skeleton.GetNodes().size());
+	if (node < 0 || node >= count || static_cast<int>(globals.size()) != count)
+	{
+		return;
+	}
+	// 新しいワールド = 決めた向き + 今の位置
+	Matrix newGlobal = rotation;
+	newGlobal.Translation(globals[node].Translation());
+	// ローカル = ワールド × 親のワールドの逆行列。回転だけを取り出して書き戻す
+	// (位置と大きさはアニメーションのまま。骨の長さが変わらないように)
+	const int parent = skeleton.GetNodes()[node].parent;
+	const Matrix local = parent >= 0 ? newGlobal * globals[parent].Invert() : newGlobal;
+	Vector3 scale, translation;
+	Quaternion localRotation;
+	Matrix(local).Decompose(scale, localRotation, translation);
+	localRotation.Normalize();
+	pose[node].rotation = localRotation;
+}
+
+void OrientEndWithForearmTwist(const Skeleton& skeleton, Pose& pose,
+	int lower, int end, const Matrix& rotation, float forearmShare)
+{
+	const int count = static_cast<int>(skeleton.GetNodes().size());
+	if (lower < 0 || end < 0 || lower >= count || end >= count)
+	{
+		return;
+	}
+	std::vector<Matrix> globals;
+	skeleton.ComputeGlobals(pose, globals);
+
+	// ---- 1. 前腕の軸まわりに、手首をどれだけねじる必要があるかを求める ----
+	// 前腕の軸 = ひじ → 手首。手首の軸のうち、前腕の軸と一番直角に近いものを、
+	// 前腕の軸に直角な面へ映して、「今」と「なりたい向き」の間の角度を測る。
+	const Vector3 elbow = globals[lower].Translation();
+	Vector3 axis = globals[end].Translation() - elbow;
+	if (forearmShare > 0.0f && axis.LengthSquared() > 0.0001f)
+	{
+		axis.Normalize();
+		const Matrix& current = globals[end];
+		const Vector3 currentRows[3] = {
+			Vector3(current._11, current._12, current._13),
+			Vector3(current._21, current._22, current._23),
+			Vector3(current._31, current._32, current._33) };
+		const Vector3 wantedRows[3] = {
+			Vector3(rotation._11, rotation._12, rotation._13),
+			Vector3(rotation._21, rotation._22, rotation._23),
+			Vector3(rotation._31, rotation._32, rotation._33) };
+		int row = 0;
+		for (int i = 1; i < 3; ++i)
+		{
+			if (std::fabs(currentRows[i].Dot(axis)) < std::fabs(currentRows[row].Dot(axis))) { row = i; }
+		}
+		Vector3 from = currentRows[row] - axis * currentRows[row].Dot(axis);
+		Vector3 to = wantedRows[row] - axis * wantedRows[row].Dot(axis);
+		if (from.LengthSquared() > 0.0001f && to.LengthSquared() > 0.0001f)
+		{
+			from.Normalize();
+			to.Normalize();
+			// 回す向き(+/-)は、両方試して近くなる方を選ぶ(RotationBetween と同じ考え方)
+			const float angle = std::acos(std::clamp(from.Dot(to), -1.0f, 1.0f));
+			const Matrix plus = Matrix::CreateFromAxisAngle(axis, angle);
+			const Matrix minus = Matrix::CreateFromAxisAngle(axis, -angle);
+			const float sign = (Vector3::TransformNormal(from, plus) - to).LengthSquared() <=
+				(Vector3::TransformNormal(from, minus) - to).LengthSquared() ? 1.0f : -1.0f;
+
+			// ---- 2. そのうち forearmShare の分だけ、前腕をひじを中心にねじる(手首の位置は軸の上なので動かない)----
+			const Matrix twist = Matrix::CreateFromAxisAngle(axis, sign * angle * std::clamp(forearmShare, 0.0f, 1.0f));
+			RotateNodeAround(skeleton, pose, globals, lower, twist, elbow);
+			skeleton.ComputeGlobals(pose, globals);
+		}
+	}
+
+	// ---- 3. 残りは手首で合わせる ----
+	SetNodeGlobalRotation(skeleton, pose, globals, end, rotation);
+}
+
 void BlendPoses(const Pose& a, const Pose& b, float t, Pose& out)
 {
 	const std::size_t count = (std::min)(a.size(), b.size());

@@ -5,11 +5,15 @@
 #include "Player.h"
 #include "Renderer.h"
 #include "SkinnedModel.h"
+#include "StaticModel.h"
+#include "FlashlightProp.h"
 #include "input.h"
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <string>
 
 namespace
@@ -33,6 +37,13 @@ Game::Game()
 	// プレイヤーの 3D モデル(Mixamo、骨で動くスキンメッシュ)。ファイルがないときは読み込みに失敗し、
 	// 代わりに下の仮の体(カプセル)を表示する。位置やアニメーションは UpdatePlayerModel で毎フレーム合わせる。
 	m_PlayerModel = m_Scene.AddObject<SkinnedModel>(kPlayerModelPath, &m_Lighting);
+
+	// 手に持つ小物(拳銃・懐中電灯)。位置は UpdatePlayerModel で手の骨に合わせる
+	m_GunProp = m_Scene.AddObject<StaticModel>(kGunModelPath, &m_Lighting);
+	m_GunProp->SetNodeFilter("empty_mag"); // 銃本体と差し込まれたマガジンだけ(展示用のマガジンは使わない)
+	m_GunProp->SetTextureOverride("p220", std::string(kGunTextureFolder) + "minebea_p9_BaseColor.png");
+	m_GunProp->SetTextureOverride("p220_mag", std::string(kGunTextureFolder) + "minebea_p9_mag_BaseColor.png");
+	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
 
 	// 敵は廊下からスタートして巡回する。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
@@ -122,6 +133,7 @@ bool Game::Init()
 	{
 		m_PlayerAnimator.Load(*m_PlayerModel, kPlayerAnimationFolder);
 	}
+	SetupGunProp();
 
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
@@ -200,9 +212,10 @@ void Game::Update()
 	m_HUD.Update(kDeltaTime);
 
 	// カメラとライトを、このフレームのプレイヤーの位置に合わせる
+	// (手に持った懐中電灯から光を出すので、プレイヤーのモデルを先に動かしてからライトを決める)
 	UpdateCamera();
-	UpdateLighting();
 	UpdatePlayerModel();
+	UpdateLighting();
 }
 
 // 最初から遊び始める(やり直しも同じ)
@@ -216,9 +229,9 @@ void Game::StartGame()
 	{
 		m_Player->Respawn();
 	}
-	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded() && m_Player != nullptr)
 	{
-		m_PlayerAnimator.Reset(*m_PlayerModel);
+		m_PlayerAnimator.Reset(*m_PlayerModel, *m_Player);
 	}
 	if (m_Enemy != nullptr)
 	{
@@ -379,6 +392,7 @@ void Game::Draw()
 			info.prompt = m_Action.prompt;
 			info.playTime = m_PlayTime;
 			info.flashlightOn = m_Player != nullptr && m_Player->IsFlashlightOn();
+			info.holdingGun = m_Player != nullptr && m_Player->GetEquipment() == Player::Equipment::Gun;
 			info.chased = m_Enemy != nullptr && m_Enemy->GetState() == Enemy::State::Chase;
 			m_HUD.DrawPlaying(info);
 			break;
@@ -412,6 +426,7 @@ void Game::Draw()
 			stageInfo.cutCount = m_CameraDirector.GetCutCount();
 			stageInfo.keys = m_Keys;
 			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo, m_ThirdPerson.GetSettings());
+			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings());
 			if (warp >= 0 && m_State == State::Playing)
 			{
 				m_PendingWarp = warp; // 次の Update でワープする
@@ -484,12 +499,13 @@ void Game::UpdatePlayerModel()
 {
 	if (m_PlayerModel == nullptr || m_Player == nullptr || !m_PlayerModel->IsLoaded())
 	{
+		// モデルがないとき(仮の体で表示しているとき)は、手に持つ小物も出さない
+		if (m_FlashlightProp != nullptr) { m_FlashlightProp->SetVisible(false); }
+		if (m_GunProp != nullptr) { m_GunProp->SetVisible(false); }
 		return;
 	}
 
-	// 動きの状態からアニメーションを選び(捕まったら倒れる)、時間を進めて骨を動かす
-	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, m_State == State::GameOver);
-	m_PlayerModel->UpdateAnimation(kDeltaTime);
+	const bool caught = m_State == State::GameOver;
 
 	// Mixamo のモデルはセンチメートル単位なので 0.01 倍してメートルに直す。
 	// モデルの正面の向きのずれ(Mixamo は -Z を向いている)は PlayerAnimator が求めている。
@@ -500,7 +516,63 @@ void Game::UpdatePlayerModel()
 	const float scale = PlayerAnimator::kModelScale;
 	transform.scale = DirectX::SimpleMath::Vector3(scale, scale, scale);
 
-	m_PlayerModel->SetVisible(!IsCameraInsidePlayer());
+	// 1. 動きの状態から体全体のアニメーションを選び(捕まったら倒れる)、時間を進めて骨を動かす
+	// 2. 持っているものに合わせて、右腕を IK で動かす
+	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, caught);
+	m_PlayerModel->UpdateAnimation(kDeltaTime);
+	m_PlayerAnimator.ApplyArm(*m_PlayerModel, *m_Player, caught, kDeltaTime);
+
+	const bool visible = !IsCameraInsidePlayer();
+	m_PlayerModel->SetVisible(visible);
+
+	// 3. 手に持つ小物を、手の座標(モデル空間)× モデルのワールド行列 の位置に置く
+	const DirectX::SimpleMath::Matrix itemWorld =
+		m_PlayerAnimator.GetItemFrame() * m_PlayerModel->GetModelWorldMatrix();
+	m_ItemWorld = itemWorld;
+	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	if (m_FlashlightProp != nullptr)
+	{
+		m_FlashlightProp->SetWorld(itemWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
+		m_FlashlightProp->SetLightOn(m_Player->IsFlashlightOn());
+		m_FlashlightProp->SetVisible(visible && !holdingGun);
+	}
+	if (m_GunProp != nullptr && m_GunProp->IsLoaded())
+	{
+		m_GunProp->SetWorldMatrixOverride(m_GunLocal * itemWorld);
+		m_GunProp->SetVisible(visible && holdingGun);
+	}
+}
+
+// 拳銃のモデルの大きさと向きを、手に持てるように直す(読み込んだ後に 1 回)
+void Game::SetupGunProp()
+{
+	if (m_GunProp == nullptr || !m_GunProp->IsLoaded())
+	{
+		return;
+	}
+	DirectX::SimpleMath::Vector3 minimum, maximum;
+	if (!m_GunProp->GetLocalBounds(minimum, maximum))
+	{
+		return;
+	}
+	// このモデルの座標: 銃口が -Z、スライドの上が +Y、原点はグリップの下。単位は独自(全長が約 1000)。
+	// 1. 握る位置(モデルの単位)を原点へ動かす。手の中心(中指と薬指の間)が来る所なので、
+	//    グリップの真ん中より少し上(用心金のすぐ下)。グリップは下へ行くほど後ろへ傾いている。
+	// 2. 全長が kGunLength(cm)になるように縮める
+	// 3. 180 度回して、銃口を +Z(手の座標の正面)へ向ける
+	const DirectX::SimpleMath::Vector3 size = maximum - minimum;
+	const float length = (std::max)(size.x, (std::max)(size.y, size.z));
+	const DirectX::SimpleMath::Vector3 grip(0.0f, 210.0f, -30.0f);
+	m_GunLocal = DirectX::SimpleMath::Matrix::CreateTranslation(-grip) *
+		DirectX::SimpleMath::Matrix::CreateScale(kGunLength / length) *
+		DirectX::SimpleMath::Matrix::CreateRotationY(3.14159265f);
+
+	// 読み込みの記録(大きさの合わせ方が正しいか確かめられるように)
+	char message[160];
+	std::snprintf(message, sizeof(message), "Gun prop: length %.1f -> scale %.5f (%.1f cm)\n", length, kGunLength / length, kGunLength);
+	OutputDebugStringA(message);
+	std::printf("%s", message);
+	std::fflush(stdout);
 }
 // デバッグ用: プレイヤーを部屋(カメラの範囲)の真ん中へ移す
 void Game::WarpToRoom(int shot)
@@ -649,9 +721,11 @@ void Game::UpdateLighting()
 	// 懐中電灯の持ち主: プレイヤー(F キーで点灯・消灯)> カメラ > ImGui の位置
 	if (lighting.flashHeldByPlayer && m_Player != nullptr)
 	{
-		flashPosition = m_Player->GetFlashlightPosition();
-		flashDirection = m_Player->GetFlashlightDirection();
-		flashOn = flashOn && m_Player->IsFlashlightOn();
+		const bool heldModel = m_PlayerModel != nullptr && m_PlayerModel->IsLoaded() && m_FlashlightProp != nullptr;
+		// 3D モデルがあるときは、手に持った懐中電灯のレンズから光を出す。ないときは体の前から。
+		flashPosition = heldModel ? m_FlashlightProp->GetLensPosition() : m_Player->GetFlashlightPosition();
+		flashDirection = heldModel ? m_FlashlightProp->GetBeamDirection() : m_Player->GetFlashlightDirection();
+		flashOn = flashOn && m_Player->IsFlashlightOn(); // 銃を持っている間は消えている
 	}
 	else if (lighting.flashFollowCamera)
 	{
@@ -707,6 +781,21 @@ void Game::DrawDebugShapes()
 			}
 		}
 	}
+	// 手に持つ小物の座標(赤 = 右、緑 = 上、青 = 銃口・光の向き。長さ 15cm)
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	{
+		const DirectX::SimpleMath::Vector3 origin = DirectX::SimpleMath::Vector3::Transform(
+			DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f), m_ItemWorld);
+		auto axis = [&](float x, float y, float z, const DirectX::SimpleMath::Color& color)
+		{
+			m_DebugDraw.AddLine(origin, DirectX::SimpleMath::Vector3::Transform(
+				DirectX::SimpleMath::Vector3(x, y, z), m_ItemWorld), color);
+		};
+		axis(15.0f, 0.0f, 0.0f, DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f));
+		axis(0.0f, 15.0f, 0.0f, DirectX::SimpleMath::Color(0.2f, 1.0f, 0.2f, 1.0f));
+		axis(0.0f, 0.0f, 15.0f, DirectX::SimpleMath::Color(0.3f, 0.5f, 1.0f, 1.0f));
+	}
+
 	if (m_Player != nullptr)
 	{
 		m_Player->AddDebugShapes(m_DebugDraw);

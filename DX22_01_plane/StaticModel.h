@@ -4,6 +4,7 @@
 #include "VertexBuffer.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <assimp/Importer.hpp>
@@ -52,8 +53,32 @@ public:
 	// false にすると描かない(三人称カメラが体のすぐ近くまで寄ったときなど)
 	void SetVisible(bool visible) { m_Visible = visible; }
 
+	// ---- 読み込みの前(Init の前)に設定するもの ----
+	// このノード(とその子)のメッシュだけを使う。展示用の余分な部品が入ったモデルで使う。
+	void SetNodeFilter(const std::string& nodeName) { m_NodeFilter = nodeName; }
+	// マテリアルにテクスチャの場所が書かれていないとき、名前でテクスチャを指定する
+	void SetTextureOverride(const std::string& materialName, const std::string& path)
+	{
+		m_TextureOverrides[materialName] = path;
+	}
+
+	// 読み込んだまま(Transform を掛ける前)の頂点を囲む箱。大きさを合わせるのに使う。
+	bool GetLocalBounds(DirectX::SimpleMath::Vector3& outMin,
+		DirectX::SimpleMath::Vector3& outMax) const;
+
+	// Transform の代わりに、この行列で描く(手の骨にくっつけるときなど)
+	void SetWorldMatrixOverride(const DirectX::SimpleMath::Matrix& world)
+	{
+		m_WorldOverride = world;
+		m_UseWorldOverride = true;
+	}
+
 private:
 	bool m_Visible = true;
+	std::string m_NodeFilter;
+	std::unordered_map<std::string, std::string> m_TextureOverrides;
+	bool m_UseWorldOverride = false;
+	DirectX::SimpleMath::Matrix m_WorldOverride;
 	std::string m_FilePath;
 	Assimp::Importer m_Importer;
 

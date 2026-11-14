@@ -1,43 +1,103 @@
 ﻿#pragma once
 
+#include <SimpleMath.h>
 #include <string>
+#include <vector>
 
 class Player;
 class SkinnedModel;
 
 // =============================================================================
-// プレイヤーのアニメーションの切り替え
+// プレイヤーのアニメーション
 //
-// プレイヤーの動きの状態(待機・歩き・走り・しゃがみ・しゃがみ歩き)に合わせて、
-// SkinnedModel で再生するアニメーションを選ぶ。
-//   - 切り替えるときは少しの時間をかけて混ぜる(パッと変わらない)
-//   - 歩き・走りは、実際の移動の速さに合わせて再生速度を変える
-//     (アニメーションの 1 周で進む距離と移動の速さが合わないと、足が床を滑って見える)
-//   - 捕まったら倒れるアニメーション(繰り返さない)
+// 1. 体全体の動き: 状態(待機・歩き・走り・しゃがみ・しゃがみ歩き)に合わせて、
+//    普通の(何も持たない)アニメーションを選ぶ。移動の速さに合わせて再生速度を変える。
+// 2. 右腕: 持っているものに合わせて、IK で腕の形を作る(アニメーションの上から差し替える)
+//    - ライト: 前に構えて照らす
+//    - 銃: 下に向けて持つ
+//    持ち替えたときは、腕の形をなめらかに次の形へ動かす。
+// 3. 握り: 「Pistol Idle」(銃を握っているアニメーション)の最初の姿勢を「お手本」にする。
+//    - 指: お手本の指の骨の回転をそのまま写す(握った手の形になる)
+//    - 手と小物の関係: お手本の中で「握っている物の座標」が手首から見てどこにあるかを覚えておく
+//        銃:   銃口 = お手本の銃の向き(キャラクターの正面)。グリップを握る持ち方
+//        ライト: 光の向き = 握りこぶしの穴の向き(小指側 → 親指側)。ライトの胴が手の中を通る持ち方。
+//               ライトは丸い棒なので、ライトの軸のまわりに手を回してもよい(flashlightRoll)
+//    - 手首の向き: 小物を向けたい方向(aim)から小物の向きを決め、お手本の関係を逆にたどって
+//      手首の向きを求める(手首のねじれの一部は前腕に回す)
+//    こうすると、小物は手に固定され、手は小物の向きに合わせて自然に握る形になる。
+// 4. 手に持つ小物の位置: 手首の行列に、覚えておいた関係を掛けて「小物の座標」を作る(GetItemFrame)
 //
-// ※ 今はライトと銃の持ち分けがない仮の組み合わせ。持ち替えを作るときに、
-//   モードごとにアニメーションを分ける。
+// 位置や向きは「キャラクターから見た向き」(x = 右、y = 上、z = 前、単位 cm)で決める。
+// モデルの向き(Mixamo は -Z が正面)への変換はこのクラスの中で行う。
 // =============================================================================
 class PlayerAnimator
 {
 public:
+	// 右腕の形と、手に持つ小物の置き方(キャラクターから見た向き、cm)
+	struct ArmPose
+	{
+		DirectX::SimpleMath::Vector3 hand{ 0.0f, 0.0f, 0.0f };   // 肩から見た手首の位置
+		DirectX::SimpleMath::Vector3 pole{ 0.0f, -1.0f, 0.0f };  // ひじを向ける方向
+		DirectX::SimpleMath::Vector3 aim{ 0.0f, 0.0f, 1.0f };    // 小物の正面(銃口・光)を向ける方向
+		// 小物の位置の微調整(小物の右・上・前)。握る形を使うときは握る位置から、使わないときは手首から
+		DirectX::SimpleMath::Vector3 itemOffset{ 0.0f, 0.0f, 0.0f };
+	};
+
+	struct Settings
+	{
+		// ライト: 腕を前へ伸ばし、握りこぶしの親指側からライトを前へ出して、少し下を照らす
+		ArmPose flashlight{ { -15.0f, -20.0f, 37.0f }, { 1.0f, 0.0f, -0.5f }, { 0.0f, -0.2f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+		// ライトを握る手を、ライトの軸のまわりに回す角度(度)。0 = 手首から先が真下を向く。
+		// 大きくすると手の甲が外を向き、前腕が体の前を横切る形に近づく
+		float flashlightRoll = 60.0f;
+		// 銃: 腕を下ろし、手は太ももより少し前・少し外。銃口を斜め下前に向けて持つ
+		ArmPose gun{ { 8.0f, -38.0f, 24.0f }, { 0.6f, -0.2f, -1.0f }, { 0.0f, -0.55f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+		float armBlendRate = 10.0f; // 持ち替えたとき、腕が次の形へ動く速さ
+		bool grip = true;           // 握る形(指を曲げ、手首を小物の向きに合わせる)を使う
+		float forearmTwistShare = 0.6f; // 手首のねじれのうち、前腕に受け持たせる割合(0 = 手首だけでねじる)
+	};
+
 	// folder の中のアニメーションのファイルを読み込む。モデルの読み込み(Init)の後に呼ぶ。
 	void Load(SkinnedModel& model, const std::string& folder);
 	// 最初の状態(待機)に戻す
-	void Reset(SkinnedModel& model);
-	// 毎フレーム: プレイヤーの状態からアニメーションを選ぶ。caught = 敵に捕まった
+	void Reset(SkinnedModel& model, const Player& player);
+	// 毎フレーム、UpdateAnimation の前: プレイヤーの状態から体全体のアニメーションを選ぶ
 	void Update(SkinnedModel& model, const Player& player, bool caught);
+	// 毎フレーム、UpdateAnimation の後: 右腕を IK で動かし、手に持つ小物の座標を求める
+	void ApplyArm(SkinnedModel& model, const Player& player, bool caught, float deltaTime);
 
+	// お手本(Pistol Idle)を読み込めて、握る形を使えるか
+	bool HasGrip() const { return m_HasGrip; }
+	// 手に持つ小物の座標(モデル空間)。原点 = 握る位置、+Z = 小物の正面、+Y = 小物の上
+	const DirectX::SimpleMath::Matrix& GetItemFrame() const { return m_ItemFrame; }
 	// モデルの正面とプレイヤーの向きのずれ(ラジアン)。プレイヤーの向きにこれを足して回す。
 	float GetModelYawOffset() const { return m_YawOffset; }
+	Settings& GetSettings() { return m_Settings; }
 
 	// 読み込んだモデルを何倍して表示しているか(Mixamo はセンチメートルなので 0.01)。
-	// アニメーションの進む速さ(モデルの単位 / 秒)をメートル / 秒に直すのに使う。
 	static constexpr float kModelScale = 0.01f;
 
 private:
 	float RateFor(const SkinnedModel& model, int clip, float speed) const;
+	// 手首から見た小物の座標(回転と位置)。持ち替えのときに 2 つの握り方を混ぜられるように分けて持つ
+	struct GripFrame
+	{
+		DirectX::SimpleMath::Quaternion rotation;
+		DirectX::SimpleMath::Vector3 position{ 0.0f, 0.0f, 0.0f };
+	};
 
+	// お手本のアニメーションから、指の形と「手と小物の関係」を作る
+	void LoadGrip(SkinnedModel& model, const std::string& path);
+	// お手本の中で、握っている物の正面が forward、上が up を向いていたとしたときの「手首から見た物」
+	GripFrame MakeGrip(DirectX::SimpleMath::Vector3 forward, DirectX::SimpleMath::Vector3 up) const;
+	// ライトの握り方(ライトの軸 = 握りこぶしの穴。flashlightRoll だけ手を回す)
+	GripFrame MakeFlashlightGrip() const;
+	// aim(キャラクターから見た向き)から、小物の向き(回転だけの行列)を作る
+	DirectX::SimpleMath::Matrix ItemRotation(const DirectX::SimpleMath::Vector3& aim) const;
+	// キャラクターから見た向き → モデル空間の向き
+	DirectX::SimpleMath::Vector3 ToModel(const DirectX::SimpleMath::Vector3& character) const;
+
+	Settings m_Settings;
 	int m_Idle = -1;
 	int m_Walk = -1;
 	int m_Run = -1;
@@ -45,4 +105,29 @@ private:
 	int m_CrouchWalk = -1;
 	int m_Dying = -1;
 	float m_YawOffset = 0.0f;
+
+	// モデル空間での、キャラクターの前と右(前へ歩くアニメーションの進む向きから求める)
+	DirectX::SimpleMath::Vector3 m_ModelForward{ 0.0f, 0.0f, 1.0f };
+	DirectX::SimpleMath::Vector3 m_ModelRight{ 1.0f, 0.0f, 0.0f };
+
+	// 右腕の骨
+	int m_Shoulder = -1;
+	int m_Elbow = -1;
+	int m_Hand = -1;
+
+	// 握り(お手本から作る)
+	bool m_HasGrip = false;
+	std::vector<int> m_FingerNodes;   // 右手の指の骨(親指も含む)
+	std::vector<DirectX::SimpleMath::Quaternion> m_FingerRotations; // お手本での指のローカルな回転
+	DirectX::SimpleMath::Matrix m_ReferenceHand;          // お手本の手首の行列(モデル空間)
+	DirectX::SimpleMath::Vector3 m_ReferenceGrip;         // お手本で握っている物の中心
+	DirectX::SimpleMath::Vector3 m_ReferenceFistAxis;     // お手本の握りこぶしの穴の向き(小指側 → 親指側)
+	GripFrame m_GunGrip;                                  // 銃の握り方(読み込みのときに決まる)
+	float m_GunWeight = 0.0f; // 0 = ライトの握り方、1 = 銃の握り方(持ち替えのとき少しずつ変える)
+	DirectX::SimpleMath::Matrix m_ItemInHand;         // 今の握り方: 小物 = これ × 手首
+	DirectX::SimpleMath::Matrix m_HandInItemRotation; // 今の握り方の逆向き(小物から見た手首の向き、回転だけ)
+
+	ArmPose m_CurrentArm;  // 今の腕の形(持ち替えのとき、次の形へ少しずつ近づける)
+	bool m_ArmInitialized = false;
+	DirectX::SimpleMath::Matrix m_ItemFrame;
 };

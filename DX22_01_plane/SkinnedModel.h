@@ -64,6 +64,25 @@ public:
 	// 時間を進めて、骨の行列を計算する
 	void UpdateAnimation(float deltaTime);
 
+	// UpdateAnimation の後に呼ぶ: 腕などを IK で動かし、骨の行列を計算し直す(手首を target へ)
+	// target と pole はモデル空間(モデルの単位。Mixamo ならセンチメートル)
+	bool ApplyTwoBoneIK(int upper, int lower, int end,
+		const DirectX::SimpleMath::Vector3& target, const DirectX::SimpleMath::Vector3& pole);
+
+	// UpdateAnimation の後に呼ぶ: 手首(end)の向きをモデル空間で rotation にする。
+	// 前腕(lower)の軸まわりのねじれのうち forearmShare の割合は前腕に受け持たせる。
+	// 骨の行列は計算し直さないので、書き換えが終わったら RefreshBones を呼ぶ。
+	void OrientBone(int lower, int end, const DirectX::SimpleMath::Matrix& rotation, float forearmShare);
+	// ノードのローカルな回転を上書きする(指を握る形にするときなど)。終わったら RefreshBones を呼ぶ。
+	void SetLocalRotation(int node, const DirectX::SimpleMath::Quaternion& rotation);
+	// ポーズを書き換えた後に、骨の行列(GetNodeGlobal とスキン行列)を計算し直す
+	void RefreshBones();
+
+	// 今のポーズでのノードの行列(モデル空間)。手に小物を持たせるときなどに使う
+	const DirectX::SimpleMath::Matrix* GetNodeGlobal(int node) const;
+	// モデル空間 → ワールドの行列(Transform から作る)
+	DirectX::SimpleMath::Matrix GetModelWorldMatrix() const { return m_Transform.GetWorldMatrix(); }
+
 private:
 	struct Mesh
 	{

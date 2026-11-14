@@ -123,5 +123,32 @@ private:
 // a と b を t(0 = a だけ、1 = b だけ)の割合で混ぜる
 void BlendPoses(const Pose& a, const Pose& b, float t, Pose& out);
 
+// -----------------------------------------------------------------------------
+// 2 本の骨の IK(インバースキネマティクス)
+//
+// 「手首をこの位置へ」と決めると、肩(upper)とひじ(lower)の回し方を計算で求める。
+//   - 上腕と前腕の長さは変えない(届かない所なら、腕をまっすぐ伸ばした所まで)
+//   - ひじは pole の方向へ曲げる(例: 下・外側。ひじが変な方を向かないように)
+// target と pole はモデル空間。pose のローカルな回転を書き換える。
+// 手首が target に届いたら true。
+// -----------------------------------------------------------------------------
+bool SolveTwoBoneIK(const Skeleton& skeleton, Pose& pose,
+	int upper, int lower, int end,
+	const DirectX::SimpleMath::Vector3& target,
+	const DirectX::SimpleMath::Vector3& pole);
+
+// ノードの向きを「モデル空間でこの向き」と決めて、pose のローカルな回転に書き戻す(位置は変えない)。
+// 手首を、持っている物の向きに合わせて回すときに使う。globals は今の pose から計算したもの。
+// rotation は回転だけの行列(1 行目 = 右、2 行目 = 上、3 行目 = 前 のような、長さ 1 で直交する 3 本)。
+void SetNodeGlobalRotation(const Skeleton& skeleton, Pose& pose,
+	const std::vector<DirectX::SimpleMath::Matrix>& globals,
+	int node, const DirectX::SimpleMath::Matrix& rotation);
+
+// 手首(end)の向きを rotation にする。ただし、前腕の軸まわりのねじれのうち forearmShare(0 から 1)の
+// 割合は前腕(lower)をねじって受け持つ。手首だけを大きくねじると、手首の皮がつぶれて見えるため。
+// (人の腕も、手のひらを返すときは前腕の 2 本の骨が回って、手首はほとんどねじれない)
+void OrientEndWithForearmTwist(const Skeleton& skeleton, Pose& pose,
+	int lower, int end, const DirectX::SimpleMath::Matrix& rotation, float forearmShare);
+
 // Assimp の読み込み設定(モデルとアニメーションで同じにしないと、骨の向きがずれる)
 unsigned int GetSkeletalImportFlags();

@@ -18,3 +18,8 @@ bool LoadModelTexture(const aiScene* scene, const aiMaterial* material,
 	const std::filesystem::path& modelDirectory,
 	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& outTexture,
 	std::ostream& log);
+
+// 画像ファイル(PNG / JPG など)を 1 つ読み込む(パスを直接指定するとき用)
+bool LoadTextureFile(const std::filesystem::path& path,
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& outTexture,
+	std::ostream& log);

@@ -167,6 +167,7 @@
     <ClCompile Include="CameraDirector.cpp" />
     <ClCompile Include="CharacterBody.cpp" />
     <ClCompile Include="Enemy.cpp" />
+    <ClCompile Include="FlashlightProp.cpp" />
     <ClCompile Include="GameHUD.cpp" />
     <ClCompile Include="LookInput.cpp" />
     <ClCompile Include="ModelTexture.cpp" />
@@ -219,6 +220,7 @@
     <ClInclude Include="CameraDirector.h" />
     <ClInclude Include="CharacterBody.h" />
     <ClInclude Include="Enemy.h" />
+    <ClInclude Include="FlashlightProp.h" />
     <ClInclude Include="GameHUD.h" />
     <ClInclude Include="LookInput.h" />
     <ClInclude Include="ModelTexture.h" />

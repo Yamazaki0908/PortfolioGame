@@ -30,6 +30,13 @@ void StaticModel::Init()
 
 
 
+	// 一部のノードだけを使うときは、ノードごとにメッシュを分けたまま読む
+	// (PreTransformVertices は普通、同じマテリアルのメッシュをまとめてしまうため)
+	if (!m_NodeFilter.empty())
+	{
+		m_Importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
+	}
+
 	// 読み込みに失敗したら、出力ウィンドウに理由を出して何も描かない
 	const aiScene* scene = m_Importer.ReadFile(m_FilePath, flags);
 	if (scene == nullptr ||
@@ -63,12 +70,51 @@ void StaticModel::Init()
 	{
 		output << "Material[" << i << "]:\n";
 		LoadModelTexture(scene, scene->mMaterials[i], modelDirectory, m_DiffuseTextures[i], output);
+
+		// マテリアルにテクスチャの場所が書かれていないモデル用: 名前で指定したテクスチャを使う
+		aiString materialName;
+		scene->mMaterials[i]->Get(AI_MATKEY_NAME, materialName);
+		const auto overrideTexture = m_TextureOverrides.find(materialName.C_Str());
+		if (overrideTexture != m_TextureOverrides.end())
+		{
+			LoadTextureFile(overrideTexture->second, m_DiffuseTextures[i], output);
+		}
+	}
+
+	// ---- 使うメッシュを決める(ノードの指定があれば、そのノードとその子のメッシュだけ)----
+	std::vector<bool> useMesh(scene->mNumMeshes, m_NodeFilter.empty());
+	if (!m_NodeFilter.empty())
+	{
+		const aiNode* filterNode = scene->mRootNode->FindNode(m_NodeFilter.c_str());
+		std::vector<const aiNode*> stack;
+		if (filterNode != nullptr)
+		{
+			stack.push_back(filterNode);
+		}
+		while (!stack.empty())
+		{
+			const aiNode* node = stack.back();
+			stack.pop_back();
+			for (unsigned int k = 0; k < node->mNumMeshes; ++k)
+			{
+				useMesh[node->mMeshes[k]] = true;
+			}
+			for (unsigned int c = 0; c < node->mNumChildren; ++c)
+			{
+				stack.push_back(node->mChildren[c]);
+			}
+		}
+		output << "Node filter '" << m_NodeFilter << "'" << (filterNode != nullptr ? "" : " (not found)") << "\n";
 	}
 
     // ---- メッシュごとに、Assimp の頂点をこのプロジェクトの頂点(VERTEX_3D)に変換する ----
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i)
     {
         const aiMesh* mesh = scene->mMeshes[i];
+        if (!useMesh[i])
+        {
+            continue; // 指定したノードに含まれないメッシュは使わない
+        }
 
         MeshData meshData;
         meshData.materialIndex = mesh->mMaterialIndex;

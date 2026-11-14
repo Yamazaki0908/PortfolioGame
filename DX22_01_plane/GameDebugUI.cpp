@@ -166,6 +166,41 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 	return warp;
 }
 
+// 持ち物のデバッグウィンドウ: 腕の形と、手に持つ小物の位置を遊びながら調整する。
+// 値はキャラクターから見た向き(x = 右、y = 上、z = 前)、単位は cm。
+void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
+{
+	ImGui::SetNextWindowSize(ImVec2(380.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin(u8"持ち物###HeldItems"))
+	{
+		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
+		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm)
+		{
+			ImGui::PushID(id);
+			ImGui::DragFloat3(u8"手首の位置(肩から)", &arm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"ひじを向ける方向", &arm.pole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::DragFloat3(u8"小物を向ける方向", &arm.aim.x, 0.02f, -2.0f, 2.0f);
+			ImGui::DragFloat3(u8"小物の位置のずれ", &arm.itemOffset.x, 0.2f, -30.0f, 30.0f);
+			ImGui::PopID();
+		};
+		if (ImGui::CollapsingHeader(u8"ライトを持つとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("Flashlight", settings.flashlight);
+		}
+		if (ImGui::CollapsingHeader(u8"銃を持つとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("Gun", settings.gun);
+		}
+		ImGui::SliderFloat(u8"持ち替えで腕が動く速さ", &settings.armBlendRate, 1.0f, 30.0f);
+		// 握る形: オフにすると、指が開いたまま・手首の向きもアニメーションのまま(比べる用)
+		ImGui::Checkbox(u8"握る(指を曲げ、手首を小物に合わせる)", &settings.grip);
+		ImGui::SliderFloat(u8"ねじれを前腕で受け持つ割合", &settings.forearmTwistShare, 0.0f, 1.0f);
+		// ライトは丸い棒なので、ライトの軸のまわりに手を回しても見た目は変わらない。腕が自然に見える角度を探す
+		ImGui::SliderFloat(u8"ライトを握る手の回し方(度)", &settings.flashlightRoll, -180.0f, 180.0f);
+	}
+	ImGui::End();
+}
+
 // 敵のデバッグウィンドウ。
 // 上から「今の状態」→「見えているもの(知覚)」→「状態遷移の履歴」→「調整用の数値」の順。
 void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
