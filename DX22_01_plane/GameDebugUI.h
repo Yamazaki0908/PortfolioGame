@@ -2,18 +2,29 @@
 
 #include <SimpleMath.h>
 
+#include "PlayerAnimator.h"
+#include "ThirdPersonCamera.h"
+
 class Enemy;
 class Player;
+class Stage;
 class WaypointGraph;
 struct RaycastHit;
 
-// ImGui control values for the current scene. Rendering stays in Game/DebugDraw.
+// =============================================================================
+// デバッグ画面(ImGui)
+//
+// ImGui のウィンドウを描き、スライダーなどで変えた値を持っておく。
+// 値を実際に使う(ライトに反映する、線を描く)のは Game と DebugDraw の役目で、
+// このクラスは「画面」と「値の置き場所」だけを受け持つ。
+// =============================================================================
 class GameDebugUI
 {
 public:
+	// 「デバッグ形状」ウィンドウ: 線で描く図形のお試し表示
 	struct DebugDrawSettings
 	{
-		// Off by default so the sample shapes do not overlap the test level.
+		// テスト用の部屋と重ならないように、最初は表示しない
 		bool enabled = false;
 		DirectX::SimpleMath::Vector3 spherePosition{ -5.0f, 2.0f, 0.0f };
 		float sphereRadius = 2.0f;
@@ -26,22 +37,25 @@ public:
 		float capsuleRadius = 1.0f;
 	};
 
+	// 「ライティング」ウィンドウ: Game::UpdateLighting がこの値を SceneLighting に送る。
+	// ImGui のスライダーに渡しやすいように、ベクトルは float[3] で持っている。
 	struct LightingSettings
 	{
-		float direction[3] = { 1.0f, -1.0f, 0.0f };
-		float color[3] = { 0.12f, 0.12f, 0.12f };
-		float ambient = 0.04f;
-		float flashPosition[3] = { 0.0f, 6.0f, -10.0f };
-		float flashDirection[3] = { 0.0f, -0.1f, 1.0f };
-		float flashRange = 80.0f;
-		float flashInnerAngleDeg = 21.565f;
-		float flashOuterAngleDeg = 41.409f;
+		float direction[3] = { 1.0f, -1.0f, 0.0f };         // 平行光の向き
+		float color[3] = { 0.12f, 0.12f, 0.12f };           // 平行光の色(暗めにしてホラーの雰囲気)
+		float ambient = 0.04f;                              // 環境光(どこでも同じ明るさ)
+		float flashPosition[3] = { 0.0f, 6.0f, -10.0f };    // 懐中電灯を固定するときの位置
+		float flashDirection[3] = { 0.0f, -0.1f, 1.0f };    // 懐中電灯を固定するときの向き
+		float flashRange = 80.0f;                           // 懐中電灯の届く距離
+		float flashInnerAngleDeg = 21.565f;                 // ここまではまっすぐ明るい
+		float flashOuterAngleDeg = 41.409f;                 // ここに向かって暗くなる
 		// 懐中電灯の持ち主: プレイヤーが持つ(優先)> カメラに付ける > 上の位置と向きで固定
 		bool flashHeldByPlayer = true;
 		bool flashFollowCamera = true;
 		bool flashEnabled = true; // デバッグ用の主電源。プレイヤーの F キーとは別
 	};
 
+	// 「カメラ」ウィンドウ: editPose をオンにすると、追従カメラの代わりにこの位置から見る
 	struct CameraSettings
 	{
 		bool editPose = false;
@@ -49,15 +63,20 @@ public:
 		float target[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
+	// 「プレイヤー」ウィンドウの表示設定。普段は三人称カメラを使う。
+	// fixedCameras をオンにすると部屋ごとの固定カメラ、followCamera をオンにすると
+	// 真上寄りの後ろから見るデバッグ用カメラになる。
 	struct PlayerViewSettings
 	{
-		bool followCamera = true;
+		bool fixedCameras = false;
+		bool followCamera = false;
 		float cameraDistance = 9.0f;
 		float cameraHeight = 6.0f;
 		bool showColliders = true;
 		bool showForwardRay = true;
 	};
 
+	// 「敵」ウィンドウの表示設定
 	struct EnemyViewSettings
 	{
 		bool showWaypoints = true;
@@ -65,10 +84,30 @@ public:
 		bool showVision = true; // 視界コーン、体へのレイ、警戒度のバー
 	};
 
+	// ImGui に日本語フォントを読み込む。ImGui::CreateContext の後、最初のフレームの前に呼ぶ。
+	// 見つからなければ false(ImGui の標準フォントのままになり、日本語は ? で表示される)。
+	static bool LoadJapaneseFont(float size);
+
 	void Draw();
-	// forwardHit is null when the forward ray hit nothing.
+	// 毎フレーム、ImGui のフレームの中で呼ぶ
+	// forwardHit: プレイヤーの正面のレイが何にも当たらなかったときは null
 	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
 	void DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints);
+
+	// 「ステージ」ウィンドウに出す、ゲームの今の様子
+	struct StageInfo
+	{
+		const char* stateName = "";  // ゲームの状態(タイトル・プレイ中など)
+		int shotIndex = -1;          // 今の部屋のカメラ
+		bool basisHeld = false;      // カメラ切り替え前の向きで動いているか(入力の引き継ぎ中)
+		int cutCount = 0;            // カメラを切り替えた回数
+		unsigned int keys = 0;       // 持っている鍵
+	};
+	// 「ステージ」ウィンドウ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
+	// camera: 三人称カメラの調整用の数値(スライダーで変える)
+	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
+	// 「持ち物」ウィンドウ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
+	void DrawHeldItems(PlayerAnimator::Settings& settings);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

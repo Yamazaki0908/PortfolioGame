@@ -1,5 +1,6 @@
-#include "StaticModel.h"
+﻿#include "StaticModel.h"
 #include "Renderer.h"
+#include "ModelTexture.h"
 
 #include <Windows.h>
 
@@ -16,16 +17,27 @@
 
 using namespace DirectX::SimpleMath;
 
+// モデルファイルを読み込み、メッシュごとの頂点・インデックス・テクスチャを GPU に送る。
+// 流れ: Assimp で読む → マテリアルごとにテクスチャを読む → メッシュごとに頂点を変換 → シェーダーを作る
 void StaticModel::Init()
 {
+	// Assimp に読み込み時の変換をまとめて頼む
 	const unsigned int flags =
-		aiProcess_Triangulate |
-		aiProcess_GenSmoothNormals |
-		aiProcess_ConvertToLeftHanded |
-		aiProcess_PreTransformVertices;
+		aiProcess_Triangulate |          // 四角形などの面を三角形に分ける(GPU は三角形しか描けない)
+		aiProcess_GenSmoothNormals |     // 法線がなければ、なめらかな法線を作る
+		aiProcess_ConvertToLeftHanded |  // DirectX と同じ左手座標系に直す
+		aiProcess_PreTransformVertices;  // 親子関係の位置や回転を頂点に焼き込む(動かないモデルなので)
 
 
 
+	// 一部のノードだけを使うときは、ノードごとにメッシュを分けたまま読む
+	// (PreTransformVertices は普通、同じマテリアルのメッシュをまとめてしまうため)
+	if (!m_NodeFilter.empty())
+	{
+		m_Importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
+	}
+
+	// 読み込みに失敗したら、出力ウィンドウに理由を出して何も描かない
 	const aiScene* scene = m_Importer.ReadFile(m_FilePath, flags);
 	if (scene == nullptr ||
 		(scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0 ||
@@ -39,6 +51,7 @@ void StaticModel::Init()
 		return;
 	}
 
+	// 読み込みの記録(最後にまとめて出力ウィンドウとコンソールに出す)
 	std::ostringstream output;
 	output << "Assimp load succeeded\n";
 	output << "Meshes: " << scene->mNumMeshes << "\n";
@@ -48,58 +61,60 @@ void StaticModel::Init()
 	m_DiffuseTextures.clear();
 	m_DiffuseTextures.resize(scene->mNumMaterials);
 
+	// テクスチャはモデルファイルと同じフォルダにある前提
 	const std::filesystem::path modelDirectory =
 		std::filesystem::path(m_FilePath).parent_path();
 
+	// ---- マテリアルごとに、色のテクスチャを読み込む(埋め込み・外のファイルの両方に対応)----
 	for (unsigned int i = 0; i < scene->mNumMaterials; ++i)
 	{
-		const aiMaterial* material = scene->mMaterials[i];
-		aiString textureName;
+		output << "Material[" << i << "]:\n";
+		LoadModelTexture(scene, scene->mMaterials[i], modelDirectory, m_DiffuseTextures[i], output);
 
-		aiReturn result = material->GetTexture(
-			aiTextureType_DIFFUSE, 0, &textureName);
-		if (result != AI_SUCCESS)
+		// マテリアルにテクスチャの場所が書かれていないモデル用: 名前で指定したテクスチャを使う
+		aiString materialName;
+		scene->mMaterials[i]->Get(AI_MATKEY_NAME, materialName);
+		const auto overrideTexture = m_TextureOverrides.find(materialName.C_Str());
+		if (overrideTexture != m_TextureOverrides.end())
 		{
-			result = material->GetTexture(
-				aiTextureType_BASE_COLOR, 0, &textureName);
+			LoadTextureFile(overrideTexture->second, m_DiffuseTextures[i], output);
 		}
-
-		if (result != AI_SUCCESS || textureName.length == 0)
-		{
-			output << "Material[" << i << "] has no color texture\n";
-			continue;
-		}
-
-		if (textureName.data[0] == '*')
-		{
-			output << "Material[" << i << "] uses an embedded texture\n";
-			continue;
-		}
-
-		// FBX may contain absolute paths from the source machine. Use the local filename.
-		const std::filesystem::path imagePath = modelDirectory /
-			std::filesystem::path(textureName.C_Str()).filename();
-		const HRESULT hr = DirectX::CreateWICTextureFromFile(
-			Renderer::GetDevice(),
-			imagePath.wstring().c_str(),
-			nullptr,
-			m_DiffuseTextures[i].GetAddressOf());
-
-		if (FAILED(hr))
-		{
-			m_DiffuseTextures[i].Reset();
-			output << "Texture load failed: " << imagePath.string()
-				<< " HRESULT=0x" << std::hex
-				<< static_cast<unsigned int>(hr) << std::dec << "\n";
-			continue;
-		}
-
-		output << "Texture loaded: " << imagePath.string() << "\n";
 	}
 
+	// ---- 使うメッシュを決める(ノードの指定があれば、そのノードとその子のメッシュだけ)----
+	std::vector<bool> useMesh(scene->mNumMeshes, m_NodeFilter.empty());
+	if (!m_NodeFilter.empty())
+	{
+		const aiNode* filterNode = scene->mRootNode->FindNode(m_NodeFilter.c_str());
+		std::vector<const aiNode*> stack;
+		if (filterNode != nullptr)
+		{
+			stack.push_back(filterNode);
+		}
+		while (!stack.empty())
+		{
+			const aiNode* node = stack.back();
+			stack.pop_back();
+			for (unsigned int k = 0; k < node->mNumMeshes; ++k)
+			{
+				useMesh[node->mMeshes[k]] = true;
+			}
+			for (unsigned int c = 0; c < node->mNumChildren; ++c)
+			{
+				stack.push_back(node->mChildren[c]);
+			}
+		}
+		output << "Node filter '" << m_NodeFilter << "'" << (filterNode != nullptr ? "" : " (not found)") << "\n";
+	}
+
+    // ---- メッシュごとに、Assimp の頂点をこのプロジェクトの頂点(VERTEX_3D)に変換する ----
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i)
     {
         const aiMesh* mesh = scene->mMeshes[i];
+        if (!useMesh[i])
+        {
+            continue; // 指定したノードに含まれないメッシュは使わない
+        }
 
         MeshData meshData;
         meshData.materialIndex = mesh->mMaterialIndex;
@@ -132,9 +147,11 @@ void StaticModel::Init()
             }
             else
             {
+                // 法線がないときは、とりあえず真上向きにしておく
                 vertex.normal = Vector3(0.0f, 1.0f, 0.0f);
             }
 
+            // テクスチャのどこを貼るか(UV)。0 番目の UV だけを使う。
             if (mesh->HasTextureCoords(0))
             {
                 const aiVector3D& uv =
@@ -149,7 +166,7 @@ void StaticModel::Init()
                 vertex.uv = Vector2(0.0f, 0.0f);
             }
 
-            // White keeps the texture's original colors unchanged.
+            // 頂点の色は白。シェーダーでテクスチャの色に掛けるので、白ならテクスチャの色のまま。
             vertex.color = Color(
                 1.0f,
                 1.0f,
@@ -166,7 +183,8 @@ void StaticModel::Init()
             const aiFace& face =
                 mesh->mFaces[faceIndex];
 
-            // aiProcess_Triangulate should make every face a triangle.
+            // aiProcess_Triangulate で全部の面が三角形になっているはず。
+            // 点や線だけの面が混ざっていたら飛ばす。
             if (face.mNumIndices != 3)
             {
                 continue;
@@ -189,6 +207,7 @@ void StaticModel::Init()
             continue;
         }
 
+        // GPU に頂点とインデックスを送る
         meshData.vertexBuffer.Create(
             meshData.vertices);
 
@@ -204,9 +223,11 @@ void StaticModel::Init()
             << " material=" << meshData.materialIndex
             << "\n";
 
+        // GPU のバッファはコピーできないので move で入れる
         m_Meshes.push_back(std::move(meshData));
     }
 
+	// テクスチャありのメッシュ用と、テクスチャなしのメッシュ用の 2 つのシェーダー
 	m_Shader.Create(
 		"shader/staticModelVS.hlsl",
 		"shader/staticModelPS.hlsl"
@@ -218,4 +239,8 @@ void StaticModel::Init()
 	const std::string loadLog = output.str();
 	OutputDebugStringA(loadLog.c_str());
 	std::cout << loadLog << std::flush;
+
+	// 必要なもの(頂点・テクスチャ)はもう GPU に送ったので、Assimp が読み込んだデータを捨てる。
+	// Mixamo のモデルは埋め込みテクスチャだけで 100MB 以上あるので、持ち続けるとメモリの無駄になる。
+	m_Importer.FreeScene();
 }

@@ -60,10 +60,10 @@ namespace
 		return Color(1.0f, 1.0f, 1.0f, 1.0f);
 	}
 
-	// 状態遷移の理由(ImGui の標準フォントは日本語が出ないので、画面に出す文字は英語)
+	// 状態遷移の理由。ImGui に表示するので UTF-8(u8"...")で書く
 	std::string FormatReason(const char* format, float value)
 	{
-		char buffer[96];
+		char buffer[128];
 		std::snprintf(buffer, sizeof(buffer), format, value);
 		return buffer;
 	}
@@ -305,7 +305,7 @@ void Enemy::UpdatePatrol(float deltaTime)
 {
 	if (m_Suspicion >= m_Settings.alertThreshold)
 	{
-		ChangeState(State::Alert, FormatReason("suspicion %.2f", m_Suspicion));
+		ChangeState(State::Alert, FormatReason(u8"警戒度 %.2f", m_Suspicion));
 		return;
 	}
 
@@ -337,15 +337,15 @@ void Enemy::UpdateAlert(float /*deltaTime*/)
 
 	if (m_Suspicion >= 1.0f)
 	{
-		ChangeState(State::Chase, "suspicion reached max");
+		ChangeState(State::Chase, u8"警戒度が最大になった");
 	}
 	else if (m_Suspicion >= m_Settings.investigateThreshold)
 	{
-		ChangeState(State::Investigate, FormatReason("suspicion %.2f", m_Suspicion));
+		ChangeState(State::Investigate, FormatReason(u8"警戒度 %.2f", m_Suspicion));
 	}
 	else if (m_Suspicion <= 0.0f && m_StateTime >= m_Settings.alertMinTime)
 	{
-		ReturnToPatrol("suspicion back to 0");
+		ReturnToPatrol(u8"警戒度が 0 に戻った");
 	}
 }
 
@@ -354,7 +354,7 @@ void Enemy::UpdateInvestigate(float deltaTime)
 {
 	if (m_Suspicion >= 1.0f)
 	{
-		ChangeState(State::Chase, "spotted while investigating");
+		ChangeState(State::Chase, u8"調べている途中で見つけた");
 		return;
 	}
 
@@ -374,7 +374,7 @@ void Enemy::UpdateInvestigate(float deltaTime)
 		}
 		if (UpdateLookAround(deltaTime, m_Settings.lookAroundTime))
 		{
-			ReturnToPatrol("investigated, found nothing");
+			ReturnToPatrol(u8"調べたが何もなかった");
 		}
 	}
 }
@@ -389,7 +389,7 @@ void Enemy::UpdateChase(float deltaTime)
 
 	if (m_TimeSinceSeen >= m_Settings.loseSightTime)
 	{
-		ChangeState(State::Lost, FormatReason("unseen for %.1f s", m_TimeSinceSeen));
+		ChangeState(State::Lost, FormatReason(u8"%.1f 秒見えなかった", m_TimeSinceSeen));
 		return;
 	}
 
@@ -424,7 +424,7 @@ void Enemy::UpdateLost(float deltaTime)
 {
 	if (m_Sight.bodySeen)
 	{
-		ChangeState(State::Chase, "spotted again");
+		ChangeState(State::Chase, u8"見失った後にまた見つけた");
 		return;
 	}
 
@@ -436,7 +436,7 @@ void Enemy::UpdateLost(float deltaTime)
 		}
 		if (UpdateLookAround(deltaTime, m_Settings.searchTime))
 		{
-			ReturnToPatrol("searched, found nothing");
+			ReturnToPatrol(u8"探したが見つからなかった");
 		}
 	}
 }

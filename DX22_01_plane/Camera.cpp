@@ -62,10 +62,10 @@ void Camera::SetCamera()
 	Renderer::SetViewMatrix(&m_ViewMatrix);
 
 	//プロジェクション行列の生成
-	constexpr float fieldOfView = DirectX::XMConvertToRadians(45.0f);    // 視野角
+	constexpr float fieldOfView = DirectX::XMConvertToRadians(60.0f);    // 視野角(三人称カメラで周りが見えるように 45 から広げた)
 	
 	float aspectRatio = static_cast<float>(Application::GetWidth()) / static_cast<float>(Application::GetHeight());	// アスペクト比	
-	float nearPlane = 1.0f;       // ニアクリップ
+	float nearPlane = 0.1f;       // ニアクリップ(三人称カメラはプレイヤーや壁に近づくので小さめにする)
 	float farPlane = 1000.0f;      // ファークリップ
 
 	//プロジェクション行列の生成

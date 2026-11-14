@@ -1,0 +1,48 @@
+﻿#pragma once
+
+#include <string>
+
+// =============================================================================
+// ゲーム画面の表示(HUD)
+//
+// ImGui を使って、ゲームの文字を 3D の画面の上に重ねて出す。
+//   - タイトル画面 / ゲームオーバー画面 / クリア画面(画面全体を暗くして中央に文字)
+//   - 遊んでいる間: 部屋の名前、今の目標、持っている鍵、近くで調べられるものの案内
+//   - 一時的なメッセージ(「倉庫の鍵を手に入れた」など。数秒で消える)
+//
+// 文字はすべて UTF-8(u8"...")。ImGui の標準フォントには日本語がないので、
+// GameDebugUI::LoadJapaneseFont で読み込んだフォントが必要。
+// =============================================================================
+class GameHUD
+{
+public:
+	// 遊んでいる間に出す情報
+	struct PlayingInfo
+	{
+		const char* roomName = "";
+		const char* objective = "";
+		unsigned int keys = 0;     // 持っている鍵(ビット)
+		const char* prompt = "";   // 近くで調べられるもの(空なら出さない)
+		float playTime = 0.0f;     // 経過時間(秒)
+		bool flashlightOn = true;
+		bool holdingGun = false;   // 銃を持っている(ライトは腰で消えている)
+		bool chased = false;       // 敵に追われている
+	};
+
+	void Update(float deltaTime);
+	void ShowMessage(const std::string& text, float seconds);
+	void ClearMessage();
+
+	void DrawTitle() const;
+	void DrawPlaying(const PlayingInfo& info) const;
+	void DrawGameOver(float playTime) const;
+	void DrawClear(float playTime) const;
+
+private:
+	// 画面全体を暗くして、中央に大きな見出しと説明を出す(タイトル・ゲームオーバー・クリアで共通)
+	void DrawCenterScreen(const char* id, const char* heading, const char* const* lines,
+		int lineCount, float dim, float headingScale) const;
+
+	std::string m_Message;
+	float m_MessageTime = 0.0f; // 残り表示時間
+};
