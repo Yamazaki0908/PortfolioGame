@@ -6,7 +6,7 @@ C++ と DirectX 11 で開発中のゲームです。授業で配布されたフ�
 
 ## 使用技術
 
-- C++17
+- C++20(`/Zc:char8_t-` を付けて、日本語の `u8"..."` を ImGui などにそのまま渡せるようにしている)
 - DirectX 11 / HLSL
 - [Assimp](https://github.com/assimp/assimp) 6.0.2(モデル読み込み)
 - [DirectXTK](https://github.com/microsoft/DirectXTK)(数学ライブラリ、テクスチャ読み込み)
@@ -77,7 +77,7 @@ C:\assimp\6.0.2\bin
 2. 構成を `Debug` または `Release`、プラットフォームを `x64` にします。
 3. F5 で実行します。
 
-シェーダーと素材は相対パス(`shader/`、`assets/`)で読み込みます。起動したときに、exe のあるフォルダから親フォルダへさかのぼって `shader` フォルダを探し、見つかった所を作業ディレクトリにするので、`x64\Debug\DX22_01_plane.exe` や `x64\Release\DX22_01_plane.exe` を直接ダブルクリックしても起動できます。別の場所へ持っていくときは、exe(と Assimp の DLL)と同じフォルダに `shader` と `assets` を置いてください。
+シェーダーと素材は相対パス(`shader/`、`assets/`)で読み込みます。起動したときに、exe のあるフォルダから親フォルダへさかのぼって `shader` フォルダを探し、見つかった所を作業ディレクトリにするので、ビルドした `Debug\DX22_01_plane.exe` や `Release\DX22_01_plane.exe`(ソリューションと同じ階層のフォルダ)を直接ダブルクリックしても起動できます。別の場所へ持っていくときは、exe(と Assimp の DLL)と同じフォルダに `shader` と `assets` を置いてください。
 
 ### プレイヤーの 3D モデル(任意)
 
