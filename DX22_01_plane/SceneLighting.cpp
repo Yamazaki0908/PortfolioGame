@@ -69,32 +69,18 @@ bool SceneLighting::IsFlashEnabled() const
 
 bool SceneLighting::Init()
 {
-	if (!Renderer::CreateConstantBuffer(
-		sizeof(LightData), m_Buffer.GetAddressOf()))
-	{
-		OutputDebugStringA("Scene lighting buffer creation failed\n");
-		return false;
-	}
+	// DirectX 12 では定数バッファを前もって作らない。Bind のたびに、そのフレームの一時データ置き場へ値をコピーする
 	return true;
 }
 
 void SceneLighting::Uninit()
 {
-	m_Buffer.Reset();
 }
 
 bool SceneLighting::Bind() const
 {
-	if (!m_Buffer)
-	{
-		return false;
-	}
-
-	// CPU の値を GPU の定数バッファへコピーし、ピクセルシェーダーの 0 番(b0)にセットする
-	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-	context->UpdateSubresource(m_Buffer.Get(), 0, nullptr, &m_Data, 0, 0);
-	ID3D11Buffer* buffer = m_Buffer.Get();
-	context->PSSetConstantBuffers(0, 1, &buffer);
+	// CPU の値を GPU に送り、ピクセルシェーダーの 0 番(b0)の定数バッファにする
+	Renderer::SetPSConstants(0, &m_Data, sizeof(m_Data));
 	return true;
 }
 

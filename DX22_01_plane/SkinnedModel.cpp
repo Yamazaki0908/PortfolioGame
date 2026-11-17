@@ -208,28 +208,23 @@ void SkinnedModel::Init()
 bool SkinnedModel::CreateShaders()
 {
 	// 頂点の並び(SKINNED_VERTEX と同じ順番・同じ型にする)
-	D3D11_INPUT_ELEMENT_DESC layout[] =
+	static const D3D12_INPUT_ELEMENT_DESC layout[] =
 	{
-		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "BLENDINDICES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "BLENDINDICES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 	};
-	if (FAILED(Renderer::CreateVertexShader(m_VertexShader.GetAddressOf(), m_InputLayout.GetAddressOf(),
-		layout, ARRAYSIZE(layout), "shader/skinnedModelVS.hlsl")))
+	if (FAILED(Renderer::CreateVertexShader(m_VertexShader, layout, ARRAYSIZE(layout), "shader/skinnedModelVS.hlsl")))
 	{
 		return false;
 	}
 	// ピクセルシェーダーは普通のモデルと同じもの(テクスチャあり / なし)
-	if (FAILED(Renderer::CreatePixelShader(m_TexturedPixelShader.GetAddressOf(), "shader/staticModelPS.hlsl")) ||
-		FAILED(Renderer::CreatePixelShader(m_UntexturedPixelShader.GetAddressOf(), "shader/litColorPS.hlsl")))
-	{
-		return false;
-	}
-	// 骨の行列を送る定数バッファ(128 本ぶん)
-	return Renderer::CreateConstantBuffer(sizeof(Matrix) * kMaxBones, m_BoneBuffer.GetAddressOf());
+	// 骨の行列は定数バッファを前もって作らず、Draw のたびに b3 へ送る
+	return SUCCEEDED(Renderer::CreatePixelShader(m_TexturedPixelShader, "shader/staticModelPS.hlsl")) &&
+		SUCCEEDED(Renderer::CreatePixelShader(m_UntexturedPixelShader, "shader/litColorPS.hlsl"));
 }
 
 int SkinnedModel::AddClip(const std::string& path, const std::string& rootNodeName)
@@ -409,8 +404,6 @@ void SkinnedModel::Draw(Camera* camera)
 	Matrix world = GetTransform().GetWorldMatrix();
 	Renderer::SetWorldMatrix(&world);
 
-	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-
 	// 骨の行列を送る。Renderer の行列と同じく、転置してから送る(シェーダーの mul の向きに合わせる)
 	Matrix bones[kMaxBones];
 	const std::size_t count = (std::min)(m_SkinMatrices.size(), static_cast<std::size_t>(kMaxBones));
@@ -418,22 +411,18 @@ void SkinnedModel::Draw(Camera* camera)
 	{
 		bones[i] = m_SkinMatrices[i].Transpose();
 	}
-	context->UpdateSubresource(m_BoneBuffer.Get(), 0, nullptr, bones, 0, 0);
-	ID3D11Buffer* boneBuffer = m_BoneBuffer.Get();
-	context->VSSetConstantBuffers(3, 1, &boneBuffer);
+	Renderer::SetVSConstants(3, bones, sizeof(bones));
 
-	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-	context->IASetInputLayout(m_InputLayout.Get());
-	context->VSSetShader(m_VertexShader.Get(), nullptr, 0);
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
 	for (Mesh& mesh : m_Meshes)
 	{
-		ID3D11ShaderResourceView* texture =
-			mesh.materialIndex < m_Textures.size() ? m_Textures[mesh.materialIndex].Get() : nullptr;
-		context->PSSetShader(texture != nullptr ? m_TexturedPixelShader.Get() : m_UntexturedPixelShader.Get(), nullptr, 0);
-		context->PSSetShaderResources(0, 1, &texture);
+		const Texture* texture =
+			mesh.materialIndex < m_Textures.size() ? m_Textures[mesh.materialIndex].get() : nullptr;
+		Renderer::SetShaders(&m_VertexShader, texture != nullptr ? &m_TexturedPixelShader : &m_UntexturedPixelShader);
+		Renderer::SetTexture(texture);
 		mesh.vertexBuffer.SetGPU();
 		mesh.indexBuffer.SetGPU();
-		context->DrawIndexed(mesh.indexCount, 0, 0);
+		Renderer::DrawIndexed(mesh.indexCount, 0, 0);
 	}
 }

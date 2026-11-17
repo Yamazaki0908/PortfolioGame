@@ -1,60 +1,35 @@
-#include	"Shader.h"
-#include	"renderer.h"
+ï»¿#include "Shader.h"
 
 //=======================================
-//Shaderì¬
+// Shader ä½œæˆ
 //=======================================
 void Shader::Create(std::string vs, std::string ps)
 {
-	// ’¸“_ƒf[ƒ^‚Ì’è‹`
-	D3D11_INPUT_ELEMENT_DESC layout[] =
+	// é ‚ç‚¹ãƒ‡ãƒ¼ã‚¿ã®ä¸¦ã³(VERTEX_3D ã¨åŒã˜é †ç•ªãƒ»åŒã˜å‹)
+	static const D3D12_INPUT_ELEMENT_DESC layout[] =
 	{
-		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,		0,	D3D11_APPEND_ALIGNED_ELEMENT,	D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT,		0,	D3D11_APPEND_ALIGNED_ELEMENT,	D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT,	0,	D3D11_APPEND_ALIGNED_ELEMENT,	D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,			0,	D3D11_APPEND_ALIGNED_ELEMENT,   D3D11_INPUT_PER_VERTEX_DATA, 0 }
+		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT,    0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 	};
 
-	unsigned int numElements = ARRAYSIZE(layout);
-
-	ID3D11Device* device = Renderer::GetDevice();
-
-	// ’¸“_ƒVƒF[ƒ_[ƒIƒuƒWƒFƒNƒg‚ğ¶¬A“¯‚É’¸“_ƒŒƒCƒAƒEƒg‚à¶¬
-	HRESULT hr = Renderer::CreateVertexShader(
-		&m_pVertexShader,
-		&m_pVertexLayout,
-		layout,
-		numElements,
-		vs.c_str()
-		);
-	if (FAILED(hr)) {
-		MessageBox(nullptr, "CreateVertexShader error", "error", MB_OK);
+	if (FAILED(Renderer::CreateVertexShader(m_VertexShader, layout, ARRAYSIZE(layout), vs.c_str())))
+	{
+		MessageBoxA(nullptr, "CreateVertexShader error", "error", MB_OK);
 		return;
 	}
-
-	// ƒsƒNƒZƒ‹ƒVƒF[ƒ_[‚ğ¶¬
-
-	hr = Renderer::CreatePixelShader(			// ƒsƒNƒZƒ‹ƒVƒF[ƒ_[ƒIƒuƒWƒFƒNƒg‚ğ¶¬
-		&m_pPixelShader,
-		ps.c_str()
-		);
-	if (FAILED(hr)) {
-		MessageBox(nullptr, "CreatePixelShader error", "error", MB_OK);
+	if (FAILED(Renderer::CreatePixelShader(m_PixelShader, ps.c_str())))
+	{
+		MessageBoxA(nullptr, "CreatePixelShader error", "error", MB_OK);
 		return;
 	}
-
-	return;
 }
 
 //=======================================
-//GPU‚Éƒf[ƒ^‚ğ‘—‚é
+// ã“ã®ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã§æãã‚ˆã†ã«ã™ã‚‹
 //=======================================
 void Shader::SetGPU()
 {
-	ID3D11DeviceContext* devicecontext = Renderer::GetDeviceContext();
-
-	devicecontext->VSSetShader(m_pVertexShader.Get(), nullptr, 0);		// ’¸“_ƒVƒF[ƒ_[‚ğƒZƒbƒg
-	devicecontext->PSSetShader(m_pPixelShader.Get(), nullptr, 0);		// ƒsƒNƒZƒ‹ƒVƒF[ƒ_[‚ğƒZƒbƒg
-	devicecontext->IASetInputLayout(m_pVertexLayout.Get());				// ’¸“_ƒŒƒCƒAƒEƒgƒZƒbƒg
+	Renderer::SetShaders(&m_VertexShader, &m_PixelShader);
 }
-

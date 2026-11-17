@@ -1,6 +1,5 @@
-#include	"TestPlane.h"
+ï»¿#include	"TestPlane.h"
 
-#include <WICTextureLoader.h>
 #include <Windows.h>
 
 using namespace DirectX::SimpleMath;
@@ -11,11 +10,11 @@ TestPlane::TestPlane(SceneLighting* lighting)
 }
 
 //=======================================
-//‰Šú‰»ˆ—
+// åˆæœŸåŒ–å‡¦ç†
 //=======================================
 void TestPlane::Init()
 {
-	// ’¸“_ƒf[ƒ^
+	// é ‚ç‚¹ãƒ‡ãƒ¼ã‚¿
 	m_Vertices.resize(4);
 
 	m_Vertices[0].position = Vector3(-10,  0,  10);
@@ -33,52 +32,40 @@ void TestPlane::Init()
 		vertex.normal = Vector3(0.0f, 1.0f, 0.0f);
 	}
 
-	// The sampler wraps, so 0..4 tiles the existing floor texture four times.
+	// ã‚µãƒ³ãƒ—ãƒ©ãƒ¼ã¯ç¹°ã‚Šè¿”ã—(WRAP)ãªã®ã§ã€0ã€œ4 ã«ã™ã‚‹ã¨åºŠã®ç”»åƒãŒ 4 å›ä¸¦ã¶
 	m_Vertices[0].uv = Vector2(0.0f, 4.0f);
 	m_Vertices[1].uv = Vector2(4.0f, 4.0f);
 	m_Vertices[2].uv = Vector2(0.0f, 0.0f);
 	m_Vertices[3].uv = Vector2(4.0f, 0.0f);
 
-	// ’¸“_ƒoƒbƒtƒ@¶¬
+	// é ‚ç‚¹ãƒãƒƒãƒ•ã‚¡ç”Ÿæˆ
 	m_VertexBuffer.Create(m_Vertices);
 
-	// ƒCƒ“ƒfƒbƒNƒf[ƒ^
-	m_Indices.resize(4);
+	// ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ãƒ‡ãƒ¼ã‚¿
+	m_Indices = { 0, 1, 2, 3 };
 
-	m_Indices[0] = 0;
-	m_Indices[1] = 1;
-	m_Indices[2] = 2;
-	m_Indices[3] = 3;
-
-	// ƒCƒ“ƒfƒbƒNƒXƒoƒbƒtƒ@¶¬
+	// ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ãƒãƒƒãƒ•ã‚¡ç”Ÿæˆ
 	m_IndexBuffer.Create(m_Indices);
 
-	// ƒVƒF[ƒ_ƒIƒuƒWƒFƒNƒg¶¬
+	// ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼
 	m_Shader.Create("shader/staticModelVS.hlsl", "shader/staticModelPS.hlsl");
-	m_UntexturedShader.Create(
-		"shader/staticModelVS.hlsl", "shader/litColorPS.hlsl");
+	m_UntexturedShader.Create("shader/staticModelVS.hlsl", "shader/litColorPS.hlsl");
 
-	const HRESULT textureResult = DirectX::CreateWICTextureFromFile(
-		Renderer::GetDevice(),
-		L"assets/texture/field002.jpg",
-		nullptr,
-		m_Texture.GetAddressOf());
-	if (FAILED(textureResult))
+	if (FAILED(Renderer::CreateTextureFromFile(L"assets/texture/field002.jpg", m_Texture)))
 	{
 		OutputDebugStringA("Floor texture load failed; using lit color fallback\n");
 	}
 }
 
 //=======================================
-//XVˆ—
+// æ›´æ–°å‡¦ç†
 //=======================================
 void TestPlane::Update()
 {
-
 }
 
 //=======================================
-//•`‰æˆ—
+// æç”»å‡¦ç†
 //=======================================
 void TestPlane::Draw(Camera* cam)
 {
@@ -87,22 +74,17 @@ void TestPlane::Draw(Camera* cam)
 		return;
 	}
 
-	//ƒJƒƒ‰‚ğ‘I‘ğ‚·‚é
+	// ã‚«ãƒ¡ãƒ©ã‚’é¸æŠã™ã‚‹
 	cam->SetCamera();
 
-	// Transform‚©‚çƒ[ƒ‹ƒhs—ñ‚ğì¬
+	// Transform ã‹ã‚‰ãƒ¯ãƒ¼ãƒ«ãƒ‰è¡Œåˆ—ã‚’ä½œæˆ
 	Matrix worldmtx = GetTransform().GetWorldMatrix();
-	Renderer::SetWorldMatrix(&worldmtx); // GPU‚ÉƒZƒbƒg
+	Renderer::SetWorldMatrix(&worldmtx);
 
-	// •`‰æ‚Ìˆ—
-	ID3D11DeviceContext* devicecontext;
-	devicecontext = Renderer::GetDeviceContext();
+	// 4 é ‚ç‚¹ã‚’ä¸‰è§’å½¢ã®å¸¯(ã‚¹ãƒˆãƒªãƒƒãƒ—)ã¨ã—ã¦æã
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 
-	// ƒgƒ|ƒƒW[‚ğƒZƒbƒgiƒvƒŠƒ~ƒeƒBƒuƒ^ƒCƒvj
-	devicecontext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-
-	ID3D11ShaderResourceView* texture = m_Texture.Get();
-	if (texture != nullptr)
+	if (m_Texture)
 	{
 		m_Shader.SetGPU();
 	}
@@ -110,20 +92,17 @@ void TestPlane::Draw(Camera* cam)
 	{
 		m_UntexturedShader.SetGPU();
 	}
-	devicecontext->PSSetShaderResources(0, 1, &texture);
+	Renderer::SetTexture(m_Texture.get());
 	m_VertexBuffer.SetGPU();
 	m_IndexBuffer.SetGPU();
 
-	devicecontext->DrawIndexed(
-		(UINT)m_Indices.size(),	// •`‰æ‚·‚éƒCƒ“ƒfƒbƒNƒX”
-		0,					// Å‰‚ÌƒCƒ“ƒfƒbƒNƒXƒoƒbƒtƒ@‚ÌˆÊ’u
-		0);
+	Renderer::DrawIndexed(static_cast<UINT>(m_Indices.size()), 0, 0);
 }
 
 //=======================================
-//I—¹ˆ—
+// çµ‚äº†å‡¦ç†
 //=======================================
 void TestPlane::Uninit()
 {
-	m_Texture.Reset();
+	m_Texture.reset();
 }

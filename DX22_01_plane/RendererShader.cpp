@@ -1,6 +1,7 @@
 ﻿#include "Renderer.h"
 
 #include <cstdio>
+#include <clocale>
 #include <cstring>
 
 HRESULT Renderer::CompileShader(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, void** ppShaderObject, int* pShaderObjectSize)
@@ -96,66 +97,45 @@ HRESULT Renderer::CompileShader(const char* szFileName, LPCSTR szEntryPoint, LPC
 	return S_OK;
 }
 
-//--------------------------------------------------------------------------------------
-// 頂点シェーダーオブジェクトを生成する
-//--------------------------------------------------------------------------------------
-HRESULT Renderer::CreateVertexShader(ID3D11VertexShader** ppVertexShader, ID3D11InputLayout** ppVertexLayout, D3D11_INPUT_ELEMENT_DESC* pLayout, unsigned int numElements, const char* szFileName)
+namespace
 {
-	void* ShaderObject = nullptr;
-	int	ShaderObjectSize = 0;
+	// CompileShader が new[] で返したバイトコードを vector に移す
+	void TakeBytecode(void* object, int size, std::vector<uint8_t>& out)
+	{
+		const uint8_t* bytes = static_cast<const uint8_t*>(object);
+		out.assign(bytes, bytes + size);
+		delete[] static_cast<unsigned char*>(object);
+	}
+}
 
-	// ファイルの拡張子に合わせてコンパイル
-	HRESULT hr = CompileShader(szFileName, "main", "vs_5_0", &ShaderObject, &ShaderObjectSize);
+//--------------------------------------------------------------------------------------
+// 頂点シェーダーを用意する
+// DirectX 12 ではシェーダーのオブジェクトを作らず、バイトコードと頂点の並びを覚えておくだけ。
+// 実際に GPU が使う形(PSO)は、描くときに Renderer がまとめて作る。
+//--------------------------------------------------------------------------------------
+HRESULT Renderer::CreateVertexShader(VertexShader& out, const D3D12_INPUT_ELEMENT_DESC* layout,
+	unsigned int numElements, const char* fileName)
+{
+	void* object = nullptr;
+	int size = 0;
+	HRESULT hr = CompileShader(fileName, "main", "vs_5_0", &object, &size);
 	if (FAILED(hr)) return E_FAIL;
-
-	// デバイスを使って頂点シェーダーを作成
-	hr = m_pDevice->CreateVertexShader(ShaderObject, ShaderObjectSize, NULL, ppVertexShader);
-	if (FAILED(hr))
-	{
-		delete[] static_cast<unsigned char*>(ShaderObject);
-		return hr;
-	}
-
-	// デバイスを使って頂点レイアウトを作成
-	hr = m_pDevice->CreateInputLayout(pLayout, numElements, ShaderObject, ShaderObjectSize, ppVertexLayout);
-	if (FAILED(hr))
-	{
-		delete[] static_cast<unsigned char*>(ShaderObject);
-		return hr;
-	}
-
-	// シェーダーオブジェクトを解放
-	delete[] static_cast<unsigned char*>(ShaderObject);
-
+	TakeBytecode(object, size, out.code);
+	out.layout.assign(layout, layout + numElements);
+	out.id = m_NextShaderId++;
 	return S_OK;
 }
 
 //--------------------------------------------------------------------------------------
-// ピクセルシェーダーオブジェクトを生成する
+// ピクセルシェーダーを用意する
 //--------------------------------------------------------------------------------------
-HRESULT Renderer::CreatePixelShader(ID3D11PixelShader** ppPixelShader, const char* szFileName)
+HRESULT Renderer::CreatePixelShader(PixelShader& out, const char* fileName)
 {
-	void* ShaderObject = nullptr;
-	int	ShaderObjectSize = 0;
-
-	// ファイルの拡張子に合わせてコンパイル
-	HRESULT hr = CompileShader(szFileName, "main", "ps_5_0", &ShaderObject, &ShaderObjectSize);
+	void* object = nullptr;
+	int size = 0;
+	HRESULT hr = CompileShader(fileName, "main", "ps_5_0", &object, &size);
 	if (FAILED(hr)) return hr;
-
-	// ピクセルシェーダーを生成
-	hr = m_pDevice->CreatePixelShader(ShaderObject, ShaderObjectSize, nullptr, ppPixelShader);
-	if (FAILED(hr))
-	{
-		delete[] static_cast<unsigned char*>(ShaderObject);
-		return hr;
-	}
-
-	// シェーダーオブジェクトを解放
-	delete[] static_cast<unsigned char*>(ShaderObject);
-
+	TakeBytecode(object, size, out.code);
+	out.id = m_NextShaderId++;
 	return S_OK;
 }
-
-//--------------------------------------------------------------------------------------
-//インデックスバッファを作成
-//--------------------------------------------------------------------------------------

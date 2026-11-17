@@ -9,7 +9,7 @@
 #include "FlashlightProp.h"
 #include "input.h"
 #include "imgui.h"
-#include "imgui_impl_dx11.h"
+#include "imgui_impl_dx12.h"
 #include "imgui_impl_win32.h"
 
 #include <algorithm>
@@ -110,17 +110,22 @@ bool Game::Init()
 		return false;
 	}
 
-	// ImGui初期化。Win32は入力、DX11は描画を担当する
+	// ImGui初期化。Win32は入力、DX12は描画を担当する。
+	// フォントの画像は Renderer のテクスチャ用ディスクリプタヒープの 0 番に置いてもらう
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	ImGui::StyleColorsDark();
 	// ゲーム画面とデバッグ画面を日本語で表示するため、Windows の日本語フォントを読み込む
 	GameDebugUI::LoadJapaneseFont(16.0f);
 	const bool imguiWin32Initialized = ImGui_ImplWin32_Init(Application::GetWindow());
-	const bool imguiDx11Initialized = ImGui_ImplDX11_Init(
+	const bool imguiDx12Initialized = ImGui_ImplDX12_Init(
 		Renderer::GetDevice(),
-		Renderer::GetDeviceContext());
-	m_ImGuiInitialized = imguiWin32Initialized && imguiDx11Initialized;
+		Renderer::kFrameCount,
+		Renderer::kBackBufferFormat,
+		Renderer::GetSrvHeap(),
+		Renderer::GetImGuiFontCpuHandle(),
+		Renderer::GetImGuiFontGpuHandle());
+	m_ImGuiInitialized = imguiWin32Initialized && imguiDx12Initialized;
 
 	// カメラ初期化
 	m_Camera.Init();
@@ -373,7 +378,7 @@ void Game::Draw()
 	if (m_ImGuiInitialized)
 	{
 		// ImGuiの1フレームを開始
-		ImGui_ImplDX11_NewFrame();
+		ImGui_ImplDX12_NewFrame();
 		ImGui_ImplWin32_NewFrame();
 		ImGui::NewFrame();
 
@@ -449,7 +454,7 @@ void Game::Draw()
 	{
 		// 3D描画の上にImGuiを重ねて表示
 		ImGui::Render();
-		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), Renderer::GetCommandList());
 	}
 
 	// 描画後処理
@@ -461,6 +466,9 @@ void Game::Uninit()
 {
 	// マウスカーソルの固定をやめて、矢印に戻す
 	m_Look.Unlock(Application::GetWindow());
+
+	// GPU がまだ使っているバッファやテクスチャを消さないよう、描き終わるまで待つ
+	Renderer::WaitForGpu();
 
 	// カメラ終了処理
 	m_Camera.Uninit();
@@ -475,7 +483,7 @@ void Game::Uninit()
 	// ImGuiはRendererのデバイスを使うため、Rendererより先に終了する
 	if (m_ImGuiInitialized)
 	{
-		ImGui_ImplDX11_Shutdown();
+		ImGui_ImplDX12_Shutdown();
 		ImGui_ImplWin32_Shutdown();
 		ImGui::DestroyContext();
 		m_ImGuiInitialized = false;

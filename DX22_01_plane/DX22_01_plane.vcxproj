@@ -164,7 +164,7 @@
     <ClCompile Include="..\imgui\imgui.cpp" />
     <ClCompile Include="..\imgui\imgui_demo.cpp" />
     <ClCompile Include="..\imgui\imgui_draw.cpp" />
-    <ClCompile Include="..\imgui\imgui_impl_dx11.cpp" />
+    <ClCompile Include="..\imgui\imgui_impl_dx12.cpp" />
     <ClCompile Include="..\imgui\imgui_impl_win32.cpp" />
     <ClCompile Include="..\imgui\imgui_tables.cpp" />
     <ClCompile Include="..\imgui\imgui_widgets.cpp" />
@@ -202,6 +202,7 @@
     <ClCompile Include="RendererBuffers.cpp" />
     <ClCompile Include="RendererFrame.cpp" />
     <ClCompile Include="RendererShader.cpp" />
+    <ClCompile Include="RendererTexture.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="SceneLighting.cpp" />
     <ClCompile Include="Shader.cpp" />
@@ -216,7 +217,7 @@
   <ItemGroup>
     <ClInclude Include="..\imgui\imconfig.h" />
     <ClInclude Include="..\imgui\imgui.h" />
-    <ClInclude Include="..\imgui\imgui_impl_dx11.h" />
+    <ClInclude Include="..\imgui\imgui_impl_dx12.h" />
     <ClInclude Include="..\imgui\imgui_impl_win32.h" />
     <ClInclude Include="..\imgui\imgui_internal.h" />
     <ClInclude Include="..\imgui\imstb_rectpack.h" />

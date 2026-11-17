@@ -156,23 +156,22 @@ void FlashlightProp::Draw(Camera* camera)
 	Matrix world = m_World;
 	Renderer::SetWorldMatrix(&world);
 
-	ID3D11DeviceContext* context = Renderer::GetDeviceContext();
-	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	m_Shader.SetGPU();
 	m_VertexBuffer.SetGPU();
 
 	m_BodyBuffer.SetGPU();
-	context->DrawIndexed(static_cast<UINT>(m_BodyIndices.size()), 0, 0);
+	Renderer::DrawIndexed(static_cast<UINT>(m_BodyIndices.size()), 0, 0);
 
 	// レンズは点灯・消灯で描き分ける
 	if (m_LightOn)
 	{
 		m_LensOnBuffer.SetGPU();
-		context->DrawIndexed(static_cast<UINT>(m_LensOnIndices.size()), 0, 0);
+		Renderer::DrawIndexed(static_cast<UINT>(m_LensOnIndices.size()), 0, 0);
 	}
 	else
 	{
 		m_LensOffBuffer.SetGPU();
-		context->DrawIndexed(static_cast<UINT>(m_LensOffIndices.size()), 0, 0);
+		Renderer::DrawIndexed(static_cast<UINT>(m_LensOffIndices.size()), 0, 0);
 	}
 }

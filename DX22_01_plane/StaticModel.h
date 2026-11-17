@@ -84,7 +84,7 @@ private:
 
 	std::vector<MeshData> m_Meshes;
 	// マテリアルの番号ごとのテクスチャ(テクスチャがないマテリアルは null)
-	std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_DiffuseTextures;
+	std::vector<std::shared_ptr<Texture>> m_DiffuseTextures;
 	Shader m_Shader;           // テクスチャありのメッシュ用
 	Shader m_UntexturedShader; // テクスチャなしのメッシュ用(頂点の色だけで描く)
 };

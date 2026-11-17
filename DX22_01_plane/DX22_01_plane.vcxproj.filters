@@ -45,6 +45,9 @@
     <ClCompile Include="RendererFrame.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="RendererTexture.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
     <ClCompile Include="RendererShader.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
@@ -138,7 +141,7 @@
     <ClCompile Include="..\imgui\imgui_draw.cpp">
       <Filter>システム\imgui</Filter>
     </ClCompile>
-    <ClCompile Include="..\imgui\imgui_impl_dx11.cpp">
+    <ClCompile Include="..\imgui\imgui_impl_dx12.cpp">
       <Filter>システム\imgui</Filter>
     </ClCompile>
     <ClCompile Include="..\imgui\imgui_impl_win32.cpp">
@@ -254,7 +257,7 @@
     <ClInclude Include="..\imgui\imgui.h">
       <Filter>システム\imgui</Filter>
     </ClInclude>
-    <ClInclude Include="..\imgui\imgui_impl_dx11.h">
+    <ClInclude Include="..\imgui\imgui_impl_dx12.h">
       <Filter>システム\imgui</Filter>
     </ClInclude>
     <ClInclude Include="..\imgui\imgui_impl_win32.h">
