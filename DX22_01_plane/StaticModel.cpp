@@ -70,24 +70,19 @@ void StaticModel::Draw(Camera* camera)
 	// (手の骨にくっつけるときなどは、外から渡された行列を使う)
 	Matrix worldMatrix = m_UseWorldOverride ? m_WorldOverride : GetTransform().GetWorldMatrix();
 	Renderer::SetWorldMatrix(&worldMatrix);
-
-	ID3D11DeviceContext* deviceContext =
-		Renderer::GetDeviceContext();
-
-	deviceContext->IASetPrimitiveTopology(
-		D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
 	// メッシュごとにバッファとテクスチャを切り替えて描く。
-	// SetGPU() は D3D11 の状態を書き換えるので const ではない(だから MeshData& で回す)。
+	// SetGPU() は Renderer の「今の状態」を書き換えるので const ではない(だから MeshData& で回す)。
 	for (MeshData& mesh : m_Meshes)
 	{
 		mesh.vertexBuffer.SetGPU();
 		mesh.indexBuffer.SetGPU();
 
-		ID3D11ShaderResourceView* texture = nullptr;
+		const Texture* texture = nullptr;
 		if (mesh.materialIndex < m_DiffuseTextures.size())
 		{
-			texture = m_DiffuseTextures[mesh.materialIndex].Get();
+			texture = m_DiffuseTextures[mesh.materialIndex].get();
 		}
 
 		// テクスチャの有無でシェーダーを使い分ける
@@ -99,10 +94,10 @@ void StaticModel::Draw(Camera* camera)
 		{
 			m_UntexturedShader.SetGPU();
 		}
-		// テクスチャがないときは null を送って、前のメッシュのテクスチャが残らないようにする
-		deviceContext->PSSetShaderResources(0, 1, &texture);
+		// テクスチャがないときは null を送って、前のメッシュのテクスチャが残らないようにする(白い画像になる)
+		Renderer::SetTexture(texture);
 
-		deviceContext->DrawIndexed(
+		Renderer::DrawIndexed(
 			static_cast<UINT>(mesh.indices.size()),
 			0,
 			0);

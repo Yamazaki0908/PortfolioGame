@@ -1,6 +1,5 @@
 ﻿#include "ModelTexture.h"
 
-#include <WICTextureLoader.h>
 #include <assimp/material.h>
 #include <assimp/scene.h>
 
@@ -8,10 +7,10 @@
 
 bool LoadModelTexture(const aiScene* scene, const aiMaterial* material,
 	const std::filesystem::path& modelDirectory,
-	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& outTexture,
+	std::shared_ptr<Texture>& outTexture,
 	std::ostream& log)
 {
-	outTexture.Reset();
+	outTexture.reset();
 
 	// 古い形式は DIFFUSE、新しい形式(PBR)は BASE_COLOR に色のテクスチャが入っている
 	aiString textureName;
@@ -39,15 +38,13 @@ bool LoadModelTexture(const aiScene* scene, const aiMaterial* material,
 		}
 		// mHeight が 0 なら、pcData は PNG / JPG などのファイルの中身そのもの(大きさは mWidth バイト)。
 		// ファイルから読むときと同じ WIC で、メモリから読み込める。
-		const HRESULT hr = DirectX::CreateWICTextureFromMemory(
-			Renderer::GetDevice(),
+		const HRESULT hr = Renderer::CreateTextureFromMemory(
 			reinterpret_cast<const uint8_t*>(embedded->pcData),
 			embedded->mWidth,
-			nullptr,
-			outTexture.GetAddressOf());
+			outTexture);
 		if (FAILED(hr))
 		{
-			outTexture.Reset();
+			outTexture.reset();
 			log << "  embedded texture load failed HRESULT=0x" << std::hex
 				<< static_cast<unsigned int>(hr) << std::dec << "\n";
 			return false;
@@ -64,19 +61,15 @@ bool LoadModelTexture(const aiScene* scene, const aiMaterial* material,
 }
 
 bool LoadTextureFile(const std::filesystem::path& path,
-	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& outTexture,
+	std::shared_ptr<Texture>& outTexture,
 	std::ostream& log)
 {
-	outTexture.Reset();
+	outTexture.reset();
 	// WIC は PNG / JPG などを読める Windows の機能
-	const HRESULT hr = DirectX::CreateWICTextureFromFile(
-		Renderer::GetDevice(),
-		path.wstring().c_str(),
-		nullptr,
-		outTexture.GetAddressOf());
+	const HRESULT hr = Renderer::CreateTextureFromFile(path.wstring().c_str(), outTexture);
 	if (FAILED(hr))
 	{
-		outTexture.Reset();
+		outTexture.reset();
 		log << "  texture load failed: " << path.string() << " HRESULT=0x" << std::hex
 			<< static_cast<unsigned int>(hr) << std::dec << "\n";
 		return false;

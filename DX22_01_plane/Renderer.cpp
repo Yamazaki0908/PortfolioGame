@@ -1,256 +1,517 @@
-
-#include "Renderer.h"
+ï»¿#include "Renderer.h"
 #include "Application.h"
 
+#include <algorithm>
+#include <cfloat>
+#include <cstdio>
 
+using Microsoft::WRL::ComPtr;
 using namespace DirectX::SimpleMath;
 
-//Direct3D‚Ìƒo[ƒWƒ‡ƒ“
-D3D_FEATURE_LEVEL Renderer::m_FeatureLevel = D3D_FEATURE_LEVEL_11_0;
+// =============================================================================
+// static ãƒ¡ãƒ³ãƒãƒ¼
+// =============================================================================
+ComPtr<IDXGIFactory6> Renderer::m_Factory;
+ComPtr<ID3D12Device> Renderer::m_Device;
+ComPtr<ID3D12CommandQueue> Renderer::m_CommandQueue;
+ComPtr<IDXGISwapChain3> Renderer::m_SwapChain;
+ComPtr<ID3D12Resource> Renderer::m_BackBuffers[kFrameCount];
+ComPtr<ID3D12Resource> Renderer::m_DepthBuffer;
+ComPtr<ID3D12DescriptorHeap> Renderer::m_RtvHeap;
+ComPtr<ID3D12DescriptorHeap> Renderer::m_DsvHeap;
+ComPtr<ID3D12DescriptorHeap> Renderer::m_SrvHeap;
+UINT Renderer::m_RtvDescriptorSize = 0;
+UINT Renderer::m_SrvDescriptorSize = 0;
+UINT Renderer::m_NextSrvIndex = Renderer::kFirstFreeSrvIndex;
+D3D12_VIEWPORT Renderer::m_Viewport{};
+D3D12_RECT Renderer::m_ScissorRect{};
 
-// ƒfƒoƒCƒXDirectX‚ÌŠeí‹@”\‚ğì‚é ¦ID3D11‚Ån‚Ü‚éƒ|ƒCƒ“ƒ^Œ^‚Ì•Ï”‚ÍA‰ğ•ú‚·‚é•K—v‚ª‚ ‚é
-ID3D11Device* Renderer::m_pDevice{};
-// ƒRƒ“ƒeƒLƒXƒg•`‰æŠÖ˜A‚ği‚é‹@”\
-ID3D11DeviceContext* Renderer::m_pDeviceContext{};
-// ƒXƒƒbƒvƒ`ƒFƒCƒ“ƒ_ƒuƒ‹ƒoƒbƒtƒ@‹@”\
-IDXGISwapChain* Renderer::m_pSwapChain{};
-// ƒŒƒ“ƒ_[ƒ^[ƒQƒbƒg•`‰ææ‚ğ•\‚·‹@”\
-ID3D11RenderTargetView* Renderer::m_pRenderTargetView{};
-// ƒfƒvƒXƒoƒbƒtƒ@
-ID3D11DepthStencilView* Renderer::m_pDepthStencilView{};
+ComPtr<ID3D12CommandAllocator> Renderer::m_CommandAllocators[kFrameCount];
+ComPtr<ID3D12GraphicsCommandList> Renderer::m_CommandList;
+ComPtr<ID3D12Fence> Renderer::m_Fence;
+UINT64 Renderer::m_FenceValues[kFrameCount]{};
+UINT64 Renderer::m_NextFenceValue = 1;
+HANDLE Renderer::m_FenceEvent = nullptr;
+UINT Renderer::m_FrameIndex = 0;
+bool Renderer::m_Recording = false;
 
-ID3D11Buffer* Renderer::m_pWorldBuffer{}; // ƒ[ƒ‹ƒhs—ñ
-ID3D11Buffer* Renderer::m_pViewBuffer{}; // ƒrƒ…[s—ñ
-ID3D11Buffer* Renderer::m_pProjectionBuffer{}; // ƒvƒƒWƒFƒNƒVƒ‡ƒ“s—ñ
+ComPtr<ID3D12Resource> Renderer::m_UploadRing;
+uint8_t* Renderer::m_UploadRingCpu = nullptr;
+D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_UploadRingGpu = 0;
+size_t Renderer::m_UploadRingOffset = 0;
+bool Renderer::m_UploadRingOverflowReported = false;
 
-// ƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒXƒe[ƒg
-ID3D11DepthStencilState* Renderer::m_pDepthStateEnable{};
-ID3D11DepthStencilState* Renderer::m_pDepthStateDisable{};
+ComPtr<ID3D12RootSignature> Renderer::m_RootSignature;
+std::unordered_map<Renderer::PipelineKey, ComPtr<ID3D12PipelineState>, Renderer::PipelineKeyHash> Renderer::m_Pipelines;
+uint32_t Renderer::m_NextShaderId = 1;
+std::shared_ptr<Texture> Renderer::m_WhiteTexture;
 
-ID3D11BlendState* Renderer::m_pBlendState[MAX_BLENDSTATE]; // ƒuƒŒƒ“ƒhƒXƒe[ƒg”z—ñ
-ID3D11BlendState* Renderer::m_pBlendStateATC{}; // “Á’è‚ÌƒAƒ‹ƒtƒ@ƒeƒXƒg‚ÆƒJƒoƒŒƒbƒWiATCj—p‚ÌƒuƒŒƒ“ƒhƒXƒe[ƒg
+const VertexShader* Renderer::m_CurrentVS = nullptr;
+const PixelShader* Renderer::m_CurrentPS = nullptr;
+int Renderer::m_CurrentBlend = BS_ALPHABLEND;
+bool Renderer::m_CurrentDepthWrite = true;
+D3D_PRIMITIVE_TOPOLOGY Renderer::m_CurrentTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_VSConstants[kVSConstantSlots]{};
+D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_PSConstants = 0;
+D3D12_GPU_DESCRIPTOR_HANDLE Renderer::m_CurrentTexture{};
+D3D12_VERTEX_BUFFER_VIEW Renderer::m_CurrentVertexBuffer{};
+D3D12_INDEX_BUFFER_VIEW Renderer::m_CurrentIndexBuffer{};
+ID3D12PipelineState* Renderer::m_BoundPipeline = nullptr;
+D3D_PRIMITIVE_TOPOLOGY Renderer::m_BoundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 
-//--------------------------------------------------------------------------------------
-//‰Šú‰»ˆ—
-//--------------------------------------------------------------------------------------
+// =============================================================================
+// åˆæœŸåŒ–
+// =============================================================================
 HRESULT Renderer::Init()
 {
-	HRESULT hr = S_OK;
-
-	// ƒfƒoƒCƒXAƒXƒƒbƒvƒ`ƒF[ƒ“ì¬
-	DXGI_SWAP_CHAIN_DESC swapChainDesc{};
-	swapChainDesc.BufferCount = 1; // ƒoƒbƒNƒoƒbƒtƒ@‚Ì”‚ğ1‚Éİ’èiƒ_ƒuƒ‹ƒoƒbƒtƒ@ƒŠƒ“ƒOj
-	swapChainDesc.BufferDesc.Width = Application::GetWidth(); // ƒoƒbƒtƒ@‚Ì•‚ğƒEƒBƒ“ƒhƒEƒTƒCƒY‚É‡‚í‚¹‚é
-	swapChainDesc.BufferDesc.Height = Application::GetHeight(); // ƒoƒbƒtƒ@‚Ì‚‚³‚ğƒEƒBƒ“ƒhƒEƒTƒCƒY‚É‡‚í‚¹‚é
-	swapChainDesc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; // ƒoƒbƒtƒ@‚ÌƒsƒNƒZƒ‹ƒtƒH[ƒ}ƒbƒg‚ğİ’è
-	swapChainDesc.BufferDesc.RefreshRate.Numerator = 60; // ƒŠƒtƒŒƒbƒVƒ…ƒŒ[ƒg‚ğİ’èiHzj
-	swapChainDesc.BufferDesc.RefreshRate.Denominator = 1;
-	swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; // ƒoƒbƒtƒ@‚Ìg—p—p“r‚ğİ’è
-	swapChainDesc.OutputWindow = Application::GetWindow(); // ƒXƒƒbƒvƒ`ƒF[ƒ“‚Ìƒ^[ƒQƒbƒgƒEƒBƒ“ƒhƒE‚ğİ’è
-	swapChainDesc.SampleDesc.Count = 1; // ƒ}ƒ‹ƒ`ƒTƒ“ƒvƒŠƒ“ƒO‚Ìİ’èiƒAƒ“ƒ`ƒGƒCƒŠƒAƒX‚ÌƒTƒ“ƒvƒ‹”‚ÆƒNƒIƒŠƒeƒBj
-	swapChainDesc.SampleDesc.Quality = 0; //“¯ã
-	swapChainDesc.Windowed = TRUE; // ƒEƒBƒ“ƒhƒEƒ‚[ƒhiƒtƒ‹ƒXƒNƒŠ[ƒ“‚Å‚Í‚È‚­AƒEƒBƒ“ƒhƒEƒ‚[ƒh‚ÅÀsj
-
-	// ƒfƒoƒCƒX‚ÆƒXƒƒbƒvƒ`ƒFƒCƒ“‚ğ“¯‚Éì¬‚·‚éŠÖ”‚ÌŒÄ‚Ño‚µ
-	hr = D3D11CreateDeviceAndSwapChain(NULL,
-		D3D_DRIVER_TYPE_HARDWARE, // ƒhƒ‰ƒCƒo[ƒ^ƒCƒv(ƒn[ƒhƒEƒFƒAGPU‚ğg—p)
-		NULL,               // ƒ\ƒtƒgƒEƒFƒAƒ‰ƒXƒ^ƒ‰ƒCƒU‚ğw’è‚µ‚È‚¢‚Ì‚ÅNULL
-		0,                  // ƒtƒ‰ƒOiD3D11_CREATE_DEVICE_DEBUG‚È‚Çj 0‚Í‰½‚àw’è‚µ‚È‚¢
-		NULL,               // ‹@”\ƒŒƒxƒ‹‚Ì”z—ñBNULL‚È‚çƒfƒtƒHƒ‹ƒg‚Ì‹@”\ƒŒƒxƒ‹ƒZƒbƒg‚ªg‚í‚ê‚é
-		0,                  // ‹@”\ƒŒƒxƒ‹‚Ì”z—ñ‚Ì—v‘f”(NULL‚È‚ç0‚ÅOK)
-		D3D11_SDK_VERSION,  // SDK‚Ìƒo[ƒWƒ‡ƒ“ í‚ÉuD3D11_SDK_VERSIONv‚ğw’è
-		&swapChainDesc,     // ƒXƒƒbƒvƒ`ƒF[ƒ“‚Ìİ’è\‘¢‘Ì‚Ö‚Ìƒ|ƒCƒ“ƒ^
-		&m_pSwapChain,      // ì¬‚³‚ê‚½ƒXƒƒbƒvƒ`ƒF[ƒ“‚ğó‚¯æ‚éƒ|ƒCƒ“ƒ^
-		&m_pDevice,	        // ì¬‚³‚ê‚½ƒfƒoƒCƒX‚ğó‚¯æ‚éƒ|ƒCƒ“ƒ^
-		&m_FeatureLevel,    // ì¬‚³‚ê‚½ƒfƒoƒCƒX‚Ì‹@”\ƒŒƒxƒ‹‚ğó‚¯æ‚é•Ï”‚Ö‚Ìƒ|ƒCƒ“ƒ^
-		&m_pDeviceContext); // ì¬‚³‚ê‚½ƒfƒoƒCƒXƒRƒ“ƒeƒLƒXƒg‚ğó‚¯æ‚éƒ|ƒCƒ“ƒ^
+	HRESULT hr = CreateDevice();
 	if (FAILED(hr)) return hr;
 
-	// ƒŒƒ“ƒ_[ƒ^[ƒQƒbƒgƒrƒ…[EƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒoƒbƒtƒ@EƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒrƒ…[ì¬
-	hr = CreateRenderAndDepthResources();
+	// ---- ã‚³ãƒãƒ³ãƒ‰ã‚­ãƒ¥ãƒ¼: GPU ã«å‘½ä»¤ã‚’é€ã‚‹çª“å£ ----
+	D3D12_COMMAND_QUEUE_DESC queueDesc{};
+	queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT; // æç”»ã‚‚ã‚³ãƒ”ãƒ¼ã‚‚ã§ãã‚‹ç¨®é¡
+	hr = m_Device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_CommandQueue));
 	if (FAILED(hr)) return hr;
 
-	// ƒrƒ…[ƒ|[ƒgİ’è
-	D3D11_VIEWPORT viewport{};
-	viewport.Width = (FLOAT)Application::GetWidth();   // ƒrƒ…[ƒ|[ƒg‚Ì•
-	viewport.Height = (FLOAT)Application::GetHeight(); // ƒrƒ…[ƒ|[ƒg‚Ì‚‚³
-	viewport.MinDepth = 0.0f;                          // [“x”ÍˆÍ‚ÌÅ¬’l
-	viewport.MaxDepth = 1.0f;                          // [“x”ÍˆÍ‚ÌÅ‘å’l
-	viewport.TopLeftX = 0;                             // ƒrƒ…[ƒ|[ƒg‚Ì¶ã‹÷‚ÌXÀ•W
-	viewport.TopLeftY = 0;                             // ƒrƒ…[ƒ|[ƒg‚Ì¶ã‹÷‚ÌYÀ•Wj
-	m_pDeviceContext->RSSetViewports(1, &viewport);
-
-	// ƒ‰ƒXƒ^ƒ‰ƒCƒUƒXƒe[ƒgİ’è
-	D3D11_RASTERIZER_DESC rasterizerDesc{};
-	rasterizerDesc.FillMode = D3D11_FILL_SOLID; //ƒ\ƒŠƒbƒh
-	//rasterizerDesc.FillMode = D3D11_FILL_WIREFRAME; //ƒƒCƒ„[ƒtƒŒ[ƒ€
-	rasterizerDesc.CullMode = D3D11_CULL_BACK; //ƒ|ƒŠƒSƒ“— ‚ğƒJƒŠƒ“ƒO
-	//rasterizerDesc.CullMode = D3D11_CULL_FRONT; //ƒ|ƒŠƒSƒ“•\‚ğƒJƒŠƒ“ƒO
-	//rasterizerDesc.CullMode = D3D11_CULL_NONE; //ƒJƒŠƒ“ƒO‚µ‚È‚¢(— ‚à•\‚à•\¦‚³‚ê‚é)
-	rasterizerDesc.DepthClipEnable = TRUE;
-	rasterizerDesc.MultisampleEnable = FALSE;
-	ID3D11RasterizerState* rs{};
-	hr = m_pDevice->CreateRasterizerState(&rasterizerDesc, &rs);
+	// ---- ãƒ•ã‚§ãƒ³ã‚¹: GPU ãŒã€Œã“ã“ã¾ã§çµ‚ã‚ã£ãŸã€ã¨æ›¸ãè¾¼ã‚€æ•°å­—ã€‚CPU ã¯ãã‚Œã‚’è¦‹ã¦å¾…ã¤ ----
+	hr = m_Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_Fence));
 	if (FAILED(hr)) return hr;
-	m_pDeviceContext->RSSetState(rs);
-	rs->Release();
+	m_FenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	if (m_FenceEvent == nullptr) return HRESULT_FROM_WIN32(GetLastError());
 
-	// ƒuƒŒƒ“ƒh ƒXƒe[ƒg¶¬
-	D3D11_BLEND_DESC BlendDesc{};
-	BlendDesc.AlphaToCoverageEnable = FALSE;                     // ƒAƒ‹ƒtƒ@EƒgƒDEƒJƒoƒŒƒbƒW‚ğ–³Œø‰»i“§–¾“x‚ğƒJƒoƒŒƒbƒW‚Æ‚µ‚Ä—˜—p‚µ‚È‚¢j
-	BlendDesc.IndependentBlendEnable = TRUE;                     // ŠeƒŒƒ“ƒ_[ƒ^[ƒQƒbƒg‚É‘Î‚µ‚ÄŒÂ•Ê‚ÌƒuƒŒƒ“ƒhİ’è‚ğ—LŒø‰»
-	BlendDesc.RenderTarget[0].BlendEnable = FALSE;               // ƒuƒŒƒ“ƒh‚ğ–³Œø‚Éİ’èi•s“§–¾‚È•`‰æj
-	BlendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;  // ƒ\[ƒXi•`‰æ‚·‚éƒsƒNƒZƒ‹j‚ÌƒAƒ‹ƒtƒ@’l‚ğg—p
-	BlendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA; // ƒfƒXƒeƒBƒl[ƒVƒ‡ƒ“iŠù‘¶‚ÌƒsƒNƒZƒ‹j‚Ì‹tƒAƒ‹ƒtƒ@’l‚ğg—p
-	BlendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;      // ƒ\[ƒX‚ÆƒfƒXƒeƒBƒl[ƒVƒ‡ƒ“‚ğ‰ÁZ‚·‚é‘€ì
-	BlendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;   // ƒ\[ƒX‚ÌƒAƒ‹ƒtƒ@’l‚ğ‚»‚Ì‚Ü‚Üg—p
-	BlendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO; // ƒfƒXƒeƒBƒl[ƒVƒ‡ƒ“‚ÌƒAƒ‹ƒtƒ@’l‚ğ–³‹
-	BlendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD; // ƒAƒ‹ƒtƒ@’l‚É‘Î‚µ‚Ä‰ÁZ‘€ì‚ğs‚¤
-	BlendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL; // ƒŒƒ“ƒ_[ƒ^[ƒQƒbƒg‚ÌƒJƒ‰[ƒ`ƒƒƒ“ƒlƒ‹‘‚«‚İƒ}ƒXƒN
-	hr = m_pDevice->CreateBlendState(&BlendDesc, &m_pBlendState[0]);
+	hr = CreateSwapChain();
 	if (FAILED(hr)) return hr;
 
-	// ƒuƒŒƒ“ƒh ƒXƒe[ƒg¶¬ (ƒAƒ‹ƒtƒ@ ƒuƒŒƒ“ƒh—p)
-	//BlendDesc.AlphaToCoverageEnable = TRUE;
-	BlendDesc.RenderTarget[0].BlendEnable = TRUE;
-	hr = m_pDevice->CreateBlendState(&BlendDesc, &m_pBlendState[1]);
+	// ---- ãƒ‡ã‚£ã‚¹ã‚¯ãƒªãƒ—ã‚¿ãƒ’ãƒ¼ãƒ—: ãƒ“ãƒ¥ãƒ¼(RTV / DSV / SRV)ã‚’ä¸¦ã¹ã¦ãŠãè¡¨ ----
+	D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
+	rtvHeapDesc.NumDescriptors = kFrameCount;
+	rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+	hr = m_Device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&m_RtvHeap));
+	if (FAILED(hr)) return hr;
+	m_RtvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+
+	D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};
+	dsvHeapDesc.NumDescriptors = 1;
+	dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+	hr = m_Device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_DsvHeap));
 	if (FAILED(hr)) return hr;
 
-	// ƒuƒŒƒ“ƒh ƒXƒe[ƒg¶¬ (‰ÁZ‡¬—p)
-	BlendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
-	hr = m_pDevice->CreateBlendState(&BlendDesc, &m_pBlendState[2]);
+	// ãƒ†ã‚¯ã‚¹ãƒãƒ£ç”¨ã€‚SHADER_VISIBLE ã«ã™ã‚‹ã¨ã€ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã‹ã‚‰ç›´æ¥èª­ã‚ã‚‹
+	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
+	srvHeapDesc.NumDescriptors = kSrvHeapSize;
+	srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+	srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+	hr = m_Device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&m_SrvHeap));
+	if (FAILED(hr)) return hr;
+	m_SrvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+	hr = CreateFrameResources();
 	if (FAILED(hr)) return hr;
 
-	// ƒuƒŒƒ“ƒh ƒXƒe[ƒg¶¬ (Œ¸Z‡¬—p)
-	BlendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_REV_SUBTRACT;
-	hr = m_pDevice->CreateBlendState(&BlendDesc, &m_pBlendState[3]);
+	// ---- ã‚³ãƒãƒ³ãƒ‰ã‚¢ãƒ­ã‚±ãƒ¼ã‚¿ãƒ¼(ãƒ•ãƒ¬ãƒ¼ãƒ ã”ã¨)ã¨ã‚³ãƒãƒ³ãƒ‰ãƒªã‚¹ãƒˆ ----
+	// ã‚¢ãƒ­ã‚±ãƒ¼ã‚¿ãƒ¼ã¯å‘½ä»¤ã‚’ãŸã‚ã‚‹ãƒ¡ãƒ¢ãƒªã€‚GPU ãŒä½¿ã„çµ‚ã‚ã‚‹ã¾ã§å†åˆ©ç”¨ã§ããªã„ã®ã§ã€ãƒ•ãƒ¬ãƒ¼ãƒ ã®æ•°ã ã‘æŒã¤
+	for (UINT i = 0; i < kFrameCount; ++i)
+	{
+		hr = m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_CommandAllocators[i]));
+		if (FAILED(hr)) return hr;
+	}
+	hr = m_Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_CommandAllocators[0].Get(), nullptr,
+		IID_PPV_ARGS(&m_CommandList));
+	if (FAILED(hr)) return hr;
+	m_CommandList->Close(); // ä½œã£ãŸç›´å¾Œã¯ã€Œè¨˜éŒ²ä¸­ã€ãªã®ã§ã€ã„ã£ãŸã‚“é–‰ã˜ã¦ãŠã
+
+	hr = CreateRootSignature();
+	if (FAILED(hr)) return hr;
+	hr = CreateUploadRing();
 	if (FAILED(hr)) return hr;
 
-	SetBlendState(BS_ALPHABLEND);
+	// ãƒ†ã‚¯ã‚¹ãƒãƒ£ã®ãªã„æç”»ã§èª­ã‚€ã€ç™½ã„ 1x1 ã®ç”»åƒ
+	const uint32_t white = 0xFFFFFFFF;
+	if (!CreateTextureRGBA8(1, 1, &white, false, m_WhiteTexture))
+	{
+		return E_FAIL;
+	}
 
-	// ƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒXƒe[ƒgİ’è
-	D3D11_DEPTH_STENCIL_DESC depthStencilDesc{};
-	depthStencilDesc.DepthEnable = TRUE;
-	depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-	depthStencilDesc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-	depthStencilDesc.StencilEnable = FALSE;
-
-	hr = m_pDevice->CreateDepthStencilState(&depthStencilDesc, &m_pDepthStateEnable); //[“x—LŒøƒXƒe[ƒg
-	if (FAILED(hr)) return hr;
-
-	depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-	hr = m_pDevice->CreateDepthStencilState(&depthStencilDesc, &m_pDepthStateDisable); //[“x–³ŒøƒXƒe[ƒg
-	if (FAILED(hr)) return hr;
-
-	m_pDeviceContext->OMSetDepthStencilState(m_pDepthStateEnable, NULL);
-
-	// ƒTƒ“ƒvƒ‰[ƒXƒe[ƒgİ’è
-	D3D11_SAMPLER_DESC smpDesc{};
-	smpDesc.Filter = D3D11_FILTER_ANISOTROPIC;
-	smpDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-	smpDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-	smpDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-	smpDesc.MaxAnisotropy = 4;
-	smpDesc.MaxLOD = D3D11_FLOAT32_MAX;
-
-	ID3D11SamplerState* samplerState{};
-	hr = m_pDevice->CreateSamplerState(&smpDesc, &samplerState);
-	if (FAILED(hr)) return hr;
-
-	m_pDeviceContext->PSSetSamplers(0, 1, &samplerState);
-	samplerState->Release();
-
-	// ’è”ƒoƒbƒtƒ@¶¬
-	D3D11_BUFFER_DESC bufferDesc{};
-	bufferDesc.ByteWidth = sizeof(Matrix);
-	bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-	bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-	bufferDesc.CPUAccessFlags = 0;
-	bufferDesc.MiscFlags = 0;
-	bufferDesc.StructureByteStride = sizeof(float);
-
-	hr = m_pDevice->CreateBuffer(&bufferDesc, NULL, &m_pWorldBuffer);
-	m_pDeviceContext->VSSetConstantBuffers(0, 1, &m_pWorldBuffer);
-	if (FAILED(hr)) return hr;
-
-	hr = m_pDevice->CreateBuffer(&bufferDesc, NULL, &m_pViewBuffer);
-	m_pDeviceContext->VSSetConstantBuffers(1, 1, &m_pViewBuffer);
-	if (FAILED(hr)) return hr;
-
-	hr = m_pDevice->CreateBuffer(&bufferDesc, NULL, &m_pProjectionBuffer);
-	m_pDeviceContext->VSSetConstantBuffers(2, 1, &m_pProjectionBuffer);
-	if (FAILED(hr)) return hr;
-
+	RECT client{};
+	GetClientRect(Application::GetWindow(), &client);
+	UpdateViewport(client.right - client.left, client.bottom - client.top);
+	ReportDebugMessages();
 	return S_OK;
 }
 
-//--------------------------------------------------------------------------------------
-// ƒŒƒ“ƒ_[ƒ^[ƒQƒbƒgƒrƒ…[EƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒoƒbƒtƒ@EƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒrƒ…[ì¬
-//--------------------------------------------------------------------------------------
-HRESULT Renderer::CreateRenderAndDepthResources()
+HRESULT Renderer::CreateDevice()
 {
-	// ƒŒƒ“ƒ_[ƒ^[ƒQƒbƒgƒrƒ…[ì¬
-	ID3D11Texture2D* renderTarget{};
-	HRESULT hr = m_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&renderTarget);
-	if (FAILED(hr)) return hr;
-	if (renderTarget != nullptr) hr = m_pDevice->CreateRenderTargetView(renderTarget, NULL, &m_pRenderTargetView);
-	// ƒoƒbƒNƒoƒbƒtƒ@‚ÌÀÛ‚ÌƒTƒCƒY‚ğæ“¾‚·‚é
-	D3D11_TEXTURE2D_DESC backBufferDesc{};
-	renderTarget->GetDesc(&backBufferDesc);
+#if defined(DEBUG) || defined(_DEBUG)
+	// ãƒ‡ãƒãƒƒã‚°ãƒ¬ã‚¤ãƒ¤ãƒ¼: ä½¿ã„æ–¹ã®é–“é•ã„ã‚’ã€Œå‡ºåŠ›ã€ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ã«æ•™ãˆã¦ãã‚Œã‚‹(Debug ãƒ“ãƒ«ãƒ‰ã ã‘)
+	ComPtr<ID3D12Debug> debug;
+	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))
+	{
+		debug->EnableDebugLayer();
+		std::puts("D3D12 debug layer: on");
+	}
+	else
+	{
+		std::puts("D3D12 debug layer: not available (install Graphics Tools to use it)");
+	}
+	const UINT factoryFlags = DXGI_CREATE_FACTORY_DEBUG;
+#else
+	const UINT factoryFlags = 0;
+#endif
+	HRESULT hr = CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_Factory));
+	if (FAILED(hr))
+	{
+		hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&m_Factory)); // ãƒ‡ãƒãƒƒã‚°ç”¨ã® DXGI ãŒãªã„ PC å‘ã‘
+		if (FAILED(hr)) return hr;
+	}
 
-	renderTarget->Release();
-	if (FAILED(hr)) return hr;
+	// ãƒãƒ¼ãƒˆ PC ã§ã¯å†…è”µ GPU ã¨å°‚ç”¨ GPU ãŒã‚ã‚‹ã®ã§ã€æ€§èƒ½ã®é«˜ã„æ–¹ã‹ã‚‰é †ã«è©¦ã™
+	ComPtr<IDXGIAdapter1> adapter;
+	for (UINT i = 0; m_Factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+		IID_PPV_ARGS(&adapter)) != DXGI_ERROR_NOT_FOUND; ++i)
+	{
+		DXGI_ADAPTER_DESC1 desc{};
+		adapter->GetDesc1(&desc);
+		if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0)
+		{
+			continue;
+		}
+		if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_Device))))
+		{
+			char name[256]{};
+			WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+			OutputDebugStringA((std::string("D3D12 adapter: ") + name + "\n").c_str());
+			return S_OK;
+		}
+	}
+	return D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_Device));
+}
 
-	// ƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒoƒbƒtƒ@ì¬
-	// ¦iƒfƒvƒXƒoƒbƒtƒ@ = [“xƒoƒbƒtƒ@ = Zƒoƒbƒtƒ@j¨‰œs‚ğ”»’è‚µ‚Ä‘OŒãŠÖŒW‚ğ³‚µ‚­•`‰æ‚Å‚«‚é
-	ID3D11Texture2D* depthStencile{};
-	D3D11_TEXTURE2D_DESC textureDesc{};
-	textureDesc.Width = backBufferDesc.Width;
-	textureDesc.Height = backBufferDesc.Height;
-	textureDesc.MipLevels = 1;                            // ƒ~ƒbƒvƒŒƒxƒ‹‚Í1iƒ~ƒbƒvƒ}ƒbƒv‚Íg—p‚µ‚È‚¢j
-	textureDesc.ArraySize = 1;                            // ƒeƒNƒXƒ`ƒƒ‚Ì”z—ñƒTƒCƒYi’Êí1j
-	textureDesc.Format = DXGI_FORMAT_D16_UNORM;           // ƒtƒH[ƒ}ƒbƒg‚Í16ƒrƒbƒg‚Ì[“xƒoƒbƒtƒ@‚ğg—p
-	textureDesc.SampleDesc.Count = 1;                     // ƒXƒƒbƒvƒ`ƒF[ƒ“‚Æ“¯‚¶ƒTƒ“ƒvƒ‹İ’è
-	textureDesc.SampleDesc.Quality = 0;                   // “¯ã
-	textureDesc.Usage = D3D11_USAGE_DEFAULT;              // g—p•û–@‚ÍƒfƒtƒHƒ‹ƒgiGPU‚Åg—pj
-	textureDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;     // [“xƒXƒeƒ“ƒVƒ‹ƒoƒbƒtƒ@‚Æ‚µ‚Äg—p
-	textureDesc.CPUAccessFlags = 0;                       // CPU‚©‚ç‚ÌƒAƒNƒZƒX‚Í•s—v
-	textureDesc.MiscFlags = 0;                            // ‚»‚Ì‘¼‚Ìƒtƒ‰ƒO‚Íİ’è‚È‚µ
-	hr = m_pDevice->CreateTexture2D(&textureDesc,NULL, &depthStencile);
-	if (FAILED(hr)) return hr;
+HRESULT Renderer::CreateSwapChain()
+{
+	HWND window = Application::GetWindow();
+	RECT client{};
+	GetClientRect(window, &client);
 
-	// ƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒrƒ…[ì¬
-	D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc{};
-	depthStencilViewDesc.Format = textureDesc.Format; // ƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒoƒbƒtƒ@‚ÌƒtƒH[ƒ}ƒbƒg‚ğİ’è
-	depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D; // ƒrƒ…[‚ÌŸŒ³‚ğ2DƒeƒNƒXƒ`ƒƒ‚Æ‚µ‚Äİ’èi2DƒeƒNƒXƒ`ƒƒ—p‚ÌƒfƒvƒXƒXƒeƒ“ƒVƒ‹ƒrƒ…[j
-	depthStencilViewDesc.Flags = 0; // “Á•Ê‚Èƒtƒ‰ƒO‚Íİ’è‚µ‚È‚¢iƒfƒtƒHƒ‹ƒg‚Ì“®ìj
-	hr = m_pDevice->CreateDepthStencilView(depthStencile, &depthStencilViewDesc, &m_pDepthStencilView);
-	depthStencile->Release();
-	if (FAILED(hr)) return hr;
+	// ã‚¹ãƒ¯ãƒƒãƒ—ãƒã‚§ãƒ¼ãƒ³: ç”»é¢ã«å‡ºã™ç”»åƒã‚’ kFrameCount æšæŒã¡ã€æãçµ‚ãˆãŸã‚‚ã®ã¨å…¥ã‚Œæ›¿ãˆã¦è¡¨ç¤ºã™ã‚‹
+	DXGI_SWAP_CHAIN_DESC1 desc{};
+	desc.Width = static_cast<UINT>((std::max)(1L, client.right - client.left));
+	desc.Height = static_cast<UINT>((std::max)(1L, client.bottom - client.top));
+	desc.Format = kBackBufferFormat;
+	desc.SampleDesc.Count = 1;
+	desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+	desc.BufferCount = kFrameCount;
+	desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; // DirectX 12 ã§ä½¿ãˆã‚‹ã€ä»Šã®è¡¨ç¤ºæ–¹å¼
+	desc.Scaling = DXGI_SCALING_STRETCH;
 
+	ComPtr<IDXGISwapChain1> swapChain;
+	HRESULT hr = m_Factory->CreateSwapChainForHwnd(m_CommandQueue.Get(), window, &desc, nullptr, nullptr, &swapChain);
+	if (FAILED(hr)) return hr;
+	// Alt+Enter ã®å…¨ç”»é¢åˆ‡ã‚Šæ›¿ãˆã¯ä½¿ã‚ãªã„(F11 ã§è‡ªå‰ã®ãƒ•ãƒ«ã‚¹ã‚¯ãƒªãƒ¼ãƒ³ã«ã™ã‚‹)
+	m_Factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+	hr = swapChain.As(&m_SwapChain);
+	if (FAILED(hr)) return hr;
+	m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
 	return S_OK;
 }
 
-//--------------------------------------------------------------------------------------
-//I—¹ˆ—
-//--------------------------------------------------------------------------------------
+// ãƒãƒƒã‚¯ãƒãƒƒãƒ•ã‚¡ã® RTV(æãè¾¼ã‚€ãŸã‚ã®ãƒ“ãƒ¥ãƒ¼)ã¨ã€åŒã˜å¤§ãã•ã®æ·±åº¦ãƒãƒƒãƒ•ã‚¡ã‚’ä½œã‚‹
+HRESULT Renderer::CreateFrameResources()
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_RtvHeap->GetCPUDescriptorHandleForHeapStart();
+	for (UINT i = 0; i < kFrameCount; ++i)
+	{
+		HRESULT hr = m_SwapChain->GetBuffer(i, IID_PPV_ARGS(&m_BackBuffers[i]));
+		if (FAILED(hr)) return hr;
+		m_Device->CreateRenderTargetView(m_BackBuffers[i].Get(), nullptr, rtv);
+		rtv.ptr += m_RtvDescriptorSize;
+	}
+
+	const D3D12_RESOURCE_DESC backDesc = m_BackBuffers[0]->GetDesc();
+
+	D3D12_HEAP_PROPERTIES heap{};
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	D3D12_RESOURCE_DESC depthDesc{};
+	depthDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	depthDesc.Width = backDesc.Width;
+	depthDesc.Height = backDesc.Height;
+	depthDesc.DepthOrArraySize = 1;
+	depthDesc.MipLevels = 1;
+	depthDesc.Format = kDepthFormat;
+	depthDesc.SampleDesc.Count = 1;
+	depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	D3D12_CLEAR_VALUE clear{};
+	clear.Format = kDepthFormat;
+	clear.DepthStencil.Depth = 1.0f;
+	HRESULT hr = m_Device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
+		D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(&m_DepthBuffer));
+	if (FAILED(hr)) return hr;
+
+	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+	dsvDesc.Format = kDepthFormat;
+	dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+	m_Device->CreateDepthStencilView(m_DepthBuffer.Get(), &dsvDesc, m_DsvHeap->GetCPUDescriptorHandleForHeapStart());
+	return S_OK;
+}
+
+void Renderer::ReleaseFrameResources()
+{
+	for (UINT i = 0; i < kFrameCount; ++i)
+	{
+		m_BackBuffers[i].Reset();
+	}
+	m_DepthBuffer.Reset();
+}
+
+// =============================================================================
+// ãƒ«ãƒ¼ãƒˆã‚·ã‚°ãƒãƒãƒ£: ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼ã«æ¸¡ã™ã‚‚ã®ã®ä¸€è¦§è¡¨
+//
+//   é ‚ç‚¹ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼:   b0 ãƒ¯ãƒ¼ãƒ«ãƒ‰ã€b1 ãƒ“ãƒ¥ãƒ¼ã€b2 ãƒ—ãƒ­ã‚¸ã‚§ã‚¯ã‚·ãƒ§ãƒ³ã€b3 éª¨ã®è¡Œåˆ—
+//   ãƒ”ã‚¯ã‚»ãƒ«ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼: b0 ãƒ©ã‚¤ãƒˆã€t0 ãƒ†ã‚¯ã‚¹ãƒãƒ£ã€s0 ã‚µãƒ³ãƒ—ãƒ©ãƒ¼(å›ºå®š)
+//
+// å®šæ•°ãƒãƒƒãƒ•ã‚¡ã¯ã€Œãƒ«ãƒ¼ãƒˆ CBVã€ã«ã—ãŸã€‚ãƒ’ãƒ¼ãƒ—ã‚’ä½¿ã‚ãšã‚¢ãƒ‰ãƒ¬ã‚¹ã‚’ç›´æ¥æ¸¡ã›ã‚‹ã®ã§ã€
+// æ¯ãƒ•ãƒ¬ãƒ¼ãƒ æ›¸ãæ›ãˆã‚‹å°ã•ãªãƒ‡ãƒ¼ã‚¿(è¡Œåˆ—ãƒ»ãƒ©ã‚¤ãƒˆ)ã‚’ä¸€ç•ªç°¡å˜ã«æ¸¡ã›ã‚‹ã€‚
+// =============================================================================
+HRESULT Renderer::CreateRootSignature()
+{
+	D3D12_ROOT_PARAMETER parameters[RootParameterCount]{};
+	for (UINT i = 0; i < kVSConstantSlots; ++i)
+	{
+		parameters[RootVS_B0 + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+		parameters[RootVS_B0 + i].Descriptor.ShaderRegister = i;
+		parameters[RootVS_B0 + i].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+	}
+	parameters[RootPS_B0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	parameters[RootPS_B0].Descriptor.ShaderRegister = 0;
+	parameters[RootPS_B0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	// ãƒ†ã‚¯ã‚¹ãƒãƒ£ã¯ SRV ãªã®ã§ã€ãƒ‡ã‚£ã‚¹ã‚¯ãƒªãƒ—ã‚¿ãƒ’ãƒ¼ãƒ—ã®ä¸­ã®å ´æ‰€(ãƒ†ãƒ¼ãƒ–ãƒ«)ã§æ¸¡ã™
+	D3D12_DESCRIPTOR_RANGE range{};
+	range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	range.NumDescriptors = 1;
+	range.BaseShaderRegister = 0;
+	range.OffsetInDescriptorsFromTableStart = 0;
+	parameters[RootPS_T0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	parameters[RootPS_T0].DescriptorTable.NumDescriptorRanges = 1;
+	parameters[RootPS_T0].DescriptorTable.pDescriptorRanges = &range;
+	parameters[RootPS_T0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	// ã‚µãƒ³ãƒ—ãƒ©ãƒ¼ã¯å¤‰ãˆãªã„ã®ã§ã€ãƒ«ãƒ¼ãƒˆã‚·ã‚°ãƒãƒãƒ£ã«å›ºå®šã§åŸ‹ã‚è¾¼ã‚€(DirectX 11 ã®ã¨ãã¨åŒã˜è¨­å®š)
+	D3D12_STATIC_SAMPLER_DESC sampler{};
+	sampler.Filter = D3D12_FILTER_ANISOTROPIC;
+	sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	sampler.MaxAnisotropy = 4;
+	sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+	sampler.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+	sampler.MaxLOD = D3D12_FLOAT32_MAX;
+	sampler.ShaderRegister = 0;
+	sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	D3D12_ROOT_SIGNATURE_DESC desc{};
+	desc.NumParameters = RootParameterCount;
+	desc.pParameters = parameters;
+	desc.NumStaticSamplers = 1;
+	desc.pStaticSamplers = &sampler;
+	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+	ComPtr<ID3DBlob> blob;
+	ComPtr<ID3DBlob> error;
+	HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error);
+	if (FAILED(hr))
+	{
+		if (error) OutputDebugStringA(static_cast<const char*>(error->GetBufferPointer()));
+		return hr;
+	}
+	return m_Device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+		IID_PPV_ARGS(&m_RootSignature));
+}
+
+// =============================================================================
+// çµ‚äº†
+// =============================================================================
 void Renderer::Uninit()
 {
-	if (m_pDeviceContext) m_pDeviceContext->ClearState();
-
-	SAFE_RELEASE(m_pWorldBuffer);
-	SAFE_RELEASE(m_pViewBuffer);
-	SAFE_RELEASE(m_pProjectionBuffer);
-
-	SAFE_RELEASE(m_pDepthStateEnable);
-	SAFE_RELEASE(m_pDepthStateDisable);
-	for (int i = 0; i < MAX_BLENDSTATE; i++)
+	if (m_Device == nullptr)
 	{
-		SAFE_RELEASE(m_pBlendState[i]);
+		return;
 	}
-	SAFE_RELEASE(m_pDepthStencilView);
-	SAFE_RELEASE(m_pRenderTargetView);
-	SAFE_RELEASE(m_pSwapChain);
-	SAFE_RELEASE(m_pDeviceContext);
-	SAFE_RELEASE(m_pDevice);
+	WaitForGpu(); // GPU ãŒã¾ã ä½¿ã£ã¦ã„ã‚‹ã‚‚ã®ã‚’æ¶ˆã•ãªã„ã‚ˆã†ã«ã€å…¨éƒ¨çµ‚ã‚ã‚‹ã¾ã§å¾…ã¤
+
+	m_Pipelines.clear();
+	m_WhiteTexture.reset();
+	if (m_UploadRing)
+	{
+		m_UploadRing->Unmap(0, nullptr);
+		m_UploadRingCpu = nullptr;
+		m_UploadRing.Reset();
+	}
+	m_RootSignature.Reset();
+	m_CommandList.Reset();
+	for (UINT i = 0; i < kFrameCount; ++i)
+	{
+		m_CommandAllocators[i].Reset();
+	}
+	ReleaseFrameResources();
+	m_SrvHeap.Reset();
+	m_DsvHeap.Reset();
+	m_RtvHeap.Reset();
+	m_SwapChain.Reset();
+	m_Fence.Reset();
+	if (m_FenceEvent != nullptr)
+	{
+		CloseHandle(m_FenceEvent);
+		m_FenceEvent = nullptr;
+	}
+	m_CommandQueue.Reset();
+	m_Device.Reset();
+	m_Factory.Reset();
+}
+
+// GPU ã«ã€Œã“ã“ã¾ã§çµ‚ã‚ã£ãŸã‚‰ã“ã®æ•°å­—ã‚’æ›¸ã„ã¦ã€ã¨é ¼ã¿(Signal)ã€ãã®æ•°å­—ã«ãªã‚‹ã¾ã§å¾…ã¤
+void Renderer::WaitForGpu()
+{
+	if (m_CommandQueue == nullptr || m_Fence == nullptr)
+	{
+		return;
+	}
+	const UINT64 value = m_NextFenceValue++;
+	if (FAILED(m_CommandQueue->Signal(m_Fence.Get(), value)))
+	{
+		return;
+	}
+	if (m_Fence->GetCompletedValue() < value)
+	{
+		m_Fence->SetEventOnCompletion(value, m_FenceEvent);
+		WaitForSingleObject(m_FenceEvent, INFINITE);
+	}
+}
+
+// =============================================================================
+// ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ã®å¤§ãã•ãŒå¤‰ã‚ã£ãŸã¨ã
+// =============================================================================
+HRESULT Renderer::ResizeWindow(int width, int height)
+{
+	if (!m_SwapChain) return S_FALSE;
+	// ã‚µã‚¤ã‚º 0 ã§ã¯ãƒãƒƒãƒ•ã‚¡ã‚’ä½œã‚Œãšã€ç¸¦æ¨ªæ¯”ã®è¨ˆç®—ã‚‚ 0 é™¤ç®—ã«ãªã‚‹
+	if (width <= 0 || height <= 0) return S_FALSE;
+
+	// ãƒãƒƒã‚¯ãƒãƒƒãƒ•ã‚¡ã‚’ä½œã‚Šç›´ã™å‰ã«ã€GPU ãŒãã‚Œã‚’ä½¿ã„çµ‚ã‚ã‚‹ã®ã‚’å¾…ã¤
+	WaitForGpu();
+	ReleaseFrameResources();
+
+	HRESULT resizeResult = m_SwapChain->ResizeBuffers(kFrameCount, width, height, kBackBufferFormat, 0);
+	// å¤±æ•—ã—ã¦ã‚‚æç”»å…ˆã‚’å¤±ã‚ãªã„ã‚ˆã†ã€ãƒ“ãƒ¥ãƒ¼ã¯å¿…ãšä½œã‚Šç›´ã™
+	HRESULT hr = CreateFrameResources();
+	if (FAILED(hr)) return hr;
+	m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
+	if (FAILED(resizeResult))
+	{
+		OutputDebugStringA("ResizeBuffers failed\n");
+		return resizeResult;
+	}
+
+	UpdateViewport(width, height);
+	return S_OK;
+}
+
+// ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ã¨ã‚²ãƒ¼ãƒ ç”»é¢ã®ç¸¦æ¨ªæ¯”ã‚’æ¯”ã¹ã¦ã€ä½™ã£ãŸæ‰€ã‚’é»’å¸¯ã«ã™ã‚‹
+void Renderer::UpdateViewport(int width, int height)
+{
+	if (width <= 0 || height <= 0) return;
+	const float windowAspect = static_cast<float>(width) / static_cast<float>(height);
+	const float targetAspect = static_cast<float>(Application::GetWidth()) / static_cast<float>(Application::GetHeight());
+
+	D3D12_VIEWPORT viewport{};
+	if (windowAspect > targetAspect)
+	{
+		// ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ãŒæ¨ªé•·: é«˜ã•ã«åˆã‚ã›ã¦å¹…ã‚’æ±ºã‚ã‚‹
+		viewport.Height = static_cast<float>(height);
+		viewport.Width = height * targetAspect;
+		viewport.TopLeftX = (width - viewport.Width) / 2.0f;
+	}
+	else
+	{
+		// ã‚¦ã‚£ãƒ³ãƒ‰ã‚¦ãŒç¸¦é•·: å¹…ã«åˆã‚ã›ã¦é«˜ã•ã‚’æ±ºã‚ã‚‹
+		viewport.Width = static_cast<float>(width);
+		viewport.Height = width / targetAspect;
+		viewport.TopLeftY = (height - viewport.Height) / 2.0f;
+	}
+	viewport.MinDepth = 0.0f;
+	viewport.MaxDepth = 1.0f;
+	m_Viewport = viewport;
+
+	// ã‚·ã‚¶ãƒ¼çŸ©å½¢(ã“ã®å¤–ã«ã¯æã‹ãªã„)ã€‚DirectX 12 ã§ã¯å¿…ãšè¨­å®šã™ã‚‹
+	m_ScissorRect.left = static_cast<LONG>(viewport.TopLeftX);
+	m_ScissorRect.top = static_cast<LONG>(viewport.TopLeftY);
+	m_ScissorRect.right = static_cast<LONG>(viewport.TopLeftX + viewport.Width);
+	m_ScissorRect.bottom = static_cast<LONG>(viewport.TopLeftY + viewport.Height);
+}
+
+// =============================================================================
+// ãƒ‡ãƒãƒƒã‚°ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®ãƒ¡ãƒƒã‚»ãƒ¼ã‚¸(Debug ãƒ“ãƒ«ãƒ‰ã ã‘)
+// DirectX 12 ã¯é–“é•ã£ãŸä½¿ã„æ–¹ã‚’ã—ã¦ã‚‚ã€ã™ãã«ã¯è½ã¡ãšã«ç”»é¢ãŒä¹±ã‚Œã‚‹ã ã‘ã®ã“ã¨ãŒå¤šã„ã€‚
+// ãƒ‡ãƒãƒƒã‚°ãƒ¬ã‚¤ãƒ¤ãƒ¼ãŒè¦‹ã¤ã‘ãŸå•é¡Œã‚’æ¯ãƒ•ãƒ¬ãƒ¼ãƒ å–ã‚Šå‡ºã—ã¦è¡¨ç¤ºã—ã€æ°—ã¥ã‘ã‚‹ã‚ˆã†ã«ã™ã‚‹ã€‚
+// =============================================================================
+void Renderer::ReportDebugMessages()
+{
+#if defined(DEBUG) || defined(_DEBUG)
+	ComPtr<ID3D12InfoQueue> queue;
+	if (m_Device == nullptr || FAILED(m_Device.As(&queue)))
+	{
+		return;
+	}
+	const UINT64 count = queue->GetNumStoredMessages();
+	for (UINT64 i = 0; i < count; ++i)
+	{
+		SIZE_T length = 0;
+		queue->GetMessage(i, nullptr, &length);
+		std::vector<uint8_t> buffer(length);
+		D3D12_MESSAGE* message = reinterpret_cast<D3D12_MESSAGE*>(buffer.data());
+		if (FAILED(queue->GetMessage(i, message, &length)))
+		{
+			continue;
+		}
+		if (message->Severity > D3D12_MESSAGE_SEVERITY_WARNING)
+		{
+			continue; // INFO ã¨ MESSAGE ã¯å‡ºã•ãªã„
+		}
+		const char* level = message->Severity == D3D12_MESSAGE_SEVERITY_WARNING ? "WARNING" : "ERROR";
+		const std::string line = std::string("D3D12 ") + level + ": " + message->pDescription + "\n";
+		OutputDebugStringA(line.c_str());
+		std::fputs(line.c_str(), stdout);
+	}
+	if (count > 0)
+	{
+		std::fflush(stdout);
+	}
+	queue->ClearStoredMessages();
+#endif
+}
+
+// =============================================================================
+// SRV ã®ç½®ãå ´æ‰€
+// =============================================================================
+UINT Renderer::AllocateSrvIndex()
+{
+	if (m_NextSrvIndex >= kSrvHeapSize)
+	{
+		OutputDebugStringA("SRV heap is full\n");
+		return kSrvHeapSize - 1;
+	}
+	return m_NextSrvIndex++;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::GetImGuiFontCpuHandle()
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE handle = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+	handle.ptr += static_cast<SIZE_T>(kImGuiFontSrvIndex) * m_SrvDescriptorSize;
+	return handle;
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE Renderer::GetImGuiFontGpuHandle()
+{
+	D3D12_GPU_DESCRIPTOR_HANDLE handle = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+	handle.ptr += static_cast<UINT64>(kImGuiFontSrvIndex) * m_SrvDescriptorSize;
+	return handle;
 }

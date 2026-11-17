@@ -1,20 +1,20 @@
-#pragma once
-#include	<wrl/client.h>
-#include	<string>
-#include	<d3d11.h>
+﻿#pragma once
+#include <string>
 
-using Microsoft::WRL::ComPtr;
+#include "Renderer.h"
 
-//-----------------------------------------------------------------------------
-//Shader�N���X
-//-----------------------------------------------------------------------------
-class Shader{
+// =============================================================================
+// Shader(頂点シェーダー + ピクセルシェーダーの組)
+//
+// 頂点の並びは VERTEX_3D(位置・法線・色・UV)。SetGPU で Renderer の「今のシェーダー」にする。
+// DirectX 12 では、実際に GPU に設定されるのは Draw のとき(PSO として)。
+// =============================================================================
+class Shader {
 public:
 	void Create(std::string vs, std::string ps);
 	void SetGPU();
+	const VertexShader& GetVertexShader() const { return m_VertexShader; }
 private:
-	ComPtr<ID3D11VertexShader> m_pVertexShader;		// ���_�V�F�[�_�[
-	ComPtr<ID3D11PixelShader>  m_pPixelShader;		// �s�N�Z���V�F�[�_�[
-	ComPtr<ID3D11InputLayout>  m_pVertexLayout;		// ���_���C�A�E�g
+	VertexShader m_VertexShader;
+	PixelShader m_PixelShader;
 };
-

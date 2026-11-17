@@ -1,4 +1,6 @@
-#pragma once
+ï»¿#pragma once
+
+#include <memory>
 
 #include "VertexBuffer.h"
 #include "IndexBuffer.h"
@@ -8,24 +10,24 @@
 #include "SceneLighting.h"
 
 //-----------------------------------------------------------------------------
-//TestPlaneƒNƒ‰ƒX
+// TestPlane ã‚¯ãƒ©ã‚¹(ãƒ†ã‚¯ã‚¹ãƒãƒ£ä»˜ãã®åºŠã€‚ä»Šã®ã‚¹ãƒ†ãƒ¼ã‚¸ã§ã¯ä½¿ã£ã¦ã„ãªã„)
 //-----------------------------------------------------------------------------
 class TestPlane : public GameObject{
 
-	// ’¸“_ƒf[ƒ^
+	// é ‚ç‚¹ãƒ‡ãƒ¼ã‚¿
 	std::vector<VERTEX_3D> m_Vertices;
 
-	//ƒCƒ“ƒfƒbƒNƒXƒf[ƒ^
+	// ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ãƒ‡ãƒ¼ã‚¿
 	std::vector<unsigned int> m_Indices;
 
-	// •`‰æ‚Ìˆ×‚Ìî•ñiƒƒbƒVƒ…‚ÉŠÖ‚í‚éî•ñj
-	IndexBuffer	 m_IndexBuffer; // ƒCƒ“ƒfƒbƒNƒXƒoƒbƒtƒ@
-	VertexBuffer<VERTEX_3D>	m_VertexBuffer; // ’¸“_ƒoƒbƒtƒ@
+	// æç”»ã®ç‚ºã®æƒ…å ±(ãƒ¡ãƒƒã‚·ãƒ¥ã«é–¢ã‚ã‚‹æƒ…å ±)
+	IndexBuffer	 m_IndexBuffer; // ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ãƒãƒƒãƒ•ã‚¡
+	VertexBuffer<VERTEX_3D>	m_VertexBuffer; // é ‚ç‚¹ãƒãƒƒãƒ•ã‚¡
 
-	// •`‰æ‚Ìˆ×‚Ìî•ñiŒ©‚½–Ú‚ÉŠÖ‚í‚é•”•ªj
-	Shader m_Shader; // ƒVƒF[ƒ_[
+	// æç”»ã®ç‚ºã®æƒ…å ±(è¦‹ãŸç›®ã«é–¢ã‚ã‚‹éƒ¨åˆ†)
+	Shader m_Shader; // ã‚·ã‚§ãƒ¼ãƒ€ãƒ¼
 	Shader m_UntexturedShader;
-	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_Texture;
+	std::shared_ptr<Texture> m_Texture;
 	SceneLighting* m_Lighting = nullptr;
 
 public:

@@ -2,8 +2,6 @@
 
 #include <DirectXMath.h>
 #include <SimpleMath.h>
-#include <d3d11.h>
-#include <wrl/client.h>
 
 // =============================================================================
 // シーンのライト
@@ -67,8 +65,7 @@ private:
 	};
 
 	static_assert(sizeof(LightData) % 16 == 0,
-		"D3D11 constant buffers require 16-byte alignment");
+		"Constant buffers require 16-byte alignment");
 
 	LightData m_Data;                              // CPU 側の値(Set〜 で書き換える)
-	Microsoft::WRL::ComPtr<ID3D11Buffer> m_Buffer; // GPU 側の定数バッファ
 };

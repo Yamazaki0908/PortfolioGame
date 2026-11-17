@@ -4,8 +4,6 @@
 #include <string>
 #include <vector>
 
-#include <d3d11.h>
-#include <wrl/client.h>
 
 #include "GameObject.h"
 #include "IndexBuffer.h"
@@ -110,7 +108,7 @@ private:
 	Skeleton m_Skeleton;
 	std::vector<AnimationClip> m_Clips;
 	std::vector<Mesh> m_Meshes;
-	std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_Textures;
+	std::vector<std::shared_ptr<Texture>> m_Textures;
 
 	// 再生の状態と、切り替え(フェード)の進み具合
 	Playback m_Current;
@@ -125,9 +123,7 @@ private:
 	std::vector<DirectX::SimpleMath::Matrix> m_SkinMatrices;
 
 	// GPU
-	Microsoft::WRL::ComPtr<ID3D11VertexShader> m_VertexShader;
-	Microsoft::WRL::ComPtr<ID3D11InputLayout> m_InputLayout;
-	Microsoft::WRL::ComPtr<ID3D11PixelShader> m_TexturedPixelShader;
-	Microsoft::WRL::ComPtr<ID3D11PixelShader> m_UntexturedPixelShader;
-	Microsoft::WRL::ComPtr<ID3D11Buffer> m_BoneBuffer;
+	VertexShader m_VertexShader;          // 骨で動かす頂点シェーダー(頂点の並びも持つ)
+	PixelShader m_TexturedPixelShader;
+	PixelShader m_UntexturedPixelShader;
 };

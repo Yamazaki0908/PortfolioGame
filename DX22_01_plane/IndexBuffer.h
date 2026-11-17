@@ -1,42 +1,39 @@
-#pragma once
+Ôªø#pragma once
 
-#include	<vector>
-#include	<wrl/client.h>
-#include	"renderer.h"
+#include <cassert>
+#include <vector>
+#include <wrl/client.h>
 
-using Microsoft::WRL::ComPtr;
+#include "Renderer.h"
 
-//-----------------------------------------------------------------------------
-//IndexBufferÉNÉâÉX
-//-----------------------------------------------------------------------------
+// =============================================================================
+// „Ç§„É≥„Éá„ÉÉ„ÇØ„Çπ„Éê„ÉÉ„Éï„Ç°(32bit)„ÄÇGPU „ÅÆÈÄü„ÅÑ„É°„É¢„É™(DEFAULT „Éí„Éº„Éó)„Å´ÁΩÆ„Åè
+// =============================================================================
 class IndexBuffer {
 
-	ComPtr<ID3D11Buffer> m_IndexBuffer;
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_Buffer;
+	D3D12_INDEX_BUFFER_VIEW m_View{};
 
 public:
 	void Create(const std::vector<unsigned int>& indices)
 	{
-		// ÉfÉoÉCÉXéÊìæ
-		ID3D11Device* device = nullptr;
-		device = Renderer::GetDevice();
-		assert(device); //deviceÇ™ë∂ç›Ç∑ÇÈÇ±Ç∆ÇämîF
-
-		// ÉCÉìÉfÉbÉNÉXÉoÉbÉtÉ@çÏê¨
-		bool sts = Renderer::CreateIndexBuffer(
-			(unsigned int)(indices.size()),				// ÉCÉìÉfÉbÉNÉXêî
-			(void*)indices.data(),						// ÉCÉìÉfÉbÉNÉXÉfÅ[É^êÊì™ÉAÉhÉåÉX
-			&m_IndexBuffer);							// ÉCÉìÉfÉbÉNÉXÉoÉbÉtÉ@
-
-		assert(sts == true); //åãâ ÇämîF
+		if (indices.empty())
+		{
+			return;
+		}
+		const bool created = Renderer::CreateStaticBuffer(indices.data(), indices.size() * sizeof(unsigned int), m_Buffer);
+		assert(created);
+		if (!created)
+		{
+			return;
+		}
+		m_View.BufferLocation = m_Buffer->GetGPUVirtualAddress();
+		m_View.SizeInBytes = static_cast<UINT>(indices.size() * sizeof(unsigned int));
+		m_View.Format = DXGI_FORMAT_R32_UINT;
 	}
 
 	void SetGPU()
 	{
-		// ÉfÉoÉCÉXÉRÉìÉeÉLÉXÉgéÊìæ
-		ID3D11DeviceContext* devicecontext = nullptr;
-		devicecontext = Renderer::GetDeviceContext();
-
-		// ÉCÉìÉfÉbÉNÉXÉoÉbÉtÉ@ÇÉZÉbÉg
-		devicecontext->IASetIndexBuffer(m_IndexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
+		Renderer::SetIndexBuffer(m_View);
 	}
 };

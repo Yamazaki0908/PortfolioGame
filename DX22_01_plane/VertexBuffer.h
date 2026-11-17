@@ -1,61 +1,61 @@
-#pragma once
-#include	<vector>
-#include	<wrl/client.h>
-#include	"renderer.h"
+ï»¿#pragma once
+#include <cassert>
+#include <vector>
+#include <wrl/client.h>
 
-using Microsoft::WRL::ComPtr;
+#include "Renderer.h"
 
-//-----------------------------------------------------------------------------
-//VertexBufferƒNƒ‰ƒX
-//-----------------------------------------------------------------------------
-template <typename T> class VertexBuffer{
+// =============================================================================
+// é ‚ç‚¹ãƒãƒƒãƒ•ã‚¡
+//
+// Create ã§ GPU ã®é€Ÿã„ãƒ¡ãƒ¢ãƒª(DEFAULT ãƒ’ãƒ¼ãƒ—)ã«ç½®ãã€‚ä¸­èº«ã¯åŸºæœ¬çš„ã«å¤‰ãˆãªã„ã€‚
+// Modify ã‚’å‘¼ã¶ã¨ã€Œæ¯ãƒ•ãƒ¬ãƒ¼ãƒ æ›¸ãæ›ãˆã‚‹é ‚ç‚¹ã€ã«ãªã‚Šã€SetGPU ã®ãŸã³ã«
+// ãã®ãƒ•ãƒ¬ãƒ¼ãƒ ã®ä¸€æ™‚ãƒ‡ãƒ¼ã‚¿ç½®ãå ´ã¸ã‚³ãƒ”ãƒ¼ã—ã¦ä½¿ã†(ãƒ‡ãƒãƒƒã‚°ç·šã®ã‚ˆã†ã«æ¯ãƒ•ãƒ¬ãƒ¼ãƒ å¤‰ã‚ã‚‹ã‚‚ã®ç”¨)ã€‚
+// =============================================================================
+template <typename T> class VertexBuffer {
 
-	ComPtr<ID3D11Buffer> m_VertexBuffer;
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_Buffer;
+	D3D12_VERTEX_BUFFER_VIEW m_View{};
+	std::vector<T> m_Dynamic;   // Modify ã•ã‚ŒãŸé ‚ç‚¹(æ¯ãƒ•ãƒ¬ãƒ¼ãƒ é€ã‚‹)
+	bool m_IsDynamic = false;
 
 public:
 	void Create(const std::vector<T>& vertices)
 	{
-		// ƒfƒoƒCƒXæ“¾
-		ID3D11Device* device = nullptr;
-		device = Renderer::GetDevice();
-		assert(device); //device‚Í‘¶İ‚·‚é‚±‚Æ‚ğŠm”F
-
-		// ’¸“_ƒoƒbƒtƒ@ì¬
-		bool sts = Renderer::CreateVertexBufferWrite(
-			sizeof(T),						// 1’¸“_“–‚½‚èƒoƒCƒg”
-			(unsigned int)vertices.size(),	// ’¸“_”
-			(void*)vertices.data(),			// ’¸“_ƒf[ƒ^Ši”[ƒƒ‚ƒŠæ“ªƒAƒhƒŒƒX
-			&m_VertexBuffer);				// ’¸“_ƒoƒbƒtƒ@
-
-		assert(sts == true); //Œ‹‰Ê‚ğŠm”F
+		if (vertices.empty())
+		{
+			return;
+		}
+		const bool created = Renderer::CreateStaticBuffer(vertices.data(), vertices.size() * sizeof(T), m_Buffer);
+		assert(created);
+		if (!created)
+		{
+			return;
+		}
+		m_View.BufferLocation = m_Buffer->GetGPUVirtualAddress();
+		m_View.SizeInBytes = static_cast<UINT>(vertices.size() * sizeof(T));
+		m_View.StrideInBytes = sizeof(T);
 	}
 
-	// GPU‚ÉƒZƒbƒg
+	// GPU ã«ã‚»ãƒƒãƒˆ
 	void SetGPU()
 	{
-		// ƒfƒoƒCƒXƒRƒ“ƒeƒLƒXƒgæ“¾
-		ID3D11DeviceContext* devicecontext = nullptr;
-		devicecontext = Renderer::GetDeviceContext();
-
-		// ’¸“_ƒoƒbƒtƒ@‚ğƒZƒbƒg‚·‚é
-		unsigned int stride = sizeof(T);
-		unsigned  offset = 0;
-		devicecontext->IASetVertexBuffers(0, 1, m_VertexBuffer.GetAddressOf(), &stride, &offset);
+		if (m_IsDynamic)
+		{
+			D3D12_VERTEX_BUFFER_VIEW view{};
+			view.BufferLocation = Renderer::UploadTransient(m_Dynamic.data(), m_Dynamic.size() * sizeof(T), 16);
+			view.SizeInBytes = static_cast<UINT>(m_Dynamic.size() * sizeof(T));
+			view.StrideInBytes = sizeof(T);
+			Renderer::SetVertexBuffer(view);
+			return;
+		}
+		Renderer::SetVertexBuffer(m_View);
 	}
 
-	// ’¸“_ƒoƒbƒtƒ@‚ğ‘‚«Š·‚¦‚é
+	// é ‚ç‚¹ã‚’æ›¸ãæ›ãˆã‚‹(æ¬¡ã® SetGPU ã‹ã‚‰ã€ã“ã®é ‚ç‚¹ã§æã)
 	void Modify(const std::vector<T>& vertices)
 	{
-		//’¸“_ƒf[ƒ^‘‚«Š·‚¦
-		D3D11_MAPPED_SUBRESOURCE msr;
-		HRESULT hr = Renderer::GetDeviceContext()->Map(
-			m_VertexBuffer.Get(), 
-			0,
-			D3D11_MAP_WRITE_DISCARD, 0, &msr);
-
-		if (SUCCEEDED(hr)) {
-			memcpy(msr.pData, vertices.data(), vertices.size() * sizeof(T));
-			Renderer::GetDeviceContext()->Unmap(m_VertexBuffer.Get(), 0);
-		}
+		m_Dynamic = vertices;
+		m_IsDynamic = true;
 	}
 };

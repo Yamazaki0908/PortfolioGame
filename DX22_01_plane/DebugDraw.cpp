@@ -11,10 +11,8 @@ void DebugDraw::Init()
 		return;
 	}
 
-	// 最大数ぶんの頂点バッファを最初に 1 回だけ作っておき、
-	// 毎フレームは使った分の頂点だけを書き換える(毎フレーム作り直すと重い)
-	std::vector<VERTEX_3D> initialVertices(MaxVertexCount);
-	m_VertexBuffer.Create(initialVertices);
+	// 線の頂点は毎フレーム変わるので、GPU の速いメモリには置かない。
+	// Draw のたびに Modify で渡し、そのフレームの一時データ置き場へコピーして描く。
 	// ライトの影響を受けない、頂点の色そのままのシェーダー
 	m_Shader.Create("shader/unlitTextureVS.hlsl", "shader/unlitTexturePS.hlsl");
 	m_LineVertices.reserve(MaxVertexCount);
@@ -67,10 +65,9 @@ void DebugDraw::Draw(Camera* camera)
 	Renderer::SetWorldMatrix(&worldMatrix);
 	m_VertexBuffer.Modify(m_LineVertices);
 
-	ID3D11DeviceContext* deviceContext = Renderer::GetDeviceContext();
 	// 2 頂点ずつを 1 本の線として描く
-	deviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
 	m_Shader.SetGPU();
 	m_VertexBuffer.SetGPU();
-	deviceContext->Draw(static_cast<UINT>(m_LineVertices.size()), 0);
+	Renderer::Draw(static_cast<UINT>(m_LineVertices.size()), 0);
 }

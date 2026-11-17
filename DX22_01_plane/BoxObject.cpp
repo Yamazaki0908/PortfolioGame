@@ -117,10 +117,9 @@ void BoxObject::Draw(Camera* camera)
 	Matrix worldMatrix = Matrix::Identity;
 	Renderer::SetWorldMatrix(&worldMatrix);
 
-	ID3D11DeviceContext* deviceContext = Renderer::GetDeviceContext();
-	deviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	m_Shader.SetGPU();
 	m_VertexBuffer.SetGPU();
 	m_IndexBuffer.SetGPU();
-	deviceContext->DrawIndexed(static_cast<UINT>(m_Indices.size()), 0, 0);
+	Renderer::DrawIndexed(static_cast<UINT>(m_Indices.size()), 0, 0);
 }
