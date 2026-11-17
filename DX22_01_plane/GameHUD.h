@@ -27,6 +27,7 @@ public:
 		bool flashlightOn = true;
 		bool holdingGun = false;   // 銃を持っている(ライトは腰で消えている)
 		bool chased = false;       // 敵に追われている
+		bool showReticle = false;  // 画面の真ん中に小さな印を出す(肩越しのカメラのとき)
 	};
 
 	void Update(float deltaTime);

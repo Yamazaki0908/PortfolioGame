@@ -24,6 +24,28 @@ namespace
 		return 1.0f - std::exp(-rate * deltaTime);
 	}
 
+	constexpr float kDegToRad = 3.14159265f / 180.0f;
+
+	// キャラクターから見た向き(x = 右、y = 上、z = 前)の、左右の角度(+ = 右)と上下の角度(+ = 上)
+	void YawPitchOf(Vector3 v, float& yaw, float& pitch)
+	{
+		v.Normalize();
+		yaw = std::atan2(v.x, v.z);
+		pitch = std::asin(std::clamp(v.y, -1.0f, 1.0f));
+	}
+
+	// 向き (yaw0, pitch0) を (yaw1, pitch1) へ移す、ひとつの回転(キャラクターから見た向き、行ベクトル用)。
+	//   1. 左右に -yaw0 回して、いつもの向きを真正面にそろえる
+	//   2. 右を軸にして、上下に pitch1 - pitch0 だけ起こす
+	//   3. 左右に yaw1 回す
+	// 腕の形(手首の位置・ひじ・小物の上)を全部この 1 つの回転で回すので、形が崩れない。
+	// (角度を別々に足すやり方だと、手首の位置だけ違う量で動き、腕が伸び縮みしたりねじれたりする)
+	Matrix AimRotation(float yaw0, float pitch0, float yaw1, float pitch1)
+	{
+		// CreateRotationY(a): 前 → 右へ a。CreateRotationX(-a): 前 → 上へ a
+		return Matrix::CreateRotationY(-yaw0) * Matrix::CreateRotationX(-(pitch1 - pitch0)) * Matrix::CreateRotationY(yaw1);
+	}
+
 	PlayerAnimator::ArmPose LerpArm(const PlayerAnimator::ArmPose& a, const PlayerAnimator::ArmPose& b, float t)
 	{
 		PlayerAnimator::ArmPose result;
@@ -31,6 +53,7 @@ namespace
 		result.pole = Vector3::Lerp(a.pole, b.pole, t);
 		result.aim = Vector3::Lerp(a.aim, b.aim, t);
 		result.itemOffset = Vector3::Lerp(a.itemOffset, b.itemOffset, t);
+		result.up = Vector3::Lerp(a.up, b.up, t);
 		return result;
 	}
 }
@@ -63,6 +86,21 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_Shoulder = skeleton.FindNode("mixamorig:RightArm");
 	m_Elbow = skeleton.FindNode("mixamorig:RightForeArm");
 	m_Hand = skeleton.FindNode("mixamorig:RightHand");
+	auto findNodes = [&skeleton](std::initializer_list<const char*> names)
+	{
+		std::vector<int> found;
+		for (const char* name : names)
+		{
+			const int node = skeleton.FindNode(name);
+			if (node >= 0)
+			{
+				found.push_back(node);
+			}
+		}
+		return found;
+	};
+	m_SpineNodes = findNodes({ "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" });
+	m_HeadNodes = findNodes({ "mixamorig:Neck", "mixamorig:Head" });
 
 	// 握る形のお手本(銃を握って構えているアニメーション)
 	LoadGrip(model, folder + "Pistol Idle.fbx");
@@ -176,19 +214,112 @@ PlayerAnimator::GripFrame PlayerAnimator::MakeFlashlightGrip() const
 	return MakeGrip(m_ReferenceFistAxis, Vector3::TransformNormal(handDown, roll));
 }
 
-Matrix PlayerAnimator::ItemRotation(const Vector3& aim) const
+// =============================================================================
+// ライトをカメラの見ている所へ向ける
+//
+//   1. 照らしたい点(ワールド)を、モデルのワールド行列の逆行列でモデル空間に直す
+//   2. ライトのあたり(肩 + いつもの手首の位置)から、その点への向きを求め、
+//      キャラクターから見た左右の角度(yaw)と上下の角度(pitch)にする
+//   3. 腕が後ろに回らないよう、角度を決めた範囲に収める
+//   4. 角度の一部は上半身のひねりで受け持つ(TwistSpine。肩ごと少しそちらを向く)
+//   5. いつもの向き(flashlight.aim)からその向きへ移す「ひとつの回転」を作り、
+//      ライトの向き・手首の位置・ひじの向き・ライトの上の向きを、全部その回転で回す
+//      → 腕の形を保ったまま、肩を中心に腕ごとそちらへ向く。手首だけがねじれたりしない
+// できた形は ApplyArm で「次に近づく形」として使うので、カメラを速く回しても腕はなめらかについてくる。
+// =============================================================================
+bool PlayerAnimator::AimAngles(const SkinnedModel& model, float& yaw, float& pitch) const
 {
-	// 正面 = aim、上 = 正面とキャラクターの右に直角な向き、右 = 上 × 正面(3 本が直角になるように)
+	if (!m_Settings.lightFollowsCamera || !m_HasAimTarget)
+	{
+		return false;
+	}
+	const Matrix* shoulder = model.GetNodeGlobal(m_Shoulder);
+	if (shoulder == nullptr)
+	{
+		return false;
+	}
+
+	// ---- 1. 照らしたい点をモデル空間(センチメートル)に直す ----
+	const Vector3 targetModel = Vector3::Transform(m_AimTargetWorld, model.GetModelWorldMatrix().Invert());
+
+	// ---- 2. ライトのあたりから、その点への向き(キャラクターから見た向き) ----
+	const Vector3 from = shoulder->Translation() + ToModel(m_Settings.flashlight.hand);
+	const Vector3 toTarget = targetModel - from;
+	if (toTarget.Length() < 5.0f)
+	{
+		return false; // 近すぎると向きが定まらない
+	}
+	YawPitchOf(Vector3(toTarget.Dot(m_ModelRight), toTarget.y, toTarget.Dot(m_ModelForward)), yaw, pitch);
+
+	// ---- 3. 腕を向けられる範囲に収める ----
+	yaw = std::clamp(yaw, -m_Settings.aimYawLimitDeg * kDegToRad, m_Settings.aimYawLimitDeg * kDegToRad);
+	pitch = std::clamp(pitch, -m_Settings.aimDownLimitDeg * kDegToRad, m_Settings.aimUpLimitDeg * kDegToRad);
+	return true;
+}
+
+PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(float yaw, float pitch) const
+{
+	ArmPose pose = WithUp(m_Settings.flashlight);
+	float baseYaw = 0.0f;
+	float basePitch = 0.0f;
+	YawPitchOf(pose.aim, baseYaw, basePitch);
+
+	// ---- 5. いつもの向き → 照らしたい向き の回転で、腕の形を丸ごと回す ----
+	const Matrix rotation = AimRotation(baseYaw, basePitch, yaw, pitch);
+	pose.aim = Vector3::TransformNormal(pose.aim, rotation);
+	pose.hand = Vector3::TransformNormal(pose.hand, rotation);
+	pose.pole = Vector3::TransformNormal(pose.pole, rotation);
+	pose.up = Vector3::TransformNormal(pose.up, rotation);
+	return pose;
+}
+
+void PlayerAnimator::TwistChain(SkinnedModel& model, const std::vector<int>& nodes, float yaw, float pitch) const
+{
+	if (nodes.empty())
+	{
+		return;
+	}
+	// 骨の数で等分して、根元から先へ少しずつ回す(1 本だけ大きく曲げると折れて見える)。
+	// 上下はキャラクターの右を軸に(前 → 上へ起こす)、左右は真上を軸に回す
+	const float count = static_cast<float>(nodes.size());
+	const Quaternion step =
+		Quaternion::CreateFromAxisAngle(m_ModelRight, -pitch / count) *
+		Quaternion::CreateFromAxisAngle(Vector3(0.0f, 1.0f, 0.0f), yaw / count);
+	for (const int node : nodes)
+	{
+		model.RotateNodeInModel(node, step);
+	}
+}
+
+PlayerAnimator::ArmPose PlayerAnimator::WithUp(ArmPose pose) const
+{
+	if (pose.up.LengthSquared() < 0.0001f)
+	{
+		// 上 = 正面とキャラクターの右に直角な向き(正面が水平なら真上)
+		pose.up = pose.aim.Cross(Vector3(1.0f, 0.0f, 0.0f));
+		pose.up.Normalize();
+	}
+	return pose;
+}
+
+Matrix PlayerAnimator::ItemRotation(const Vector3& aim, const Vector3& up) const
+{
+	// 正面 = aim、上 = up を正面に直角になるように直したもの、右 = 上 × 正面(3 本が直角になるように)
 	Vector3 forward = ToModel(aim);
 	forward.Normalize();
-	Vector3 up = forward.Cross(m_ModelRight);
-	up.Normalize();
-	Vector3 right = up.Cross(forward);
+	Vector3 itemUp = ToModel(up);
+	itemUp -= forward * itemUp.Dot(forward);
+	if (itemUp.LengthSquared() < 0.000001f)
+	{
+		itemUp = forward.Cross(m_ModelRight); // up が正面と同じ向きになってしまったとき
+	}
+	itemUp.Normalize();
+	Vector3 right = itemUp.Cross(forward);
 	right.Normalize();
 	// 行ベクトルの座標: 1 行目 = 右、2 行目 = 上、3 行目 = 正面
 	return Matrix(
 		right.x, right.y, right.z, 0.0f,
-		up.x, up.y, up.z, 0.0f,
+		itemUp.x, itemUp.y, itemUp.z, 0.0f,
 		forward.x, forward.y, forward.z, 0.0f,
 		0.0f, 0.0f, 0.0f, 1.0f);
 }
@@ -198,8 +329,10 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	model.SetPlaybackRate(1.0f);
 	model.Play(m_Idle, 0.0f, true, true);
 	const bool gun = player.GetEquipment() == Player::Equipment::Gun;
-	m_CurrentArm = gun ? m_Settings.gun : m_Settings.flashlight;
+	m_CurrentArm = WithUp(gun ? m_Settings.gun : m_Settings.flashlight);
 	m_GunWeight = gun ? 1.0f : 0.0f;
+	m_LookYaw = 0.0f;
+	m_LookPitch = 0.0f;
 	m_ArmInitialized = true;
 }
 
@@ -279,7 +412,14 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 
 	// ---- 腕の形: 持っているものの形へ、少しずつ近づける(持ち替えのとき腕が動いて見える)----
 	const bool holdingGun = player.GetEquipment() == Player::Equipment::Gun;
-	const ArmPose& wanted = holdingGun ? m_Settings.gun : m_Settings.flashlight;
+	// ライトはカメラの見ている所を照らす形、銃はいつもの下げた形
+	float baseYaw = 0.0f;
+	float basePitch = 0.0f;
+	YawPitchOf(m_Settings.flashlight.aim, baseYaw, basePitch);
+	float aimYaw = baseYaw;
+	float aimPitch = basePitch;
+	const bool aiming = !holdingGun && AimAngles(model, aimYaw, aimPitch);
+	const ArmPose wanted = holdingGun ? WithUp(m_Settings.gun) : AimedFlashlightPose(aimYaw, aimPitch);
 	if (!m_ArmInitialized)
 	{
 		m_CurrentArm = wanted;
@@ -289,6 +429,22 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	const float blend = SmoothFactor(m_Settings.armBlendRate, deltaTime);
 	m_CurrentArm = LerpArm(m_CurrentArm, wanted, blend);
 	m_GunWeight += ((holdingGun ? 1.0f : 0.0f) - m_GunWeight) * blend;
+
+	// ---- 体ごとそちらを向く: 向けた角度(いつもの向きとの差)を、上半身と頭にも分ける ----
+	//   上半身(背骨): 一部をひねる・反らす。肩ごとそちらを向くので、腕は残りの角度だけ回せばよい
+	//   首と頭     : 上半身で向いた残りのほとんどを受け持ち、照らしている所を見る
+	// (左右に大きく向けたときは、Game.cpp で足ごと体の向きも変えている)
+	m_LookYaw += ((aiming ? aimYaw - baseYaw : 0.0f) - m_LookYaw) * blend;
+	m_LookPitch += ((aiming ? aimPitch - basePitch : 0.0f) - m_LookPitch) * blend;
+	if (!caught)
+	{
+		const float spineYaw = m_LookYaw * m_Settings.aimSpineYawShare;
+		const float spinePitch = m_LookPitch * m_Settings.aimSpinePitchShare;
+		TwistChain(model, m_SpineNodes, spineYaw, spinePitch); // 肩の位置が変わるので、腕の IK より先に
+		TwistChain(model, m_HeadNodes,
+			(m_LookYaw - spineYaw) * m_Settings.aimHeadShare,
+			(m_LookPitch - spinePitch) * m_Settings.aimHeadShare);
+	}
 
 	const bool grip = m_HasGrip && m_Settings.grip;
 	if (grip)
@@ -302,7 +458,7 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		m_HandInItemRotation = m_ItemInHand.Invert();
 		m_HandInItemRotation.Translation(Vector3(0.0f, 0.0f, 0.0f));
 	}
-	const Matrix itemRotation = ItemRotation(m_CurrentArm.aim);
+	const Matrix itemRotation = ItemRotation(m_CurrentArm.aim, m_CurrentArm.up);
 
 	// ---- 右腕の IK と手首の向き(倒れるアニメーションのときは使わない)----
 	if (!caught)

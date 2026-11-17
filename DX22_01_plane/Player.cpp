@@ -316,6 +316,10 @@ Vector3 Player::GetFacing() const
 
 Vector3 Player::GetFlashlightPosition() const
 {
+	if (m_HasHeldLight)
+	{
+		return m_HeldLightPosition; // 手に持ったライトのレンズ
+	}
 	// 手元: 体の高さの 75% の位置で、少し前に出す
 	return m_Transform.position +
 		Vector3(0.0f, m_CurrentHeight * 0.75f, 0.0f) +
@@ -324,6 +328,10 @@ Vector3 Player::GetFlashlightPosition() const
 
 Vector3 Player::GetFlashlightDirection() const
 {
+	if (m_HasHeldLight)
+	{
+		return m_HeldLightDirection; // 手に持ったライトの光の向き
+	}
 	// 正面より少し下向き(足元から前方の床を照らす)
 	Vector3 direction = GetFacing() + Vector3(0.0f, -0.25f, 0.0f);
 	direction.Normalize();

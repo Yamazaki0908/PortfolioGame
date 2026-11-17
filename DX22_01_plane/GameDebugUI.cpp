@@ -197,6 +197,21 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 		ImGui::SliderFloat(u8"ねじれを前腕で受け持つ割合", &settings.forearmTwistShare, 0.0f, 1.0f);
 		// ライトは丸い棒なので、ライトの軸のまわりに手を回しても見た目は変わらない。腕が自然に見える角度を探す
 		ImGui::SliderFloat(u8"ライトを握る手の回し方(度)", &settings.flashlightRoll, -180.0f, 180.0f);
+
+		// ライトをカメラの見ている所(画面の真ん中)へ向ける
+		if (ImGui::CollapsingHeader(u8"ライトをカメラに向ける", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox(u8"カメラの見ている所を照らす", &settings.lightFollowsCamera);
+			ImGui::SliderFloat(u8"左右に向けられる角度", &settings.aimYawLimitDeg, 10.0f, 90.0f);
+			ImGui::SliderFloat(u8"上に向けられる角度", &settings.aimUpLimitDeg, 0.0f, 80.0f);
+			ImGui::SliderFloat(u8"下に向けられる角度", &settings.aimDownLimitDeg, 0.0f, 80.0f);
+			// 向けた角度のうち、上半身のひねりで受け持つ割合(残りは腕で回す)
+			ImGui::SliderFloat(u8"上半身で受け持つ割合(左右)", &settings.aimSpineYawShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"上半身で受け持つ割合(上下)", &settings.aimSpinePitchShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"残りを頭で向く割合", &settings.aimHeadShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"体ごと向き直る角度", &settings.bodyTurnStartDeg, 0.0f, 90.0f);
+			ImGui::SliderFloat(u8"体が向き直る速さ", &settings.bodyTurnRate, 1.0f, 20.0f);
+		}
 	}
 	ImGui::End();
 }

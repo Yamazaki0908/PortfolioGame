@@ -102,9 +102,18 @@ public:
 	// 点けると周りが見えるが、敵からも見つかりやすくなる。銃を持っている間は消えている。
 	bool IsFlashlightOn() const { return m_Equipment == Equipment::Flashlight && m_FlashlightOn; }
 	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
-	// 手元の位置(しゃがむと一緒に下がる)と、向いている方向から少し下を照らす向き
+	// ライトの位置と向き。3D モデルの手に持ったライトがあれば、そのレンズの位置と光の向き
+	// (SetHeldLight で毎フレーム受け取る)。なければ、体の手元から正面の少し下を照らす向き。
+	// 敵の判定(光が見えるか)もこれを使うので、画面の光と判定がずれない。
 	DirectX::SimpleMath::Vector3 GetFlashlightPosition() const;
 	DirectX::SimpleMath::Vector3 GetFlashlightDirection() const;
+	void SetHeldLight(const DirectX::SimpleMath::Vector3& lensPosition, const DirectX::SimpleMath::Vector3& beamDirection)
+	{
+		m_HeldLightPosition = lensPosition;
+		m_HeldLightDirection = beamDirection;
+		m_HasHeldLight = true;
+	}
+	void ClearHeldLight() { m_HasHeldLight = false; }
 
 	// 体のカプセル(動きの状態で色が変わる)と、向いている方向の線を描く
 	void AddDebugShapes(DebugDraw& debugDraw) const;
@@ -138,6 +147,9 @@ private:
 	bool m_InputEnabled = true;
 	bool m_HasMoveInput = false;
 	bool m_FlashlightOn = true; // 最初は点けた状態で始まる
+	DirectX::SimpleMath::Vector3 m_HeldLightPosition{ 0.0f, 0.0f, 0.0f }; // 手に持ったライトのレンズ
+	DirectX::SimpleMath::Vector3 m_HeldLightDirection{ 0.0f, 0.0f, 1.0f }; // 手に持ったライトの光の向き
+	bool m_HasHeldLight = false;
 	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
 	MoveState m_MoveState = MoveState::Idle;
 };
