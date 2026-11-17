@@ -140,6 +140,30 @@ void SceneLighting::SetFlashConeAngles(
 		std::cos(DirectX::XMConvertToRadians(innerDegrees));
 }
 
+void SceneLighting::SetFlashShadow(const DirectX::SimpleMath::Matrix& viewProjection, float normalOffset)
+{
+	// ほかの行列と同じく、シェーダーの mul の向きに合わせて転置して送る
+	m_Data.flashViewProjection = viewProjection.Transpose();
+	m_Data.shadowParams = DirectX::XMFLOAT4(1.0f, normalOffset, 1.0f / static_cast<float>(Renderer::kShadowMapSize), 0.0f);
+}
+
+void SceneLighting::DisableFlashShadow()
+{
+	m_Data.shadowParams.x = 0.0f;
+}
+
+Vector3 SceneLighting::GetFlashPosition() const
+{
+	return Vector3(m_Data.flashPosition.x, m_Data.flashPosition.y, m_Data.flashPosition.z);
+}
+
+Vector3 SceneLighting::GetFlashDirection() const
+{
+	Vector3 direction(m_Data.flashDirection.x, m_Data.flashDirection.y, m_Data.flashDirection.z);
+	direction.Normalize();
+	return direction;
+}
+
 void SceneLighting::SetFlashEnabled(bool enabled)
 {
 	// 消すときは色を 0(黒)にする。シェーダー側は何も変えずに「光が足されない」状態になる。

@@ -32,6 +32,16 @@ public:
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
 
+	// ---- 懐中電灯の影 ----
+	// viewProjection: ライトから見たビュー × プロジェクション(影の画像を描いたときと同じもの)
+	// normalOffset: 調べる点を面の外側へずらす距離(m)。ずらさないと光の当たる面に、しま模様の影が出る
+	void SetFlashShadow(const DirectX::SimpleMath::Matrix& viewProjection, float normalOffset);
+	void DisableFlashShadow(); // 影の画像を描かなかったフレームは、影を調べない
+	DirectX::SimpleMath::Vector3 GetFlashPosition() const;
+	DirectX::SimpleMath::Vector3 GetFlashDirection() const;
+	float GetFlashRange() const { return m_Data.flashParams.x; }
+	float GetFlashOuterCos() const { return m_Data.flashParams.y; } // 外側の角度の cos
+
 	// ---- CPU 側の明るさ計算(敵の知覚で使う) ----
 	// シェーダー(shader/modelLighting.hlsli の GetModelBrightness)と同じ式で、
 	// position がどれくらい明るいかを返す(RGB を輝度 1 つにまとめた値)。
@@ -62,6 +72,10 @@ private:
 		// x = 届く距離、y = 外側の角度の cos、z = 内側の角度の cos
 		// (シェーダーで毎回角度を計算しなくて済むように、cos にしてから送る)
 		DirectX::XMFLOAT4 flashParams{ 80.0f, 0.75f, 0.93f, 0.0f };
+		// 影: ワールド座標 → 影の画像の座標(転置して送る)
+		DirectX::XMFLOAT4X4 flashViewProjection{};
+		// x = 影を使うか(1 / 0)、y = 面の外側へずらす距離(m)、z = 影の画像の 1 ピクセルの大きさ(1 / 大きさ)
+		DirectX::XMFLOAT4 shadowParams{ 0.0f, 0.03f, 1.0f / 2048.0f, 0.0f };
 	};
 
 	static_assert(sizeof(LightData) % 16 == 0,

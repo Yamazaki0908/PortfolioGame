@@ -127,6 +127,11 @@ bool Game::Init()
 	{
 		return false;
 	}
+	// 懐中電灯の光の筋。作れなくてもゲームは遊べるので、失敗しても続ける
+	if (!m_VolumetricLight.Init())
+	{
+		OutputDebugStringA("VolumetricLight initialization failed\n");
+	}
 
 	// ImGui初期化。Win32は入力、DX12は描画を担当する。
 	// フォントの画像は Renderer のテクスチャ用ディスクリプタヒープの 0 番に置いてもらう
@@ -429,19 +434,11 @@ void Game::Draw()
 			break;
 		}
 
-		// デバッグ画面(F1 で表示・非表示)
+		// デバッグ画面(F1 で表示・非表示)。
+		// 「デバッグ」ウィンドウ 1 つにまとめ、中身はタブで切り替える(タブの並び = ここで呼ぶ順)
 		if (m_ShowDebug)
 		{
-			m_DebugUI.Draw();
-			if (m_Player != nullptr)
-			{
-				m_DebugUI.DrawPlayer(
-					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
-			}
-			if (m_Enemy != nullptr)
-			{
-				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
-			}
+			m_DebugUI.BeginPanel();
 
 			GameDebugUI::StageInfo stageInfo;
 			stageInfo.stateName = GetStateName();
@@ -450,7 +447,20 @@ void Game::Draw()
 			stageInfo.cutCount = m_CameraDirector.GetCutCount();
 			stageInfo.keys = m_Keys;
 			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo, m_ThirdPerson.GetSettings());
+			if (m_Player != nullptr)
+			{
+				m_DebugUI.DrawPlayer(
+					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings());
+			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
+			if (m_Enemy != nullptr)
+			{
+				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
+			}
+			m_DebugUI.Draw(); // カメラ・形状
+
+			m_DebugUI.EndPanel();
 			if (warp >= 0 && m_State == State::Playing)
 			{
 				m_PendingWarp = warp; // 次の Update でワープする
@@ -458,8 +468,14 @@ void Game::Draw()
 		}
 	}
 
+	// 懐中電灯の影: 先にライトから見たシーンの深度を影の画像に描いておく(部屋を描くときに使う)
+	m_FlashlightShadow.Render(m_Scene, m_Camera, m_Lighting);
+
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
+
+	// 懐中電灯の光の筋。部屋やキャラクターを描き終えた深度(壁までの距離)を読むので、シーンの後に描く
+	m_VolumetricLight.Draw(m_Camera, m_Lighting);
 
 	// デバッグ描画
 	m_DebugDraw.BeginFrame();

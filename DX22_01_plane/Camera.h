@@ -13,6 +13,7 @@ private:
 
 	DirectX::SimpleMath::Vector3	m_Target{};
 	DirectX::SimpleMath::Matrix		m_ViewMatrix{};
+	DirectX::SimpleMath::Matrix		m_ProjectionMatrix{};
 
 public:
 	void Init();
@@ -23,5 +24,9 @@ public:
 		const DirectX::SimpleMath::Vector3& position,
 		const DirectX::SimpleMath::Vector3& target);
 	void SetCamera();
+	// 最後に SetCamera で作ったビュー行列とプロジェクション行列
+	// (画面全体に重ねる効果で、画面の点をワールド座標に戻すときに使う)
+	const DirectX::SimpleMath::Matrix& GetViewMatrix() const { return m_ViewMatrix; }
+	const DirectX::SimpleMath::Matrix& GetProjectionMatrix() const { return m_ProjectionMatrix; }
 	void Uninit();
 };

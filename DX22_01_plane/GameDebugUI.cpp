@@ -113,12 +113,48 @@ bool GameDebugUI::LoadJapaneseFont(float size)
 	return false;
 }
 
-// ステージのデバッグウィンドウ: ゲームの状態、部屋のカメラ、鍵、部屋へのワープ
+// =============================================================================
+// 「デバッグ」ウィンドウ(1 つだけ)と、その中のタブ
+//
+// 前はウィンドウを機能ごとに 8 つ出していたが、画面に散らばって邪魔なので 1 つにまとめた。
+// 画面の左に縦長に置き、上のタブで中身を切り替える。位置と大きさはドラッグで変えられる。
+// =============================================================================
+void GameDebugUI::BeginPanel()
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	// 左上の部屋の名前・目標の表示と重ならないよう、その下から画面の下の近くまで
+	ImGui::SetNextWindowPos(ImVec2(10.0f, 125.0f), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2(440.0f, (std::max)(io.DisplaySize.y - 140.0f, 300.0f)), ImGuiCond_FirstUseEver);
+	const bool visible = ImGui::Begin(u8"デバッグ###DebugPanel");
+	// ウィンドウが折りたたまれているときは、タブの並びも開かない(Begin を呼んだら End は必ず呼ぶ)
+	m_PanelOpen = visible && ImGui::BeginTabBar("##DebugTabs", ImGuiTabBarFlags_FittingPolicyScroll);
+}
+
+void GameDebugUI::EndPanel()
+{
+	if (m_PanelOpen)
+	{
+		ImGui::EndTabBar();
+	}
+	ImGui::End();
+	m_PanelOpen = false;
+}
+
+bool GameDebugUI::BeginTab(const char* label)
+{
+	return m_PanelOpen && ImGui::BeginTabItem(label);
+}
+
+void GameDebugUI::EndTab()
+{
+	ImGui::EndTabItem();
+}
+
+// ステージのタブ: ゲームの状態、部屋のカメラ、鍵、部屋へのワープ
 int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera)
 {
 	int warp = -1;
-	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(u8"ステージ###Stage"))
+	if (BeginTab(u8"ステージ"))
 	{
 		const auto& shots = stage.GetShots();
 		ImGui::Text(u8"ゲームの状態: %s", info.stateName);
@@ -161,17 +197,46 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			ImGui::SliderFloat(u8"戻る速さ", &camera.autoFollowRate, 0.1f, 6.0f);
 			ImGui::SliderFloat(u8"壁から離す距離", &camera.wallMargin, 0.0f, 0.8f);
 		}
+		EndTab();
 	}
-	ImGui::End();
 	return warp;
 }
 
-// 持ち物のデバッグウィンドウ: 腕の形と、手に持つ小物の位置を遊びながら調整する。
+// 光と影のタブ: 部屋の明るさ・懐中電灯の形・影・光の筋を、遊びながら調整する
+void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow)
+{
+	if (BeginTab(u8"光と影"))
+	{
+		DrawLightingSettings();
+
+		ImGui::SeparatorText(u8"影");
+		ImGui::Checkbox(u8"影を出す", &shadow.enabled);
+		// しま模様の影(シャドウアクネ)が出たら大きく、影が物から浮いて見えたら小さくする
+		ImGui::SliderFloat(u8"面からずらす距離(m)", &shadow.normalOffset, 0.0f, 0.15f);
+		ImGui::SliderFloat(u8"影を調べる距離(m)", &shadow.farPlane, 2.0f, 80.0f);
+
+		ImGui::SeparatorText(u8"光の筋");
+		ImGui::Checkbox(u8"光の筋を出す", &settings.enabled);
+		// 上げると筋がはっきりし、部屋全体がほこりっぽくもやっとする
+		ImGui::SliderFloat(u8"空気の濃さ", &settings.density, 0.0f, 2.0f);
+		ImGui::SliderFloat(u8"明るさ", &settings.intensity, 0.0f, 1.5f);
+		// 大きいほど、ライトの方を見たときだけ明るく、横から見ると淡くなる
+		ImGui::SliderFloat(u8"前方散乱", &settings.forwardScatter, 0.0f, 0.95f);
+		// 大きいほど、円すいの芯だけが細い筋に見える
+		ImGui::SliderFloat(u8"筋の絞り", &settings.beamSharpness, 0.5f, 8.0f);
+		ImGui::SliderFloat(u8"弱まる距離(m)", &settings.falloffDistance, 0.5f, 15.0f);
+		ImGui::SliderFloat(u8"調べる距離(m)", &settings.maxDistance, 2.0f, 60.0f);
+		// 多いほどなめらかで重い
+		ImGui::SliderInt(u8"歩数", &settings.steps, 4, 128);
+		EndTab();
+	}
+}
+
+// 持ち物のタブ: 腕の形と、手に持つ小物の位置を遊びながら調整する。
 // 値はキャラクターから見た向き(x = 右、y = 上、z = 前)、単位は cm。
 void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 {
-	ImGui::SetNextWindowSize(ImVec2(380.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(u8"持ち物###HeldItems"))
+	if (BeginTab(u8"持ち物"))
 	{
 		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
 		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm)
@@ -212,16 +277,15 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 			ImGui::SliderFloat(u8"体ごと向き直る角度", &settings.bodyTurnStartDeg, 0.0f, 90.0f);
 			ImGui::SliderFloat(u8"体が向き直る速さ", &settings.bodyTurnRate, 1.0f, 20.0f);
 		}
+		EndTab();
 	}
-	ImGui::End();
 }
 
-// 敵のデバッグウィンドウ。
+// 敵のタブ。
 // 上から「今の状態」→「見えているもの(知覚)」→「状態遷移の履歴」→「調整用の数値」の順。
 void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 {
-	ImGui::SetNextWindowSize(ImVec2(440.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(u8"敵###Enemy"))
+	if (BeginTab(u8"敵"))
 	{
 		// ---- 今の状態と警戒度 ----
 		ImGui::Text(u8"状態: %s(%.1f 秒)  移動: %s",
@@ -348,14 +412,14 @@ void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 			ImGui::SameLine();
 			ImGui::Checkbox(u8"ウェイポイント", &m_EnemyView.showWaypoints);
 		}
+		EndTab();
 	}
-	ImGui::End();
 }
 
+// プレイヤーのタブ: 今の状態と、移動の数値・表示の切り替え
 void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 {
-	ImGui::SetNextWindowSize(ImVec2(400.0f, 0.0f), ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(u8"プレイヤー###Player"))
+	if (BeginTab(u8"プレイヤー"))
 	{
 		ImGui::TextUnformatted(u8"WASD / 矢印: 移動  Shift: 走る  C: しゃがむ  F: 懐中電灯");
 
@@ -406,33 +470,51 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 			ImGui::Checkbox(u8"当たり判定の箱", &m_PlayerView.showColliders);
 			ImGui::Checkbox(u8"正面のレイ", &m_PlayerView.showForwardRay);
 		}
+		EndTab();
 	}
-	ImGui::End();
 }
 
+// カメラのタブ(手動で置く)と、形状のタブ(デバッグ用の線の形を試す)
 void GameDebugUI::Draw()
 {
-	ImGui::SetNextWindowSize(ImVec2(360.0f, 0.0f), ImGuiCond_FirstUseEver);
-	ImGui::Begin(u8"デバッグ形状###Debug Draw");
-	ImGui::Checkbox(u8"表示する", &m_DebugDraw.enabled);
+	if (BeginTab(u8"カメラ"))
+	{
+		ImGui::Checkbox(u8"カメラを手動で動かす", &m_CameraSettings.editPose);
 
-	ImGui::TextUnformatted(u8"球");
-	ImGui::DragFloat3(u8"位置##Sphere", &m_DebugDraw.spherePosition.x, 0.1f);
-	ImGui::DragFloat(u8"半径##Sphere", &m_DebugDraw.sphereRadius, 0.1f, 0.01f, 20.0f);
+		if (m_CameraSettings.editPose)
+		{
+			ImGui::DragFloat3(u8"位置##Camera", m_CameraSettings.position, 0.1f);
+			ImGui::DragFloat3(u8"注視点", m_CameraSettings.target, 0.1f);
+		}
+		EndTab();
+	}
 
-	ImGui::TextUnformatted(u8"コーン");
-	ImGui::DragFloat3(u8"頂点##Cone", &m_DebugDraw.coneApex.x, 0.1f);
-	ImGui::DragFloat3(u8"向き##Cone", &m_DebugDraw.coneDirection.x, 0.1f);
-	ImGui::DragFloat(u8"高さ##Cone", &m_DebugDraw.coneHeight, 0.1f, 0.01f, 30.0f);
-	ImGui::DragFloat(u8"半径##Cone", &m_DebugDraw.coneRadius, 0.1f, 0.01f, 20.0f);
+	if (BeginTab(u8"形状"))
+	{
+		ImGui::Checkbox(u8"表示する", &m_DebugDraw.enabled);
 
-	ImGui::TextUnformatted(u8"カプセル");
-	ImGui::DragFloat3(u8"始点##Capsule", &m_DebugDraw.capsuleStart.x, 0.1f);
-	ImGui::DragFloat3(u8"終点##Capsule", &m_DebugDraw.capsuleEnd.x, 0.1f);
-	ImGui::DragFloat(u8"半径##Capsule", &m_DebugDraw.capsuleRadius, 0.1f, 0.01f, 20.0f);
-	ImGui::End();
+		ImGui::TextUnformatted(u8"球");
+		ImGui::DragFloat3(u8"位置##Sphere", &m_DebugDraw.spherePosition.x, 0.1f);
+		ImGui::DragFloat(u8"半径##Sphere", &m_DebugDraw.sphereRadius, 0.1f, 0.01f, 20.0f);
 
-	if (ImGui::Begin(u8"ライティング###Lighting"))
+		ImGui::TextUnformatted(u8"コーン");
+		ImGui::DragFloat3(u8"頂点##Cone", &m_DebugDraw.coneApex.x, 0.1f);
+		ImGui::DragFloat3(u8"向き##Cone", &m_DebugDraw.coneDirection.x, 0.1f);
+		ImGui::DragFloat(u8"高さ##Cone", &m_DebugDraw.coneHeight, 0.1f, 0.01f, 30.0f);
+		ImGui::DragFloat(u8"半径##Cone", &m_DebugDraw.coneRadius, 0.1f, 0.01f, 20.0f);
+
+		ImGui::TextUnformatted(u8"カプセル");
+		ImGui::DragFloat3(u8"始点##Capsule", &m_DebugDraw.capsuleStart.x, 0.1f);
+		ImGui::DragFloat3(u8"終点##Capsule", &m_DebugDraw.capsuleEnd.x, 0.1f);
+		ImGui::DragFloat(u8"半径##Capsule", &m_DebugDraw.capsuleRadius, 0.1f, 0.01f, 20.0f);
+		EndTab();
+	}
+}
+
+// 「光と影」タブの最初に出す、部屋の明るさと懐中電灯の設定(Game::UpdateLighting がこの値を使う)
+void GameDebugUI::DrawLightingSettings()
+{
+	if (ImGui::CollapsingHeader(u8"明るさと懐中電灯###Lighting", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		ImGui::DragFloat3(u8"平行光の向き", m_Lighting.direction, 0.005f);
 		ImGui::ColorEdit3(u8"平行光の色", m_Lighting.color);
@@ -457,17 +539,4 @@ void GameDebugUI::Draw()
 		ImGui::Checkbox(u8"カメラに付ける", &m_Lighting.flashFollowCamera);
 		ImGui::Checkbox(u8"懐中電灯を使う", &m_Lighting.flashEnabled);
 	}
-	ImGui::End();
-
-	if (ImGui::Begin(u8"カメラ###Camera Debug"))
-	{
-		ImGui::Checkbox(u8"カメラを手動で動かす", &m_CameraSettings.editPose);
-
-		if (m_CameraSettings.editPose)
-		{
-			ImGui::DragFloat3(u8"位置##Camera", m_CameraSettings.position, 0.1f);
-			ImGui::DragFloat3(u8"注視点", m_CameraSettings.target, 0.1f);
-		}
-	}
-	ImGui::End();
 }

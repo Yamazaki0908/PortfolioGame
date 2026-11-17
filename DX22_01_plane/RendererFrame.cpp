@@ -38,10 +38,10 @@ void Renderer::DrawStart()
 	// ---- 3. バックバッファを「描き込み用」にする ----
 	Transition(m_BackBuffers[m_FrameIndex].Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-	D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_RtvHeap->GetCPUDescriptorHandleForHeapStart();
-	rtv.ptr += static_cast<SIZE_T>(m_FrameIndex) * m_RtvDescriptorSize;
-	const D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
+	const D3D12_CPU_DESCRIPTOR_HANDLE rtv = GetMainRtv();
+	const D3D12_CPU_DESCRIPTOR_HANDLE dsv = GetDsv(kMainDsvIndex);
 	m_CommandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+	m_InShadowPass = false;
 
 	// ---- 4. 塗りつぶす(ウィンドウ全体。縦横比が違うときの黒帯もここで黒になる) ----
 	const float clearColor[4] = { 0.015f, 0.02f, 0.035f, 1.0f };
@@ -64,7 +64,10 @@ void Renderer::DrawStart()
 	{
 		m_VSConstants[i] = 0;
 	}
-	m_PSConstants = 0;
+	for (UINT i = 0; i < kPSConstantSlots; ++i)
+	{
+		m_PSConstants[i] = 0;
+	}
 	// 行列は、まだ何も設定されていないときのために単位行列にしておく
 	Matrix identity = Matrix::Identity;
 	SetWorldMatrix(&identity);
@@ -80,6 +83,8 @@ void Renderer::DrawEnd()
 	}
 
 	// ---- 1. バックバッファを「表示用」に戻して、記録を終える ----
+	EndShadowPass(); // 影の画像へ描いたままなら、読む用に戻す
+	EndDepthRead();  // 読む用のままだと、次のフレームで深度を消せない
 	Transition(m_BackBuffers[m_FrameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 	m_CommandList->Close();
 	m_Recording = false;
@@ -117,6 +122,84 @@ void Renderer::SetDepthEnable(bool enable)
 {
 	// DirectX 11 のときと同じく、false でも深度の判定はして、書き込みだけしない
 	m_CurrentDepthWrite = enable;
+}
+
+void Renderer::SetDepthTest(bool enable)
+{
+	m_CurrentDepthTest = enable;
+}
+
+// 深度バッファの使い方を切り替える。
+// 「深度の判定に使う(読むだけ)」と「シェーダーで読む」は同時にできるので、両方の状態にしておく。
+// こうすると、深度バッファを描画先に付けたままでも、デバッグレイヤーに怒られない。
+void Renderer::BeginDepthRead()
+{
+	if (!m_Recording || m_DepthReading || !m_DepthBuffer)
+	{
+		return;
+	}
+	Transition(m_DepthBuffer.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE,
+		D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	m_DepthReading = true;
+}
+
+// =============================================================================
+// 影の画像へ描く(シャドウマップ)
+//
+//   1. 影の画像を「読む用」から「描き込み用」へ(バリア)
+//   2. 描き先を影の画像だけにする(色の画像はなし)、深度を 1 で消す、ビューポートを画像の大きさに
+//   3. ビュー・プロジェクション行列をライトのものにして、カメラの行列で上書きされないようにする
+//   (この間の Draw は、ピクセルシェーダーなしの PSO で深度だけを書く)
+// =============================================================================
+void Renderer::BeginShadowPass(const Matrix& lightView, const Matrix& lightProjection)
+{
+	if (!m_Recording || m_InShadowPass || !m_ShadowMap)
+	{
+		return;
+	}
+	Transition(m_ShadowMap.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+	const D3D12_CPU_DESCRIPTOR_HANDLE dsv = GetDsv(kShadowDsvIndex);
+	m_CommandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+	m_CommandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+	D3D12_VIEWPORT viewport{};
+	viewport.Width = static_cast<float>(kShadowMapSize);
+	viewport.Height = static_cast<float>(kShadowMapSize);
+	viewport.MaxDepth = 1.0f;
+	const D3D12_RECT scissor{ 0, 0, static_cast<LONG>(kShadowMapSize), static_cast<LONG>(kShadowMapSize) };
+	m_CommandList->RSSetViewports(1, &viewport);
+	m_CommandList->RSSetScissorRects(1, &scissor);
+
+	// 先に行列を入れてから「影を描いている」にする(この後の SetViewMatrix などは無視される)
+	SetViewMatrix(const_cast<Matrix*>(&lightView));
+	SetProjectionMatrix(const_cast<Matrix*>(&lightProjection));
+	m_InShadowPass = true;
+}
+
+void Renderer::EndShadowPass()
+{
+	if (!m_Recording || !m_InShadowPass)
+	{
+		return;
+	}
+	m_InShadowPass = false;
+	Transition(m_ShadowMap.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	const D3D12_CPU_DESCRIPTOR_HANDLE rtv = GetMainRtv();
+	const D3D12_CPU_DESCRIPTOR_HANDLE dsv = GetDsv(kMainDsvIndex);
+	m_CommandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+	m_CommandList->RSSetViewports(1, &m_Viewport);
+	m_CommandList->RSSetScissorRects(1, &m_ScissorRect);
+}
+
+void Renderer::EndDepthRead()
+{
+	if (!m_Recording || !m_DepthReading)
+	{
+		return;
+	}
+	Transition(m_DepthBuffer.Get(), D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+		D3D12_RESOURCE_STATE_DEPTH_WRITE);
+	m_DepthReading = false;
 }
 
 void Renderer::SetATCEnable(bool enable)
@@ -175,8 +258,8 @@ void Renderer::SetVSConstants(UINT slot, const void* data, UINT size)
 
 void Renderer::SetPSConstants(UINT slot, const void* data, UINT size)
 {
-	if (slot != 0 || !m_Recording) return;
-	m_PSConstants = UploadTransient(data, size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+	if (slot >= kPSConstantSlots || !m_Recording) return;
+	m_PSConstants[slot] = UploadTransient(data, size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
 }
 
 // =============================================================================
@@ -206,12 +289,14 @@ void Renderer::SetWorldMatrix(Matrix* worldMatrix)
 
 void Renderer::SetViewMatrix(Matrix* viewMatrix)
 {
+	if (m_InShadowPass) return; // 影を描いている間は、ライトの行列のまま
 	Matrix view = viewMatrix->Transpose();
 	SetVSConstants(1, &view, sizeof(view));
 }
 
 void Renderer::SetProjectionMatrix(Matrix* projectionMatrix)
 {
+	if (m_InShadowPass) return; // 影を描いている間は、ライトの行列のまま
 	Matrix projection = projectionMatrix->Transpose();
 	SetVSConstants(2, &projection, sizeof(projection));
 }
@@ -271,8 +356,20 @@ ID3D12PipelineState* Renderer::GetPipelineState()
 	key.vertexShader = m_CurrentVS->id;
 	key.pixelShader = m_CurrentPS->id;
 	key.blend = static_cast<uint8_t>(m_CurrentBlend);
-	key.depthWrite = m_CurrentDepthWrite ? 1 : 0;
+	// 深度の判定をしないときは書き込みもしない(深度バッファが読む用になっていることがあるため)
+	key.depthTest = m_CurrentDepthTest ? 1 : 0;
+	key.depthWrite = (m_CurrentDepthWrite && m_CurrentDepthTest) ? 1 : 0;
 	key.topologyType = static_cast<uint8_t>(ToTopologyType(m_CurrentTopology));
+	if (m_InShadowPass)
+	{
+		// 影の画像には深度だけを描く。ピクセルシェーダー・ブレンドは使わないので、鍵からも外して
+		// 同じ頂点シェーダーのものは 1 つの PSO を使い回す
+		key.shadowPass = 1;
+		key.pixelShader = 0;
+		key.blend = BS_NONE;
+		key.depthTest = 1;
+		key.depthWrite = 1;
+	}
 
 	auto found = m_Pipelines.find(key);
 	if (found != m_Pipelines.end())
@@ -299,8 +396,8 @@ ID3D12PipelineState* Renderer::GetPipelineState()
 	desc.RasterizerState.DepthClipEnable = TRUE;
 
 	// 深度: 手前のものだけ描く。書き込むかどうかは SetDepthEnable で決める
-	desc.DepthStencilState.DepthEnable = TRUE;
-	desc.DepthStencilState.DepthWriteMask = m_CurrentDepthWrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+	desc.DepthStencilState.DepthEnable = key.depthTest ? TRUE : FALSE;
+	desc.DepthStencilState.DepthWriteMask = key.depthWrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
 	desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
 	desc.DepthStencilState.StencilEnable = FALSE;
 
@@ -309,6 +406,21 @@ ID3D12PipelineState* Renderer::GetPipelineState()
 	desc.RTVFormats[0] = kBackBufferFormat;
 	desc.DSVFormat = kDepthFormat;
 	desc.SampleDesc.Count = 1;
+
+	if (key.shadowPass)
+	{
+		// 影の画像用: 色の画像なし、ピクセルシェーダーなし。
+		// 深度を少し奥へずらして書く(デプスバイアス)。ずらさないと、光の当たっている面が
+		// 自分の影と深度がほぼ同じになり、しま模様の影(シャドウアクネ)が出る。
+		// 斜めの面ほど深度の誤差が大きいので、傾きに比例した分(SlopeScaled)も足す
+		desc.PS = {};
+		desc.BlendState.RenderTarget[0] = MakeBlend(BS_NONE);
+		desc.NumRenderTargets = 0;
+		desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+		desc.RasterizerState.DepthBias = 1000;
+		desc.RasterizerState.SlopeScaledDepthBias = 2.0f;
+		desc.RasterizerState.DepthBiasClamp = 0.0f;
+	}
 
 	ComPtr<ID3D12PipelineState> pipeline;
 	if (FAILED(m_Device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline))))
@@ -352,11 +464,17 @@ bool Renderer::ApplyDrawState()
 			m_CommandList->SetGraphicsRootConstantBufferView(RootVS_B0 + i, m_VSConstants[i]);
 		}
 	}
-	if (m_PSConstants != 0)
+	if (m_PSConstants[0] != 0)
 	{
-		m_CommandList->SetGraphicsRootConstantBufferView(RootPS_B0, m_PSConstants);
+		m_CommandList->SetGraphicsRootConstantBufferView(RootPS_B0, m_PSConstants[0]);
+	}
+	if (m_PSConstants[1] != 0)
+	{
+		m_CommandList->SetGraphicsRootConstantBufferView(RootPS_B1, m_PSConstants[1]);
 	}
 	m_CommandList->SetGraphicsRootDescriptorTable(RootPS_T0, m_CurrentTexture);
+	// 影の画像。影を描いている間はその画像自体が描き込み用なので、代わりに白い画像を渡しておく
+	m_CommandList->SetGraphicsRootDescriptorTable(RootPS_T1, m_InShadowPass ? m_WhiteTexture->gpuHandle : m_ShadowSrv);
 	m_CommandList->IASetVertexBuffers(0, 1, &m_CurrentVertexBuffer);
 	return true;
 }

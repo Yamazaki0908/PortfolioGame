@@ -9,6 +9,8 @@
 #include "PlayerAnimator.h"
 #include "Scene.h"
 #include "SceneLighting.h"
+#include "FlashlightShadow.h"
+#include "VolumetricLight.h"
 #include "Collision.h"
 #include "Stage.h"
 #include "WaypointGraph.h"
@@ -43,6 +45,8 @@ private:
 
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	SceneLighting m_Lighting;
+	VolumetricLight m_VolumetricLight; // 懐中電灯の光の筋
+	FlashlightShadow m_FlashlightShadow; // 懐中電灯の影(シャドウマップ)
 	Scene m_Scene;
 
 	// デバッグ描画
