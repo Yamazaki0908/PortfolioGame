@@ -20,7 +20,8 @@ class SkinnedModel;
 // 2. 右腕: 持っているものに合わせて、IK で腕の形を作る(アニメーションの上から差し替える)
 //    - ライト: ひじを脇に下ろして曲げ、手は体の前。走るときは手を体に引きつける。
 //      アニメーションの腕の振りを少し残して、歩き・走りに合わせて揺らす
-//    - 銃: 下に向けて持つ
+//    - 銃: 両手で握り、おなかの前で銃口を斜め下前へ向ける(低い構え)。
+//      左手は、お手本の両手持ちの左手を銃に対して同じ所に置く(SupportGunWithLeftHand)
 //    - 銃を構えているとき: IK は使わず、構えのアニメーションの両手持ちのまま。
 //      上半身をひねって、銃口を画面の真ん中に見えている所へ向ける
 //    持ち替えたときは、腕の形をなめらかに次の形へ動かす。
@@ -75,8 +76,25 @@ public:
 		float lightSwingWalk = 0.25f;
 		float lightSwingRun = 0.5f;
 		float runAimYawLimitDeg = 25.0f; // 走っているとき、ライトを左右に向けられる角度(走る先を照らす)
-		// 銃: 腕を下ろし、手は太ももより少し前・少し外。銃口を斜め下前に向けて持つ
-		ArmPose gun{ { 8.0f, -38.0f, 24.0f }, { 0.6f, -0.2f, -1.0f }, { 0.0f, -0.55f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+		// 銃(構えていないとき): 両手で握り、おなかの前で銃口を斜め下前へ向ける。
+		// いつでも撃てる低い構えのまま、身構えて歩く
+		ArmPose gun{ { -9.0f, -30.0f, 26.0f }, { 0.6f, -0.6f, -0.5f }, { -0.15f, -0.7f, 0.7f }, { 0.0f, 0.0f, 0.0f } };
+		// 銃(走る): 銃を体に引きつけ、銃口をもっと下へ
+		ArmPose gunRun{ { -8.0f, -28.0f, 21.0f }, { 0.6f, -0.5f, -0.6f }, { -0.1f, -0.8f, 0.6f }, { 0.0f, 0.0f, 0.0f } };
+		// しゃがんでいるときに、銃を持つ手をずらす量(肩から見て、cm)。しゃがみは肩が低いので、
+		// そのままだと銃が床の近くまで下がる。上げて体に引き寄せる
+		DirectX::SimpleMath::Vector3 gunCrouchOffset{ 0.0f, 12.0f, -4.0f };
+		// 構えていないときも、左手を銃に添える(お手本の両手持ちの左手を、銃に対して同じ所に置く)
+		bool gunTwoHanded = true;
+		DirectX::SimpleMath::Vector3 gunLeftPole{ -0.7f, -0.6f, -0.3f }; // 左ひじを向ける方向(外・下・少し後ろ)
+		// お手本の左手は、右手の下に手のひらを上にして添える持ち方(ティーカップ持ち)。
+		// 銃身の軸のまわりに回して、右手を横から包む持ち方にする(- = 銃の左側へ回す)
+		float gunLeftHandTurnDeg = -75.0f;
+		DirectX::SimpleMath::Vector3 gunLeftHandOffset{ 0.0f, 0.0f, 0.0f }; // 左手の位置の微調整(銃の右・上・前、cm)
+		// アニメーションの右腕の振りを、銃を持つ手にどれだけ残すか(両手で握るので、ライトより小さく)
+		float gunSwingWalk = 0.1f;
+		float gunSwingRun = 0.25f;
+		float gunLeanDeg = 5.0f; // 銃を持っているとき、さらに前かがみにする角度(立つ・歩く・走る)
 		float armBlendRate = 10.0f; // 持ち替えたとき、腕が次の形へ動く速さ
 		bool grip = true;           // 握る形(指を曲げ、手首を小物の向きに合わせる)を使う
 		float forearmTwistShare = 0.6f; // 手首のねじれのうち、前腕に受け持たせる割合(0 = 手首だけでねじる)
@@ -208,6 +226,10 @@ private:
 	void TuckLeftArm(SkinnedModel& model, bool caught);
 	// アニメーションの右腕の振り(手首の、いつもの位置からのずれ。キャラクターから見た向き、cm)
 	DirectX::SimpleMath::Vector3 MeasureArmSwing(const SkinnedModel& model, float deltaTime);
+	// 銃を持つ腕のいつもの形(立つ・歩くときの形と、走るときの形を m_RunWeight で混ぜたもの)
+	ArmPose GunBase() const;
+	// 銃を持っているとき(構えていないとき)、左手を銃に添える。右腕と小物の座標(m_ItemFrame)が決まった後に呼ぶ
+	void SupportGunWithLeftHand(SkinnedModel& model, bool caught);
 	// up が決まっていない形に、aim から決めた up を入れる
 	ArmPose WithUp(ArmPose pose) const;
 	// aim と up(キャラクターから見た向き)から、小物の向き(回転だけの行列)を作る
@@ -281,6 +303,11 @@ private:
 	DirectX::SimpleMath::Vector3 m_ReferenceHandPoint{ 0.0f, 0.0f, 1.0f }; // お手本の手の指す向き(手首 → 中指の付け根)
 	DirectX::SimpleMath::Vector3 m_HandPointLocal{ 0.0f, 1.0f, 0.0f };     // 手の指す向き(手首から見た向き)
 	GripFrame m_GunGrip;                                  // 銃の握り方(読み込みのときに決まる)
+	// 両手持ちの左手(お手本から作る)
+	bool m_HasLeftGrip = false;
+	std::vector<int> m_LeftFingerNodes;                         // 左手の指の骨
+	std::vector<DirectX::SimpleMath::Quaternion> m_LeftFingerRotations; // お手本での左手の指のローカルな回転
+	DirectX::SimpleMath::Matrix m_LeftHandInGun;                // 銃から見た左手: 左手 = これ × 銃
 	float m_GunWeight = 0.0f; // 0 = ライトの握り方、1 = 銃の握り方(持ち替えのとき少しずつ変える)
 	DirectX::SimpleMath::Matrix m_ItemInHand;         // 今の握り方: 小物 = これ × 手首
 	DirectX::SimpleMath::Matrix m_HandInItemRotation; // 今の握り方の逆向き(小物から見た手首の向き、回転だけ)

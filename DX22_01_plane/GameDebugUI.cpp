@@ -279,6 +279,18 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		{
 			drawArm("Gun", settings.gun, true);
 		}
+		if (ImGui::CollapsingHeader(u8"銃を持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("GunRun", settings.gunRun, true);
+		}
+		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
+		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える
+		ImGui::Checkbox(u8"銃に左手を添える(両手で持つ)", &settings.gunTwoHanded);
+		ImGui::DragFloat3(u8"左ひじを向ける方向", &settings.gunLeftPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::SliderFloat(u8"左手を銃身のまわりに回す(度)", &settings.gunLeftHandTurnDeg, -180.0f, 180.0f);
+		ImGui::DragFloat3(u8"左手の位置のずれ(銃の右・上・前)", &settings.gunLeftHandOffset.x, 0.2f, -20.0f, 20.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・歩く)", &settings.gunSwingWalk, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・走る)", &settings.gunSwingRun, 0.0f, 1.0f);
 		ImGui::SliderFloat(u8"持ち替えで腕が動く速さ", &settings.armBlendRate, 1.0f, 30.0f);
 		// 握る形: オフにすると、指が開いたまま・手首の向きもアニメーションのまま(比べる用)
 		ImGui::Checkbox(u8"握る(指を曲げ、手首を小物に合わせる)", &settings.grip);
@@ -663,6 +675,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::Checkbox(u8"姿勢を足す", &animation.posture);
 			ImGui::SliderFloat(u8"前傾(歩く、度)", &animation.walkLeanDeg, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"前傾(走る、度)", &animation.runLeanDeg, 0.0f, 30.0f);
+			ImGui::SliderFloat(u8"銃を持つときに足す前傾(度)", &animation.gunLeanDeg, 0.0f, 20.0f);
 			ImGui::SliderFloat(u8"動き出し・止まりで傾く(度 / 加速度)", &animation.accelLeanPerMps2, 0.0f, 3.0f);
 			ImGui::SliderFloat(u8"動き出し・止まりで傾く上限(度)", &animation.accelLeanMaxDeg, 0.0f, 20.0f);
 			ImGui::SliderFloat(u8"頭を起こして前を見る割合", &animation.headLevelShare, 0.0f, 1.0f);
