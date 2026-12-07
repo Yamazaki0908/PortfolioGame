@@ -91,6 +91,11 @@ public:
 		// ---- 撃ったときの反動 ----
 		float recoilSpineDeg = 7.0f;    // 上半身が跳ね上がる角度(銃と両腕も一緒に上がる)
 		float recoilRecoverRate = 12.0f; // 元の構えに戻る速さ
+
+		// ---- 足音(足首が床に着いた瞬間)----
+		float footLiftHeight = 6.0f;     // 一番低い高さからこれだけ上がったら「足を上げた」(cm)
+		float footContactHeight = 2.5f;  // 上げた足がここまで下りたら「着いた」= 1 歩(cm)
+		float footLowestRelax = 3.0f;    // 覚えた一番低い高さを、1 秒にこれだけ上へ戻す(cm)
 	};
 
 	// folder の中のアニメーションのファイルを読み込む。モデルの読み込み(Init)の後に呼ぶ。
@@ -111,6 +116,10 @@ public:
 	void ClearAimTarget() { m_HasAimTarget = false; }
 	// 撃った: 上半身を跳ね上げる(だんだん元の構えに戻る)
 	void Kick() { m_Recoil = 1.0f; }
+	// 毎フレーム、ApplyArm の後: 足首の高さから、足が床に着いた瞬間(足音)を見つける
+	void DetectFootsteps(const SkinnedModel& model, bool caught, float deltaTime);
+	// 前に呼んでから足が床に着いた回数(呼ぶと 0 に戻る)
+	int TakeFootsteps();
 
 	// お手本(Pistol Idle)を読み込めて、握る形を使えるか
 	bool HasGrip() const { return m_HasGrip; }
@@ -194,6 +203,12 @@ private:
 	int m_Hand = -1;
 	std::vector<int> m_SpineNodes; // 背骨(腰に近い方から)。ライトを向けるとき上半身をひねる
 	std::vector<int> m_HeadNodes;  // 首と頭。照らしている所を見る
+
+	// 足音(0 = 左足、1 = 右足)
+	int m_FootNodes[2] = { -1, -1 };
+	float m_FootLowest[2] = { 1000.0f, 1000.0f }; // アニメーションで一番低かった足首の高さ(cm)
+	bool m_FootLifted[2] = { false, false };      // 足を上げている(次に下りたら 1 歩)
+	int m_PendingSteps = 0;                       // まだ取り出していない足音の数
 
 	// 握り(お手本から作る)
 	bool m_HasGrip = false;

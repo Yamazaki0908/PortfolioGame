@@ -141,6 +141,9 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	};
 	m_SpineNodes = findNodes({ "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" });
 	m_HeadNodes = findNodes({ "mixamorig:Neck", "mixamorig:Head" });
+	// 足音: 足首の骨が床に着いた瞬間を調べる
+	m_FootNodes[0] = skeleton.FindNode("mixamorig:LeftFoot");
+	m_FootNodes[1] = skeleton.FindNode("mixamorig:RightFoot");
 
 	// 握る形のお手本(銃を握って構えているアニメーション)
 	LoadGrip(model, folder + "Pistol Idle.fbx");
@@ -401,6 +404,12 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_GunAimYaw = 0.0f;
 	m_GunAimPitch = 0.0f;
 	m_Recoil = 0.0f;
+	for (int foot = 0; foot < 2; ++foot)
+	{
+		m_FootLowest[foot] = 1000.0f;
+		m_FootLifted[foot] = false;
+	}
+	m_PendingSteps = 0;
 	m_ArmInitialized = true;
 }
 
@@ -556,6 +565,46 @@ void PlayerAnimator::PlayAimBlend(SkinnedModel& model, const Player& player) con
 
 	model.PlayBlend(kAimBlendId, clips, weights, rates, count, kFadeSeconds);
 	model.SetPlaybackRate(1.0f);
+}
+
+void PlayerAnimator::DetectFootsteps(const SkinnedModel& model, bool caught, float deltaTime)
+{
+	// 足首の高さ(モデル空間、cm。床 = 0)を見て、上がった足が下りてきて床に着いた瞬間を 1 歩とする。
+	//   一番低かった高さ + footLiftHeight より上がったら「上げた」
+	//   そのあと 一番低かった高さ + footContactHeight より下がったら「着いた」= 1 歩
+	// 一番低い高さはアニメーションから覚える(少しずつ上へ戻して、しゃがみなどの変化にも合わせる)。
+	// 歩き・走り・その場の旋回・構えたままの横歩きなど、足を踏み替えるアニメーションなら何でも鳴る。
+	for (int foot = 0; foot < 2; ++foot)
+	{
+		const Matrix* global = m_FootNodes[foot] >= 0 ? model.GetNodeGlobal(m_FootNodes[foot]) : nullptr;
+		if (global == nullptr)
+		{
+			continue;
+		}
+		const float height = global->Translation().y;
+		m_FootLowest[foot] = (std::min)(m_FootLowest[foot] + m_Settings.footLowestRelax * deltaTime, height);
+		if (caught)
+		{
+			m_FootLifted[foot] = false; // 倒れるときは足音を出さない
+			continue;
+		}
+		if (height > m_FootLowest[foot] + m_Settings.footLiftHeight)
+		{
+			m_FootLifted[foot] = true;
+		}
+		else if (m_FootLifted[foot] && height < m_FootLowest[foot] + m_Settings.footContactHeight)
+		{
+			m_FootLifted[foot] = false;
+			++m_PendingSteps;
+		}
+	}
+}
+
+int PlayerAnimator::TakeFootsteps()
+{
+	const int steps = m_PendingSteps;
+	m_PendingSteps = 0;
+	return steps;
 }
 
 bool PlayerAnimator::GunAimCorrection(const SkinnedModel& model, float& yaw, float& pitch) const

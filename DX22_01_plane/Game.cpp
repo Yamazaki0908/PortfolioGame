@@ -137,6 +137,8 @@ bool Game::Init()
 	{
 		return false;
 	}
+	// 効果音。音の出る機器がなくてもゲームは遊べるので、失敗しても続ける
+	m_Sound.Init(kSoundFolder);
 	// 懐中電灯の光の筋。作れなくてもゲームは遊べるので、失敗しても続ける
 	if (!m_VolumetricLight.Init())
 	{
@@ -260,6 +262,7 @@ void Game::Update()
 	UpdatePlayerModel();
 	// 撃つのは、カメラと手(銃口)の位置がこのフレームのものになってから。銃口の光はライトで使う
 	UpdateGun();
+	UpdateFootsteps();
 	UpdateLighting();
 }
 
@@ -290,6 +293,13 @@ void Game::StartGame()
 
 	m_Gun.Reset();
 	m_LastShotAge = 999.0f;
+	m_ReloadSoundStage = 2;
+	m_StepDistance = 0.0f;
+	if (m_Player != nullptr)
+	{
+		m_LastEquipment = static_cast<int>(m_Player->GetEquipment());
+		m_LastFlashlightOn = m_Player->IsFlashlightOn();
+	}
 	m_Keys = 0;
 	m_PlayTime = 0.0f;
 	m_Action = Stage::Action();
@@ -385,6 +395,7 @@ void Game::UpdatePlaying()
 
 	// シーン内の全オブジェクトを更新(プレイヤーが動き、敵が見て動く)
 	m_Scene.Update();
+	UpdateItemSounds();
 
 	// クイックターンが始まったら、カメラを振り向いた先(プレイヤーの後ろ)へ回り込ませる
 	const Player::TurnState& turn = m_Player->GetTurn();
@@ -421,6 +432,7 @@ void Game::UpdatePlaying()
 		{
 			const int keyId = m_Stage.GetKeys()[m_Action.index].id;
 			m_Stage.Perform(m_Action, m_Collision, m_Keys);
+			m_Sound.Play(SoundEffects::Id::KeyPickup, 0.8f);
 			m_HUD.ShowMessage(std::string(Stage::GetKeyName(keyId)) + u8"を手に入れた", 3.0f);
 			break;
 		}
@@ -429,6 +441,7 @@ void Game::UpdatePlaying()
 			const std::string doorName = m_Stage.GetDoors()[m_Action.index].name;
 			if (m_Stage.Perform(m_Action, m_Collision, m_Keys))
 			{
+				m_Sound.Play(SoundEffects::Id::DoorOpen, 0.8f);
 				// ドアが開いて通れる場所が増えたので、敵の道を作り直す
 				RebuildWaypoints();
 			}
@@ -436,9 +449,11 @@ void Game::UpdatePlaying()
 			break;
 		}
 		case Stage::ActionType::Locked:
+			m_Sound.Play(SoundEffects::Id::DoorLocked, 0.8f);
 			m_HUD.ShowMessage(u8"鍵がかかっている。どこかに鍵があるはずだ", 3.0f);
 			break;
 		case Stage::ActionType::Escape:
+			m_Sound.Play(SoundEffects::Id::DoorOpen, 0.8f);
 			m_State = State::Clear;
 			return;
 		default:
@@ -530,6 +545,7 @@ void Game::Draw()
 					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
 			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings(), m_Gun);
+		m_DebugUI.DrawSound(m_Sound, m_PlayerAnimator.GetSettings());
 			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
 			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
@@ -600,6 +616,9 @@ void Game::Uninit()
 
 	// 描画終了処理
 	Renderer::Uninit();
+
+	// 効果音の終了処理
+	m_Sound.Uninit();
 
 	// 入力システム終了処理
 	Input::Release();
@@ -687,6 +706,7 @@ void Game::UpdatePlayerModel()
 	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, caught);
 	m_PlayerModel->UpdateAnimation(kDeltaTime);
 	m_PlayerAnimator.ApplyArm(*m_PlayerModel, *m_Player, caught, kDeltaTime);
+	m_PlayerAnimator.DetectFootsteps(*m_PlayerModel, caught, kDeltaTime);
 
 	const bool visible = !IsCameraInsidePlayer();
 	m_PlayerModel->SetVisible(visible);
@@ -742,6 +762,88 @@ void Game::SetupGunProp()
 	std::printf("%s", message);
 	std::fflush(stdout);
 }
+// リロードを始める。始められたら、マガジンを抜く音を鳴らす
+bool Game::BeginReload()
+{
+	const bool empty = m_Gun.GetMagazine() <= 0;
+	if (!m_Gun.StartReload())
+	{
+		return false;
+	}
+	m_ReloadFromEmpty = empty;
+	m_ReloadSoundStage = 0;
+	m_Sound.Play(SoundEffects::Id::MagazineOut, 0.8f);
+	return true;
+}
+
+// 足音: 足が床に着いた瞬間に 1 歩鳴らす。走ると大きく、しゃがむと小さく、構えて歩くとやや小さい
+void Game::UpdateFootsteps()
+{
+	if (m_Player == nullptr)
+	{
+		return;
+	}
+	const bool playing = m_State == State::Playing;
+	int steps = 0;
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	{
+		// アニメーションの足首が床に着いた回数(遊んでいないときも取り出して、ためないようにする)
+		steps = m_PlayerAnimator.TakeFootsteps();
+	}
+	else if (playing && m_Player->IsGrounded())
+	{
+		// モデルがないとき(仮の体)は、歩いた距離で鳴らす
+		const Player::MoveState state = m_Player->GetMoveState();
+		const float stride = state == Player::MoveState::Run ? 1.1f :
+			(state == Player::MoveState::CrouchWalk ? 0.5f : 0.75f);
+		m_StepDistance += m_Player->GetHorizontalSpeed() * kDeltaTime;
+		while (m_StepDistance >= stride)
+		{
+			m_StepDistance -= stride;
+			++steps;
+		}
+	}
+	if (!playing || steps == 0)
+	{
+		return;
+	}
+
+	const SoundEffects::Settings& sound = m_Sound.GetSettings();
+	float volume = sound.walkStepVolume;
+	switch (m_Player->GetMoveState())
+	{
+	case Player::MoveState::Run: volume = sound.runStepVolume; break;
+	case Player::MoveState::Crouch:
+	case Player::MoveState::CrouchWalk: volume = sound.crouchStepVolume; break;
+	default: break;
+	}
+	if (m_Player->IsAiming())
+	{
+		volume = sound.aimStepVolume;
+	}
+	for (int i = 0; i < steps; ++i)
+	{
+		m_Sound.PlayFootstep(volume);
+	}
+}
+
+// 持ち替え(Q)と懐中電灯のスイッチ(F)の音。前のフレームと比べて変わったら鳴らす
+void Game::UpdateItemSounds()
+{
+	const int equipment = static_cast<int>(m_Player->GetEquipment());
+	const bool flashlightOn = m_Player->IsFlashlightOn();
+	if (equipment != m_LastEquipment)
+	{
+		m_Sound.Play(SoundEffects::Id::Holster, 0.6f);
+	}
+	else if (flashlightOn != m_LastFlashlightOn)
+	{
+		m_Sound.Play(SoundEffects::Id::FlashlightClick, 0.7f);
+	}
+	m_LastEquipment = equipment;
+	m_LastFlashlightOn = flashlightOn;
+}
+
 // 銃口の位置(ワールド)。モデルがないときは、体の前の胸の高さ
 DirectX::SimpleMath::Vector3 Game::GetMuzzlePosition() const
 {
@@ -766,6 +868,22 @@ void Game::UpdateGun()
 	m_Gun.Update(kDeltaTime, aiming, m_Player->GetHorizontalSpeed() > 0.3f);
 	m_LastShotAge += kDeltaTime;
 
+	// リロードの音: 抜く(BeginReload)→ 半分で差す → 弾が 0 からなら最後にスライドを引く
+	if (m_Gun.IsReloading())
+	{
+		const float progress = m_Gun.GetReloadProgress();
+		if (m_ReloadSoundStage < 1 && progress >= 0.5f)
+		{
+			m_Sound.Play(SoundEffects::Id::MagazineIn, 0.8f);
+			m_ReloadSoundStage = 1;
+		}
+		if (m_ReloadSoundStage < 2 && m_ReloadFromEmpty && progress >= 0.78f)
+		{
+			m_Sound.Play(SoundEffects::Id::SlideRack, 0.8f);
+			m_ReloadSoundStage = 2;
+		}
+	}
+
 	// RT は押した瞬間だけ撃つ(押しっぱなしで連射しない)
 	const bool rightTrigger = Input::GetRightTrigger() > 0.5f;
 	const bool rightTriggerPressed = rightTrigger && !m_RightTriggerHeld;
@@ -779,7 +897,7 @@ void Game::UpdateGun()
 
 	if (Input::GetKeyTrigger(VK_R) || Input::GetButtonTrigger(XINPUT_X))
 	{
-		m_Gun.StartReload();
+		BeginReload();
 	}
 
 	const bool fire = Input::GetKeyTrigger(VK_LBUTTON) || rightTriggerPressed;
@@ -797,11 +915,13 @@ void Game::UpdateGun()
 	switch (m_Gun.TryFire())
 	{
 	case Gun::FireResult::Fired:
+		m_Sound.PlayVaried(SoundEffects::Id::Gunshot, 1.0f, 0.03f);
 		FireShot();
 		break;
 	case Gun::FireResult::Empty:
-		// 弾切れ: 予備があれば自動でリロードする。なければ知らせる
-		if (!m_Gun.StartReload())
+		// 弾切れ: カチッ。予備があれば自動でリロードする。なければ知らせる
+		m_Sound.Play(SoundEffects::Id::DryFire, 0.8f);
+		if (!BeginReload())
 		{
 			m_HUD.ShowMessage(u8"弾がない", 2.0f);
 		}

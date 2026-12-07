@@ -7,6 +7,7 @@
 #include "GameDebugUI.h"
 #include "GameHUD.h"
 #include "Gun.h"
+#include "SoundEffects.h"
 #include "PlayerAnimator.h"
 #include "Scene.h"
 #include "SceneLighting.h"
@@ -116,6 +117,15 @@ private:
 	DirectX::SimpleMath::Vector3 m_LastShotStart{ 0.0f, 0.0f, 0.0f };
 	ShotHit m_LastShot;
 	float m_LastShotAge = 999.0f; // 撃ってからの秒数
+
+	// 効果音(プログラムで作った音。assets/sound/ に同じ名前の WAV があればそちらを使う)
+	static constexpr const char* kSoundFolder = "assets/sound/";
+	SoundEffects m_Sound;
+	int m_ReloadSoundStage = 0;      // リロードの音をどこまで鳴らしたか(0 = 抜いた、1 = 差した、2 = スライドを引いた)
+	bool m_ReloadFromEmpty = false;  // 弾が 0 からのリロード(最後にスライドを引く)
+	int m_LastEquipment = 0;         // 前のフレームの持ち物(変わったら持ち替えの音)
+	bool m_LastFlashlightOn = false; // 前のフレームの懐中電灯(変わったらスイッチの音)
+	float m_StepDistance = 0.0f;     // モデルがないとき: 前の足音から歩いた距離
 	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列
 	DirectX::SimpleMath::Matrix m_ItemWorld; // 手に持つ小物の座標(ワールド)。デバッグ表示にも使う
 	bool m_ForwardRayHit = false;
@@ -136,6 +146,9 @@ private:
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
 	void UpdateGun();          // 撃つ・リロード(構えている間だけ撃てる)
 	void FireShot();           // 1 発撃つ: 弾の当たり判定、敵へのダメージ、銃声、反動
+	bool BeginReload();        // リロードを始める(マガジンを抜く音)。始められたら true
+	void UpdateFootsteps();    // 足が床に着いたら足音を鳴らす(動き方で大きさが変わる)
+	void UpdateItemSounds();   // 持ち替え・懐中電灯のスイッチの音
 	// origin から direction へ maxDistance まで弾を飛ばし、壁と敵のうち一番近くで当たったものを返す
 	ShotHit TraceShot(const DirectX::SimpleMath::Vector3& origin,
 		const DirectX::SimpleMath::Vector3& direction, float maxDistance) const;

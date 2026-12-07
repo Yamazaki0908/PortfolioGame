@@ -11,6 +11,7 @@
 class Enemy;
 class Gun;
 class Player;
+class SoundEffects;
 class Stage;
 class WaypointGraph;
 struct RaycastHit;
@@ -122,6 +123,8 @@ public:
 	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する。
 	// gun: 弾の数・撃つ間隔・狙いの絞り・銃声などの数値
 	void DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun);
+	// 「音」タブ: 音量・足音の調整と、1 つずつ鳴らして確かめるボタン
+	void DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation);
 	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
 	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
 

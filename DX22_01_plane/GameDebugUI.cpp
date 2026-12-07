@@ -10,6 +10,7 @@
 #include "Enemy.h"
 #include "Gun.h"
 #include "Player.h"
+#include "SoundEffects.h"
 #include "Stage.h"
 #include "WaypointGraph.h"
 #include "imgui.h"
@@ -335,6 +336,52 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"カメラの跳ね上がり(度)", &edit.recoilCameraDeg, 0.0f, 6.0f);
 			ImGui::SliderFloat(u8"上半身の跳ね上がり(度)", &settings.recoilSpineDeg, 0.0f, 20.0f);
 			ImGui::SliderFloat(u8"反動から戻る速さ", &settings.recoilRecoverRate, 1.0f, 40.0f);
+		}
+		EndTab();
+	}
+}
+
+// 音のタブ: 音量と足音の調整、1 つずつ鳴らして確かめる
+void GameDebugUI::DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation)
+{
+	if (BeginTab(u8"音"))
+	{
+		if (!sound.IsReady())
+		{
+			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), u8"音を鳴らせません(音の出る機器がない、など)");
+		}
+		SoundEffects::Settings& edit = sound.GetSettings();
+		ImGui::SliderFloat(u8"全体の音量", &edit.masterVolume, 0.0f, 1.0f);
+
+		if (ImGui::CollapsingHeader(u8"足音", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"歩き", &edit.walkStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"走り", &edit.runStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"しゃがみ", &edit.crouchStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"構えて歩く", &edit.aimStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"高さのばらつき", &edit.stepPitchVariation, 0.0f, 0.3f);
+			ImGui::SliderFloat(u8"床がきしむ確率", &edit.creakChance, 0.0f, 1.0f);
+			// 足首がどれだけ上がって・下りたら 1 歩とみなすか(アニメーションから足音を見つける)
+			ImGui::SliderFloat(u8"足を上げたとみなす高さ(cm)", &animation.footLiftHeight, 1.0f, 20.0f);
+			ImGui::SliderFloat(u8"床に着いたとみなす高さ(cm)", &animation.footContactHeight, 0.5f, 10.0f);
+		}
+
+		if (ImGui::CollapsingHeader(u8"鳴らしてみる", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::TextUnformatted(u8"assets/sound/<名前>.wav を置くと、起動したときにその音に差し替わる");
+			for (int i = 0; i < static_cast<int>(SoundEffects::Id::Count); ++i)
+			{
+				const SoundEffects::Id id = static_cast<SoundEffects::Id>(i);
+				ImGui::PushID(i);
+				if (ImGui::Button(u8"鳴らす"))
+				{
+					sound.Play(id);
+				}
+				ImGui::SameLine();
+				ImGui::Text(u8"%s  %s.wav  %.2f 秒  %s", SoundEffects::GetLabel(id), SoundEffects::GetFileName(id),
+					sound.GetDuration(id), sound.IsFromFile(id) ? u8"(WAV)" : u8"(合成)");
+				ImGui::PopID();
+			}
 		}
 		EndTab();
 	}
