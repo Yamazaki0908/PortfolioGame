@@ -117,7 +117,8 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 		walk.direction.Normalize();
 		m_AimWalks.push_back(walk);
 		char line[256];
-		std::snprintf(line, sizeof(line), "  aim walk: %s goes right %.2f, forward %.2f\n", name, walk.direction.x, walk.direction.y);
+		std::snprintf(line, sizeof(line), "  aim walk: %s goes right %.2f, forward %.2f at %.2f m/s\n", name,
+			walk.direction.x, walk.direction.y, animation->GetRootMotionSpeed() * kModelScale);
 		OutputDebugStringA(line);
 		std::fputs(line, stdout);
 	}
@@ -664,10 +665,19 @@ void PlayerAnimator::PlayAimBlend(SkinnedModel& model, const Player& player) con
 	const Vector3 velocity = player.GetVelocity();
 	const Vector3 facing = player.GetFacing();
 	const Vector3 right(facing.z, 0.0f, -facing.x);
-	const DirectX::SimpleMath::Vector2 local(velocity.Dot(right), velocity.Dot(facing));
+	DirectX::SimpleMath::Vector2 local(velocity.Dot(right), velocity.Dot(facing));
+	// 立ち止まって向き直っているときは、足を踏み替える: 回る向き(右回りなら右)へ横歩きしているものとして混ぜる
+	const float stepTurn = player.GetAimStepTurnSpeed();
+	if (std::fabs(stepTurn) > 0.01f && local.Length() < m_Settings.aimStepMinSpeed)
+	{
+		const float stepSpeed = (std::max)(std::fabs(stepTurn) * m_Settings.aimStepRadius, m_Settings.aimStepMinSpeed);
+		local = DirectX::SimpleMath::Vector2(std::copysign(stepSpeed, stepTurn), 0.0f);
+	}
 	const float speed = local.Length();
-	// 構えて立つ ⇔ 歩く の割合: 構えたまま歩く速さで 1
-	const float walkSpeed = (std::max)(player.GetSettings().aimWalkSpeed, 0.1f);
+	// 構えて立つ ⇔ 歩く の割合: その向きへ構えたまま歩く速さで 1
+	const float walkSpeed = speed > 0.01f
+		? (std::max)(player.AimWalkSpeedToward(local / speed), 0.1f)
+		: (std::max)(player.GetSettings().aimWalkSpeed, 0.1f);
 	float moving = std::clamp(speed / walkSpeed, 0.0f, 1.0f);
 
 	int clips[SkinnedModel::kMaxBlendClips];
@@ -1072,12 +1082,29 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	{
 		GunAimCorrection(model, correctionYaw, correctionPitch);
 	}
-	m_GunAimYaw += (correctionYaw - m_GunAimYaw) * aimBlend;
-	m_GunAimPitch += (correctionPitch - m_GunAimPitch) * aimBlend;
+	// 構えている間は速く合わせ続け、銃口を照準に吸い付かせる(下ろすときは構えと同じ速さで戻す)
+	const float track = gunAim ? SmoothFactor(m_Settings.gunAimTrackRate, deltaTime) : aimBlend;
+	m_GunAimYaw += (correctionYaw - m_GunAimYaw) * track;
+	m_GunAimPitch += (correctionPitch - m_GunAimPitch) * track;
 	if (!caught && m_AimWeight > 0.001f)
 	{
 		// 銃は両手で胸の前に持っているので、背骨だけで向ける(腕と銃は胸と一緒に回る)
 		TwistChain(model, m_SpineNodes, m_GunAimYaw * m_AimWeight, m_GunAimPitch * m_AimWeight);
+		// 残ったずれを、もう一度ひねって詰める(背骨は傾いているので、ひねった角度ほどは銃口が回らない。
+		// 歩きのアニメーションの揺れもここで消えるので、銃口が照準からずれない)
+		float restYaw = 0.0f;
+		float restPitch = 0.0f;
+		if (gunAim && GunAimCorrection(model, restYaw, restPitch))
+		{
+			// 2 回合わせても、ひねる角度の合計は上限まで(壁の近くでは狙う点が真横へずれるので)
+			const float firstYaw = m_GunAimYaw * m_AimWeight;
+			const float firstPitch = m_GunAimPitch * m_AimWeight;
+			const float yawLimit = m_Settings.gunAimYawLimitDeg * kDegToRad;
+			restYaw = std::clamp(restYaw * m_AimWeight, -yawLimit - firstYaw, yawLimit - firstYaw);
+			restPitch = std::clamp(restPitch * m_AimWeight,
+				-m_Settings.gunAimDownLimitDeg * kDegToRad - firstPitch, m_Settings.gunAimUpLimitDeg * kDegToRad - firstPitch);
+			TwistChain(model, m_SpineNodes, restYaw, restPitch);
+		}
 	}
 	// 撃ったときの反動: 上半身を上へ跳ね上げ、なめらかに戻す
 	m_Recoil -= m_Recoil * SmoothFactor(m_Settings.recoilRecoverRate, deltaTime);

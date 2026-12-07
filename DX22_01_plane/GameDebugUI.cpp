@@ -327,6 +327,9 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"左右に向けられる角度##Gun", &settings.gunAimYawLimitDeg, 0.0f, 60.0f);
 			ImGui::SliderFloat(u8"上に向けられる角度##Gun", &settings.gunAimUpLimitDeg, 0.0f, 80.0f);
 			ImGui::SliderFloat(u8"下に向けられる角度##Gun", &settings.gunAimDownLimitDeg, 0.0f, 80.0f);
+			ImGui::SliderFloat(u8"銃口を照準へ合わせ続ける速さ", &settings.gunAimTrackRate, 1.0f, 60.0f);
+			ImGui::SliderFloat(u8"向き直るときの足の踏み替えの半径(m)", &settings.aimStepRadius, 0.0f, 0.5f);
+			ImGui::SliderFloat(u8"踏み替えるときの最低の足の速さ", &settings.aimStepMinSpeed, 0.0f, 1.5f);
 		}
 
 		// 撃つ(左クリック / RT)。弾・狙いの絞り・当たったとき・銃声・演出
@@ -658,8 +661,15 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"クイックターンの再生速度", &settings.quickTurnRate, 0.5f, 3.0f);
 			ImGui::SliderFloat(u8"旋回を始めるまでの猶予(秒)", &settings.turnInputBuffer, 0.0f, 0.3f);
 			ImGui::Separator();
-			ImGui::SliderFloat(u8"構えたまま歩く速さ", &settings.aimWalkSpeed, 0.3f, 4.0f);
-			ImGui::SliderFloat(u8"構えたとき体がカメラへ向く速さ", &settings.aimTurnRate, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"構えたまま前へ歩く速さ", &settings.aimWalkSpeed, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えたまま横へ歩く速さ", &settings.aimWalkSpeedSide, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えたまま後ろへ歩く速さ", &settings.aimWalkSpeedBack, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えて歩くとき体がカメラへ向く速さ", &settings.aimTurnRate, 1.0f, 40.0f);
+			ImGui::Checkbox(u8"構えて立ち止まっている間は足を動かさない", &settings.aimPlantFeet);
+			ImGui::SliderFloat(u8"足を動かさずに狙える角度", &settings.aimHoldDeg, 0.0f, 60.0f, "%.0f");
+			ImGui::SliderFloat(u8"踏み替えて向き直る速さ", &settings.aimStepTurnRate, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"踏み替えて向き直る角度の上限(度/秒)", &settings.aimStepMaxTurnSpeedDeg, 60.0f, 900.0f, "%.0f");
+			ImGui::SliderFloat(u8"向き直りをやめる残りの角度", &settings.aimStepDoneDeg, 0.5f, 15.0f);
 			const Player::TurnState& turn = player.GetTurn();
 			const char* turnName = turn.kind == Player::TurnKind::Left ? u8"左へ旋回"
 				: turn.kind == Player::TurnKind::Right ? u8"右へ旋回"

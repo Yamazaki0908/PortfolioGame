@@ -80,6 +80,8 @@ void Player::Respawn()
 	m_Turn.kind = TurnKind::None;
 	m_TurnInputTime = 0.0f;
 	m_Aiming = false;
+	m_AimStepping = false;
+	m_AimStepTurnSpeed = 0.0f;
 }
 
 void Player::SetMoveBasis(const Vector3& forward)
@@ -195,7 +197,11 @@ void Player::Update()
 		m_Grounded && !IsCrouching() && !IsTurning();
 	if (m_Aiming)
 	{
-		maxSpeed = m_Settings.aimWalkSpeed; // 構えたままは走れない
+		// 構えたままは走れない。入力の向き(体はカメラの方を向いている)で前・横・後ろの速さを変える
+		const float inputLength = input.move.Length();
+		maxSpeed = inputLength > 0.01f
+			? AimWalkSpeedToward(input.move / inputLength)
+			: m_Settings.aimWalkSpeed;
 	}
 
 	// ---- 旋回(その場で向き直る・クイックターン)を始める ----
@@ -242,11 +248,43 @@ void Player::Update()
 	const bool steering = m_Settings.moveAlongFacing
 		? m_HasMoveInput
 		: GetHorizontalSpeed() > kMovingSpeed;
+	m_AimStepTurnSpeed = 0.0f;
+	if (!m_Aiming)
+	{
+		m_AimStepping = false;
+	}
 	if (m_Aiming)
 	{
 		// 構えている間は、カメラの向いている方へ体を向ける(狙う方向 = カメラの向き)
 		const float cameraYaw = std::atan2(m_MoveForward.x, m_MoveForward.z);
-		yaw = WrapAngle(yaw + WrapAngle(cameraYaw - yaw) * SmoothFactor(m_Settings.aimTurnRate, kDeltaTime));
+		const float difference = WrapAngle(cameraYaw - yaw);
+		const bool moving = m_HasMoveInput || GetHorizontalSpeed() > kMovingSpeed;
+		if (moving || !m_Settings.aimPlantFeet)
+		{
+			// 歩いている間は、いつもカメラの方へ(横歩き・後ろ歩きの向きがずれないように)
+			m_AimStepping = false;
+			yaw = WrapAngle(yaw + difference * SmoothFactor(m_Settings.aimTurnRate, kDeltaTime));
+		}
+		else
+		{
+			// 立ち止まっている間は足を床に着けたまま、上半身のひねりで狙う。
+			// 狙う向きが体の正面から aimHoldDeg をはみ出したら、足を踏み替えて向き直る
+			if (!m_AimStepping && std::fabs(difference) > m_Settings.aimHoldDeg * kDegToRad)
+			{
+				m_AimStepping = true;
+			}
+			if (m_AimStepping)
+			{
+				const float maxStep = m_Settings.aimStepMaxTurnSpeedDeg * kDegToRad * kDeltaTime;
+				const float step = std::clamp(difference * SmoothFactor(m_Settings.aimStepTurnRate, kDeltaTime), -maxStep, maxStep);
+				yaw = WrapAngle(yaw + step);
+				m_AimStepTurnSpeed = step / kDeltaTime;
+				if (std::fabs(difference - step) < m_Settings.aimStepDoneDeg * kDegToRad)
+				{
+					m_AimStepping = false;
+				}
+			}
+		}
 	}
 	else if (!IsTurning() && !waitingToTurn && steering)
 	{
@@ -528,6 +566,17 @@ Vector3 Player::GetFlashlightDirection() const
 float Player::GetHorizontalSpeed() const
 {
 	return Vector2(m_Velocity.x, m_Velocity.z).Length();
+}
+
+float Player::AimWalkSpeedToward(const Vector2& direction) const
+{
+	// 前後の速さと横の速さを楕円でつなぐ(斜めはその間の速さ)
+	const float forward = (std::max)(direction.y >= 0.0f ? m_Settings.aimWalkSpeed : m_Settings.aimWalkSpeedBack, 0.05f);
+	const float side = (std::max)(m_Settings.aimWalkSpeedSide, 0.05f);
+	const float a = direction.y / forward;
+	const float b = direction.x / side;
+	const float length = std::sqrt(a * a + b * b);
+	return length > 0.0001f ? 1.0f / length : forward;
 }
 
 const char* Player::GetMoveStateName(MoveState state)

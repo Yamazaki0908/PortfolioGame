@@ -118,9 +118,17 @@ public:
 		// ---- 銃を構える ----
 		float gunAimBlendRate = 12.0f;  // 構える・下ろすときに、腕と上半身が切り替わる速さ
 		bool gunAimAtTarget = true;     // 上半身をひねって、銃口を画面の真ん中に見えている所へ向ける
-		float gunAimYawLimitDeg = 30.0f;  // 上半身で左右に向けてよい角度(体はカメラの方を向くので小さくてよい)
+		// 銃口を狙う所へ合わせ続ける速さ。大きいほど、歩きの揺れや体の向き直りの間も銃口が照準からずれない
+		float gunAimTrackRate = 30.0f;
+		// 上半身で左右に向けてよい角度。立ち止まって構えている間は、足を動かさずに
+		// この範囲で狙う(Player の aimHoldDeg より大きくしておく)
+		float gunAimYawLimitDeg = 40.0f;
 		float gunAimUpLimitDeg = 55.0f;   // 上に向けてよい角度
 		float gunAimDownLimitDeg = 55.0f; // 下に向けてよい角度
+		// 構えたまま立ち止まって向き直るときの足の踏み替え: 回る向きへの横歩きを混ぜる。
+		// 足の速さ = 回る速さ(ラジアン/秒)× aimStepRadius(m)。小さく回るときも aimStepMinSpeed で踏む
+		float aimStepRadius = 0.15f;
+		float aimStepMinSpeed = 0.6f;
 
 		// ---- 撃ったときの反動 ----
 		float recoilSpineDeg = 7.0f;    // 上半身が跳ね上がる角度(銃と両腕も一緒に上がる)

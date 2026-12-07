@@ -64,8 +64,19 @@ public:
 
 		// ---- 銃を構える(右クリック / LT を押している間)----
 		// 構えている間は体がカメラの向きを向き、入力の方向へそのまま歩く(後ろ歩き・横歩き)。走れない
-		float aimWalkSpeed = 1.4f;      // 構えたまま歩く速さ
-		float aimTurnRate = 16.0f;      // 体がカメラの向きへ向く速さ(大きいほど早い)
+		// 構えたまま歩く速さ。前・横・後ろで変える(狙いながらなので、後ろへはゆっくり下がる)。
+		// 構えて歩くアニメーション(前 2.7、横 2.2〜2.5、後ろ 1.5 m/s)を 0.55〜0.6 倍くらいで再生する速さ
+		float aimWalkSpeed = 1.5f;      // 前へ
+		float aimWalkSpeedSide = 1.3f;  // 横へ
+		float aimWalkSpeedBack = 0.9f;  // 後ろへ
+		float aimTurnRate = 16.0f;      // 歩いているとき、体がカメラの向きへ向く速さ(大きいほど早い)
+		// 立ち止まって構えている間は、狙う向きが体の正面から aimHoldDeg に収まるうちは足を動かさず、
+		// 上半身のひねりだけで狙う。はみ出したら足を踏み替えて、体ごとカメラの方へ向き直る
+		bool aimPlantFeet = true;
+		float aimHoldDeg = 25.0f;
+		float aimStepTurnRate = 8.0f;        // 踏み替えて向き直る速さ(大きいほど早い)
+		float aimStepMaxTurnSpeedDeg = 450.0f; // そのとき 1 秒に回れる角度の上限
+		float aimStepDoneDeg = 3.0f;         // 残りがこの角度になったら、向き直りをやめる
 
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
@@ -195,6 +206,10 @@ public:
 	// ---- 銃を構える ----
 	// 銃を持っていて、構えるボタンを押していて、立って地面にいる間だけ構える
 	bool IsAiming() const { return m_Aiming; }
+	// 構えたまま、体から見て direction(x = 右、y = 前、長さ 1)の向きへ歩くときの速さ
+	float AimWalkSpeedToward(const DirectX::SimpleMath::Vector2& direction) const;
+	// 構えたまま立ち止まって、足を踏み替えて向き直っている速さ(ラジアン/秒、+ = 右回り。ほかのときは 0)
+	float GetAimStepTurnSpeed() const { return m_AimStepTurnSpeed; }
 	// false にすると構えない(デバッグ画面でマウスカーソルを出している間など)
 	void SetAimAllowed(bool allowed) { m_AimAllowed = allowed; }
 
@@ -250,4 +265,6 @@ private:
 	float m_TurnInputTime = 0.0f; // 止まったまま、大きく向きを変える入力が続いている時間
 	bool m_Aiming = false;
 	bool m_AimAllowed = true;
+	bool m_AimStepping = false;     // 構えたまま、足を踏み替えて向き直っている途中
+	float m_AimStepTurnSpeed = 0.0f;
 };
