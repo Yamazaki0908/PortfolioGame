@@ -22,14 +22,15 @@ class ThirdPersonCamera
 public:
 	struct Settings
 	{
-		// 肩のすぐ後ろ・目の高さから映す、近めの肩越しカメラ。
-		// プレイヤーは画面の左寄りに映り、右側に進む先が大きく見える。
-		float distance = 2.0f;          // プレイヤーからカメラまでの距離
-		float shoulderOffset = 0.7f;    // 右肩へずらす量(0 で真後ろ)
-		float pivotRaise = 0.05f;       // 回転の中心を目の高さからどれだけ上げるか
+		// 右肩のすぐ後ろ、頭より少し上から少し見下ろす、近い肩越しカメラ。
+		// 背中から腰までが大きく映り、プレイヤーは画面の左寄り、右側に進む先(暗い部屋)が大きく見える。
+		// すぐ後ろにいる近さと視界の狭さで、「見えない所に何かいるかもしれない」怖さを出す。
+		float distance = 1.1f;          // プレイヤーからカメラまでの距離
+		float shoulderOffset = 0.5f;    // 右肩へずらす量(0 で真後ろ)
+		float pivotRaise = -0.25f;      // 回転の中心を目の高さからどれだけ上げるか(マイナス = 肩の高さ。頭が画面の上の方に映る)
 		float pitchMinDeg = -40.0f;     // 見上げられる角度
 		float pitchMaxDeg = 50.0f;      // 見下ろせる角度
-		float defaultPitchDeg = 5.0f;   // 最初の上下の角度(ほぼ水平)
+		float defaultPitchDeg = 6.0f;   // 最初の上下の角度(ほんの少し見下ろす)
 		float mouseSensitivity = 0.0025f; // マウス 1 ピクセルで回る角度(ラジアン)
 		float stickSpeed = 2.6f;        // 右スティックをいっぱいに倒したとき 1 秒に回る角度(ラジアン)
 		bool autoFollow = false;        // 操作しないとプレイヤーの後ろへ戻る(最初はオフ)

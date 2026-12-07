@@ -19,6 +19,7 @@
 
 using DirectX::SimpleMath::Color;
 using DirectX::SimpleMath::Matrix;
+using DirectX::SimpleMath::Quaternion;
 using DirectX::SimpleMath::Vector2;
 using DirectX::SimpleMath::Vector3;
 
@@ -371,6 +372,32 @@ void SkinnedModel::SetLocalRotation(int node, const DirectX::SimpleMath::Quatern
 	{
 		m_Pose[node].rotation = rotation;
 	}
+}
+
+void SkinnedModel::RotateNodeInModel(int node, const DirectX::SimpleMath::Quaternion& rotation)
+{
+	if (!IsLoaded() || node < 0 || node >= static_cast<int>(m_Pose.size()))
+	{
+		return;
+	}
+	// 今の向き(モデル空間)= ローカルな回転 × 親の向き。
+	// 回した後の向き = 今の向き × rotation なので、ローカルな回転 = 回した後の向き × 親の向きの逆
+	Vector3 scale;
+	Vector3 position;
+	Quaternion global;
+	Matrix(m_Globals[node]).Decompose(scale, global, position);
+	Quaternion parent = Quaternion::Identity;
+	const int parentNode = m_Skeleton.GetNodes()[node].parent;
+	if (parentNode >= 0)
+	{
+		Matrix(m_Globals[parentNode]).Decompose(scale, parent, position);
+	}
+	Quaternion inverseParent;
+	parent.Inverse(inverseParent);
+	Quaternion local = global * rotation * inverseParent;
+	local.Normalize();
+	m_Pose[node].rotation = local;
+	RefreshBones();
 }
 
 void SkinnedModel::RefreshBones()

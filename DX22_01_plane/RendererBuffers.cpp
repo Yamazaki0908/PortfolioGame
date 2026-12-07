@@ -1,6 +1,7 @@
 ﻿#include "Renderer.h"
 
 #include <cstring>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
@@ -101,14 +102,28 @@ bool Renderer::UploadImmediately(ID3D12Resource* destination, const void* data, 
 	D3D12_RESOURCE_STATES finalState, bool isTexture)
 {
 	const D3D12_RESOURCE_DESC destDesc = destination->GetDesc();
-	D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-	UINT rowCount = 0;
-	UINT64 rowBytes = 0;
+	// テクスチャはミップの数だけ「サブリソース」がある(ミップなしなら 1 つ)
+	const UINT subresourceCount = isTexture ? destDesc.MipLevels : 1;
+	std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subresourceCount);
+	std::vector<UINT> rowCounts(subresourceCount);
+	std::vector<UINT64> rowBytes(subresourceCount);
 	UINT64 uploadSize = byteSize;
 	if (isTexture)
 	{
 		// テクスチャは 1 行の長さを 256 バイト単位にそろえて置く決まりがあるので、置き方を聞く
-		m_Device->GetCopyableFootprints(&destDesc, 0, 1, 0, &footprint, &rowCount, &rowBytes, &uploadSize);
+		m_Device->GetCopyableFootprints(&destDesc, 0, subresourceCount, 0,
+			footprints.data(), rowCounts.data(), rowBytes.data(), &uploadSize);
+
+		// data の大きさが全ミップぶんあるか確かめる(足りないと範囲外を読んでしまう)
+		size_t needed = 0;
+		for (UINT i = 0; i < subresourceCount; ++i)
+		{
+			needed += static_cast<size_t>(rowBytes[i]) * rowCounts[i];
+		}
+		if (needed > byteSize)
+		{
+			return false;
+		}
 	}
 
 	// ---- 1. UPLOAD ヒープに一時的なバッファを作り、CPU からデータを書く ----
@@ -137,10 +152,16 @@ bool Renderer::UploadImmediately(ID3D12Resource* destination, const void* data, 
 	if (isTexture)
 	{
 		const uint8_t* source = static_cast<const uint8_t*>(data);
-		for (UINT row = 0; row < rowCount; ++row)
+		for (UINT i = 0; i < subresourceCount; ++i)
 		{
-			std::memcpy(mapped + footprint.Offset + row * footprint.Footprint.RowPitch,
-				source + row * rowBytes, static_cast<size_t>(rowBytes));
+			const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = footprints[i];
+			for (UINT row = 0; row < rowCounts[i]; ++row)
+			{
+				std::memcpy(mapped + footprint.Offset + row * footprint.Footprint.RowPitch,
+					source + row * rowBytes[i], static_cast<size_t>(rowBytes[i]));
+			}
+			// data の中では、次のミップは今のミップのすぐ後ろにある
+			source += static_cast<size_t>(rowBytes[i]) * rowCounts[i];
 		}
 	}
 	else
@@ -159,15 +180,18 @@ bool Renderer::UploadImmediately(ID3D12Resource* destination, const void* data, 
 	}
 	if (isTexture)
 	{
-		D3D12_TEXTURE_COPY_LOCATION dst{};
-		dst.pResource = destination;
-		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-		dst.SubresourceIndex = 0;
-		D3D12_TEXTURE_COPY_LOCATION src{};
-		src.pResource = upload.Get();
-		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-		src.PlacedFootprint = footprint;
-		list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+		for (UINT i = 0; i < subresourceCount; ++i)
+		{
+			D3D12_TEXTURE_COPY_LOCATION dst{};
+			dst.pResource = destination;
+			dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+			dst.SubresourceIndex = i;
+			D3D12_TEXTURE_COPY_LOCATION src{};
+			src.pResource = upload.Get();
+			src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+			src.PlacedFootprint = footprints[i];
+			list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+		}
 
 		// コピー先(COPY_DEST)からシェーダーで読む使い方へ
 		D3D12_RESOURCE_BARRIER barrier{};

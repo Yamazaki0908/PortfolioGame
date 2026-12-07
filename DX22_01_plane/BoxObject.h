@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "Collision.h"
@@ -15,19 +17,36 @@
 // ライトで照らされる、色付きの箱を描く。CollisionWorld を渡すと、
 // 同じ大きさの箱を当たり判定にも登録する。見た目と当たり判定が同じ箱から
 // 作られるので、「見えている所でぶつかる」がずれない。
+//
+// テクスチャを指定すると「テクスチャ × tint」で描く。UV はワールド座標から決めるので、
+// 箱の大きさに関係なく、tileSize メートルごとに同じ模様が繰り返される
+// (長い壁でも模様が伸びない。隣り合う箱どうしで模様がつながる)。
 // =============================================================================
+
+// 箱に貼るテクスチャの指定
+struct BoxTexture
+{
+	std::wstring path;     // 画像のパス。空ならテクスチャなし
+	float tileSize = 1.0f; // テクスチャ 1 枚を何メートルに貼るか
+	DirectX::SimpleMath::Color tint{ 1.0f, 1.0f, 1.0f, 1.0f }; // テクスチャに掛ける色
+};
+
 class BoxObject : public GameObject
 {
 public:
 	// bounds: 箱の範囲(ワールド座標)、collision: null なら当たり判定は登録しない
+	// color: テクスチャなし(または読めなかった)ときの色
+	// texture: 貼るテクスチャ。読み込みは Init で行う(Renderer の準備ができてから)
 	BoxObject(const AABB& bounds,
 		const DirectX::SimpleMath::Color& color,
 		SceneLighting* lighting,
-		CollisionWorld* collision);
+		CollisionWorld* collision,
+		BoxTexture texture = {});
 
 	// 頂点バッファ・インデックスバッファ・シェーダーを作る
 	void Init() override;
 	void Draw(Camera* camera) override;
+	void Uninit() override { m_Texture.reset(); }
 
 	const AABB& GetBounds() const { return m_Bounds; }
 
@@ -41,6 +60,8 @@ private:
 	AABB m_Bounds;
 	DirectX::SimpleMath::Color m_Color;
 	SceneLighting* m_Lighting = nullptr;
+	BoxTexture m_TextureDesc;
+	std::shared_ptr<Texture> m_Texture; // 同じ画像を使う箱どうしで共有する
 
 	std::vector<VERTEX_3D> m_Vertices;   // 6 面 × 4 頂点 = 24 頂点
 	std::vector<unsigned int> m_Indices; // 6 面 × 2 三角形 × 3 = 36 個

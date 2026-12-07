@@ -158,6 +158,16 @@ void GameHUD::DrawPlaying(const PlayingInfo& info) const
 	ImGui::Text(u8"懐中電灯: %s", info.flashlightOn ? u8"点灯" : u8"消灯");
 	ImGui::End();
 
+	// ---- 画面の真ん中: 小さな印(ライトで照らす所・調べる物を狙う目安) ----
+	// 一番手前に描く(ウィンドウを作らずに、ImGui の前面の描画リストへ直接描く)
+	if (info.showReticle)
+	{
+		ImDrawList* drawList = ImGui::GetForegroundDrawList();
+		const ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+		drawList->AddCircleFilled(center, 3.5f, IM_COL32(0, 0, 0, 110));     // 明るい所でも見えるように黒い縁
+		drawList->AddCircleFilled(center, 2.0f, IM_COL32(235, 235, 235, 170)); // 白い点
+	}
+
 	// ---- 上の真ん中: 追われているときの警告 ----
 	if (info.chased)
 	{

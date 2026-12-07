@@ -4,6 +4,8 @@
 
 #include "PlayerAnimator.h"
 #include "ThirdPersonCamera.h"
+#include "FlashlightShadow.h"
+#include "VolumetricLight.h"
 
 class Enemy;
 class Player;
@@ -14,14 +16,14 @@ struct RaycastHit;
 // =============================================================================
 // デバッグ画面(ImGui)
 //
-// ImGui のウィンドウを描き、スライダーなどで変えた値を持っておく。
+// ImGui の「デバッグ」ウィンドウ(タブで切り替え)を描き、スライダーなどで変えた値を持っておく。
 // 値を実際に使う(ライトに反映する、線を描く)のは Game と DebugDraw の役目で、
 // このクラスは「画面」と「値の置き場所」だけを受け持つ。
 // =============================================================================
 class GameDebugUI
 {
 public:
-	// 「デバッグ形状」ウィンドウ: 線で描く図形のお試し表示
+	// 「形状」タブ: 線で描く図形のお試し表示
 	struct DebugDrawSettings
 	{
 		// テスト用の部屋と重ならないように、最初は表示しない
@@ -37,7 +39,7 @@ public:
 		float capsuleRadius = 1.0f;
 	};
 
-	// 「ライティング」ウィンドウ: Game::UpdateLighting がこの値を SceneLighting に送る。
+	// 「光と影」タブの「明るさと懐中電灯」: Game::UpdateLighting がこの値を SceneLighting に送る。
 	// ImGui のスライダーに渡しやすいように、ベクトルは float[3] で持っている。
 	struct LightingSettings
 	{
@@ -55,7 +57,7 @@ public:
 		bool flashEnabled = true; // デバッグ用の主電源。プレイヤーの F キーとは別
 	};
 
-	// 「カメラ」ウィンドウ: editPose をオンにすると、追従カメラの代わりにこの位置から見る
+	// 「カメラ」タブ: editPose をオンにすると、追従カメラの代わりにこの位置から見る
 	struct CameraSettings
 	{
 		bool editPose = false;
@@ -63,7 +65,7 @@ public:
 		float target[3] = { 0.0f, 0.0f, 0.0f };
 	};
 
-	// 「プレイヤー」ウィンドウの表示設定。普段は三人称カメラを使う。
+	// 「プレイヤー」タブの表示設定。普段は三人称カメラを使う。
 	// fixedCameras をオンにすると部屋ごとの固定カメラ、followCamera をオンにすると
 	// 真上寄りの後ろから見るデバッグ用カメラになる。
 	struct PlayerViewSettings
@@ -76,7 +78,7 @@ public:
 		bool showForwardRay = true;
 	};
 
-	// 「敵」ウィンドウの表示設定
+	// 「敵」タブの表示設定
 	struct EnemyViewSettings
 	{
 		bool showWaypoints = true;
@@ -88,13 +90,19 @@ public:
 	// 見つからなければ false(ImGui の標準フォントのままになり、日本語は ? で表示される)。
 	static bool LoadJapaneseFont(float size);
 
+	// デバッグ画面は「デバッグ」ウィンドウ 1 つにまとめ、中身をタブで切り替える。
+	// BeginPanel と EndPanel の間で下の Draw〜 を呼ぶと、それぞれが 1 つのタブになる(並び = 呼んだ順)。
+	void BeginPanel();
+	void EndPanel();
+
+	// 「カメラ」と「形状」のタブ
 	void Draw();
 	// 毎フレーム、ImGui のフレームの中で呼ぶ
 	// forwardHit: プレイヤーの正面のレイが何にも当たらなかったときは null
 	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
 	void DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints);
 
-	// 「ステージ」ウィンドウに出す、ゲームの今の様子
+	// 「ステージ」タブに出す、ゲームの今の様子
 	struct StageInfo
 	{
 		const char* stateName = "";  // ゲームの状態(タイトル・プレイ中など)
@@ -103,11 +111,13 @@ public:
 		int cutCount = 0;            // カメラを切り替えた回数
 		unsigned int keys = 0;       // 持っている鍵
 	};
-	// 「ステージ」ウィンドウ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
+	// 「ステージ」タブ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
 	// camera: 三人称カメラの調整用の数値(スライダーで変える)
 	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
-	// 「持ち物」ウィンドウ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
+	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
 	void DrawHeldItems(PlayerAnimator::Settings& settings);
+	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
+	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }
@@ -116,6 +126,13 @@ public:
 	const EnemyViewSettings& GetEnemyViewSettings() const { return m_EnemyView; }
 
 private:
+	// タブを 1 つ始める。ウィンドウが閉じている・そのタブが選ばれていないときは false(中身を描かない)
+	bool BeginTab(const char* label);
+	void EndTab();
+	// 平行光・環境光・懐中電灯の角度など(「光と影」タブの中に出す)
+	void DrawLightingSettings();
+
+	bool m_PanelOpen = false; // 「デバッグ」ウィンドウとタブの並びが開いているか
 	DebugDrawSettings m_DebugDraw;
 	LightingSettings m_Lighting;
 	CameraSettings m_CameraSettings;

@@ -17,6 +17,12 @@ ComPtr<ID3D12CommandQueue> Renderer::m_CommandQueue;
 ComPtr<IDXGISwapChain3> Renderer::m_SwapChain;
 ComPtr<ID3D12Resource> Renderer::m_BackBuffers[kFrameCount];
 ComPtr<ID3D12Resource> Renderer::m_DepthBuffer;
+Texture Renderer::m_DepthTexture;
+bool Renderer::m_DepthReading = false;
+ComPtr<ID3D12Resource> Renderer::m_ShadowMap;
+D3D12_GPU_DESCRIPTOR_HANDLE Renderer::m_ShadowSrv{};
+bool Renderer::m_InShadowPass = false;
+UINT Renderer::m_DsvDescriptorSize = 0;
 ComPtr<ID3D12DescriptorHeap> Renderer::m_RtvHeap;
 ComPtr<ID3D12DescriptorHeap> Renderer::m_DsvHeap;
 ComPtr<ID3D12DescriptorHeap> Renderer::m_SrvHeap;
@@ -50,9 +56,10 @@ const VertexShader* Renderer::m_CurrentVS = nullptr;
 const PixelShader* Renderer::m_CurrentPS = nullptr;
 int Renderer::m_CurrentBlend = BS_ALPHABLEND;
 bool Renderer::m_CurrentDepthWrite = true;
+bool Renderer::m_CurrentDepthTest = true;
 D3D_PRIMITIVE_TOPOLOGY Renderer::m_CurrentTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_VSConstants[kVSConstantSlots]{};
-D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_PSConstants = 0;
+D3D12_GPU_VIRTUAL_ADDRESS Renderer::m_PSConstants[kPSConstantSlots]{};
 D3D12_GPU_DESCRIPTOR_HANDLE Renderer::m_CurrentTexture{};
 D3D12_VERTEX_BUFFER_VIEW Renderer::m_CurrentVertexBuffer{};
 D3D12_INDEX_BUFFER_VIEW Renderer::m_CurrentIndexBuffer{};
@@ -91,10 +98,11 @@ HRESULT Renderer::Init()
 	m_RtvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 
 	D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};
-	dsvHeapDesc.NumDescriptors = 1;
+	dsvHeapDesc.NumDescriptors = 2; // 画面の深度と、影の画像
 	dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
 	hr = m_Device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_DsvHeap));
 	if (FAILED(hr)) return hr;
+	m_DsvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
 	// テクスチャ用。SHADER_VISIBLE にすると、シェーダーから直接読める
 	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
@@ -106,6 +114,8 @@ HRESULT Renderer::Init()
 	m_SrvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
 	hr = CreateFrameResources();
+	if (FAILED(hr)) return hr;
+	hr = CreateShadowMap();
 	if (FAILED(hr)) return hr;
 
 	// ---- コマンドアロケーター(フレームごと)とコマンドリスト ----
@@ -236,7 +246,7 @@ HRESULT Renderer::CreateFrameResources()
 	depthDesc.Height = backDesc.Height;
 	depthDesc.DepthOrArraySize = 1;
 	depthDesc.MipLevels = 1;
-	depthDesc.Format = kDepthFormat;
+	depthDesc.Format = kDepthResourceFormat; // 型なし: DSV(書く)と SRV(読む)で見方を変える
 	depthDesc.SampleDesc.Count = 1;
 	depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 	D3D12_CLEAR_VALUE clear{};
@@ -249,8 +259,83 @@ HRESULT Renderer::CreateFrameResources()
 	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 	dsvDesc.Format = kDepthFormat;
 	dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-	m_Device->CreateDepthStencilView(m_DepthBuffer.Get(), &dsvDesc, m_DsvHeap->GetCPUDescriptorHandleForHeapStart());
+	m_Device->CreateDepthStencilView(m_DepthBuffer.Get(), &dsvDesc, GetDsv(kMainDsvIndex));
+
+	// 同じ深度バッファを、シェーダーから読むための SRV(場所はいつも kDepthSrvIndex)
+	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+	srvDesc.Format = kDepthSrvFormat;
+	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	srvDesc.Texture2D.MipLevels = 1;
+	D3D12_CPU_DESCRIPTOR_HANDLE srvCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+	srvCpu.ptr += static_cast<SIZE_T>(kDepthSrvIndex) * m_SrvDescriptorSize;
+	m_Device->CreateShaderResourceView(m_DepthBuffer.Get(), &srvDesc, srvCpu);
+	m_DepthTexture.resource = m_DepthBuffer;
+	m_DepthTexture.gpuHandle = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+	m_DepthTexture.gpuHandle.ptr += static_cast<UINT64>(kDepthSrvIndex) * m_SrvDescriptorSize;
+	m_DepthTexture.width = static_cast<unsigned int>(backDesc.Width);
+	m_DepthTexture.height = backDesc.Height;
+	m_DepthReading = false;
 	return S_OK;
+}
+
+// =============================================================================
+// 影の画像(シャドウマップ)
+//
+// 画面の深度バッファと同じく 32bit の型なしで作り、描くとき(DSV)は D32_FLOAT、
+// 読むとき(SRV)は R32_FLOAT として見る。最初は「読む用」にしておく
+// (影を 1 回も描いていないフレームでも、シェーダーに渡せるように)。
+// =============================================================================
+HRESULT Renderer::CreateShadowMap()
+{
+	D3D12_HEAP_PROPERTIES heap{};
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	D3D12_RESOURCE_DESC desc{};
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	desc.Width = kShadowMapSize;
+	desc.Height = kShadowMapSize;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.Format = kDepthResourceFormat;
+	desc.SampleDesc.Count = 1;
+	desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	D3D12_CLEAR_VALUE clear{};
+	clear.Format = kDepthFormat;
+	clear.DepthStencil.Depth = 1.0f;
+	HRESULT hr = m_Device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+		D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&m_ShadowMap));
+	if (FAILED(hr)) return hr;
+
+	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+	dsvDesc.Format = kDepthFormat;
+	dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+	m_Device->CreateDepthStencilView(m_ShadowMap.Get(), &dsvDesc, GetDsv(kShadowDsvIndex));
+
+	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+	srvDesc.Format = kDepthSrvFormat;
+	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	srvDesc.Texture2D.MipLevels = 1;
+	D3D12_CPU_DESCRIPTOR_HANDLE srvCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+	srvCpu.ptr += static_cast<SIZE_T>(kShadowSrvIndex) * m_SrvDescriptorSize;
+	m_Device->CreateShaderResourceView(m_ShadowMap.Get(), &srvDesc, srvCpu);
+	m_ShadowSrv = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+	m_ShadowSrv.ptr += static_cast<UINT64>(kShadowSrvIndex) * m_SrvDescriptorSize;
+	return S_OK;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::GetMainRtv()
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_RtvHeap->GetCPUDescriptorHandleForHeapStart();
+	rtv.ptr += static_cast<SIZE_T>(m_FrameIndex) * m_RtvDescriptorSize;
+	return rtv;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Renderer::GetDsv(UINT index)
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
+	dsv.ptr += static_cast<SIZE_T>(index) * m_DsvDescriptorSize;
+	return dsv;
 }
 
 void Renderer::ReleaseFrameResources()
@@ -259,6 +344,7 @@ void Renderer::ReleaseFrameResources()
 	{
 		m_BackBuffers[i].Reset();
 	}
+	m_DepthTexture.resource.Reset();
 	m_DepthBuffer.Reset();
 }
 
@@ -266,7 +352,8 @@ void Renderer::ReleaseFrameResources()
 // ルートシグネチャ: シェーダーに渡すものの一覧表
 //
 //   頂点シェーダー:   b0 ワールド、b1 ビュー、b2 プロジェクション、b3 骨の行列
-//   ピクセルシェーダー: b0 ライト、t0 テクスチャ、s0 サンプラー(固定)
+//   ピクセルシェーダー: b0 ライト、b1 効果ごとの設定、t0 テクスチャ、t1 影の画像、
+//                     s0 サンプラー(固定)、s1 影を比べるサンプラー(固定)
 //
 // 定数バッファは「ルート CBV」にした。ヒープを使わずアドレスを直接渡せるので、
 // 毎フレーム書き換える小さなデータ(行列・ライト)を一番簡単に渡せる。
@@ -295,6 +382,22 @@ HRESULT Renderer::CreateRootSignature()
 	parameters[RootPS_T0].DescriptorTable.pDescriptorRanges = &range;
 	parameters[RootPS_T0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
+	// 効果ごとの設定(光の筋の歩数・空気の濃さなど)。ライト(b0)とは別に渡す
+	parameters[RootPS_B1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	parameters[RootPS_B1].Descriptor.ShaderRegister = 1;
+	parameters[RootPS_B1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	// 影の画像(t1)。テクスチャ(t0)はオブジェクトごとに変わるが、影の画像はいつも同じなので別の表にする
+	D3D12_DESCRIPTOR_RANGE shadowRange{};
+	shadowRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	shadowRange.NumDescriptors = 1;
+	shadowRange.BaseShaderRegister = 1;
+	shadowRange.OffsetInDescriptorsFromTableStart = 0;
+	parameters[RootPS_T1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	parameters[RootPS_T1].DescriptorTable.NumDescriptorRanges = 1;
+	parameters[RootPS_T1].DescriptorTable.pDescriptorRanges = &shadowRange;
+	parameters[RootPS_T1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
 	// サンプラーは変えないので、ルートシグネチャに固定で埋め込む(DirectX 11 のときと同じ設定)
 	D3D12_STATIC_SAMPLER_DESC sampler{};
 	sampler.Filter = D3D12_FILTER_ANISOTROPIC;
@@ -308,11 +411,26 @@ HRESULT Renderer::CreateRootSignature()
 	sampler.ShaderRegister = 0;
 	sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
+	// 影を調べるサンプラー(s1)。「影の画像の深度 >= この点の深度なら 1(光が届く)」を
+	// 周りの 2x2 ピクセルで比べて混ぜてくれる(影のふちが少しなめらかになる)。
+	// 画像の外は白(深度 1 = いちばん奥)にして、影なしにする
+	D3D12_STATIC_SAMPLER_DESC shadowSampler{};
+	shadowSampler.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+	shadowSampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+	shadowSampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+	shadowSampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+	shadowSampler.ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+	shadowSampler.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+	shadowSampler.MaxLOD = D3D12_FLOAT32_MAX;
+	shadowSampler.ShaderRegister = 1;
+	shadowSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	const D3D12_STATIC_SAMPLER_DESC samplers[] = { sampler, shadowSampler };
+
 	D3D12_ROOT_SIGNATURE_DESC desc{};
 	desc.NumParameters = RootParameterCount;
 	desc.pParameters = parameters;
-	desc.NumStaticSamplers = 1;
-	desc.pStaticSamplers = &sampler;
+	desc.NumStaticSamplers = 2;
+	desc.pStaticSamplers = samplers;
 	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
 	ComPtr<ID3DBlob> blob;
@@ -340,6 +458,7 @@ void Renderer::Uninit()
 
 	m_Pipelines.clear();
 	m_WhiteTexture.reset();
+	m_ShadowMap.Reset();
 	if (m_UploadRing)
 	{
 		m_UploadRing->Unmap(0, nullptr);

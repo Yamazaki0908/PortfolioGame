@@ -1,6 +1,8 @@
 ﻿#include "BoxObject.h"
 
 #include <cmath>
+#include <cstdio>
+#include <map>
 
 #include "Camera.h"
 #include "Renderer.h"
@@ -10,10 +12,38 @@ using DirectX::SimpleMath::Matrix;
 using DirectX::SimpleMath::Vector2;
 using DirectX::SimpleMath::Vector3;
 
-BoxObject::BoxObject(const AABB& bounds, const Color& color,
-	SceneLighting* lighting, CollisionWorld* collision)
-	: m_Color(color), m_Lighting(lighting)
+namespace
 {
+	// 同じ画像は 1 回だけ読み込み、箱どうしで共有する。
+	// weak_ptr で覚えておくので、全部の箱が手放せば(Uninit)画像も解放される。
+	std::shared_ptr<Texture> LoadSharedTexture(const std::wstring& path)
+	{
+		static std::map<std::wstring, std::weak_ptr<Texture>> cache;
+		if (std::shared_ptr<Texture> cached = cache[path].lock())
+		{
+			return cached;
+		}
+		std::shared_ptr<Texture> texture;
+		// 何回も繰り返して貼るので、遠くで模様がチラつかないようにミップマップも作る
+		if (FAILED(Renderer::CreateTextureFromFile(path.c_str(), texture, true)))
+		{
+			std::printf("Box texture load failed: %ls (using plain color)\n", path.c_str());
+			return nullptr;
+		}
+		cache[path] = texture;
+		return texture;
+	}
+}
+
+BoxObject::BoxObject(const AABB& bounds, const Color& color,
+	SceneLighting* lighting, CollisionWorld* collision, BoxTexture texture)
+	: m_Color(color), m_Lighting(lighting), m_TextureDesc(std::move(texture))
+{
+	if (m_TextureDesc.tileSize <= 0.0f)
+	{
+		m_TextureDesc.tileSize = 1.0f;
+	}
+
 	// min と max が逆に渡されても大丈夫なように、軸ごとに小さい方・大きい方へそろえる
 	m_Bounds.min = Vector3::Min(bounds.min, bounds.max);
 	m_Bounds.max = Vector3::Max(bounds.min, bounds.max);
@@ -31,6 +61,14 @@ void BoxObject::Init()
 	{
 		return;
 	}
+
+	// テクスチャが読めたら「テクスチャ × tint」、読めなければ今まで通りの色で描く
+	if (!m_TextureDesc.path.empty())
+	{
+		m_Texture = LoadSharedTexture(m_TextureDesc.path);
+	}
+	const Color vertexColor = m_Texture ? m_TextureDesc.tint : m_Color;
+	const float tileSize = m_TextureDesc.tileSize;
 
 	const Vector3 center = m_Bounds.GetCenter();
 	const Vector3 extents = m_Bounds.GetExtents();
@@ -67,14 +105,18 @@ void BoxObject::Init()
 			faceCenter - u + v,
 		};
 
+		// UV はワールド座標を面の横(u)・縦(v)の向きに測ったもの ÷ tileSize。
+		// 外から見て左右が逆に映る面(u × v が法線と逆向き)は、u を反転して文字や木目が裏返らないようにする。
+		// 画像は下に行くほど v が大きいので、v は上向きを負にする(壁の模様が上下逆さにならない)。
+		const float uSign = face.u.Cross(face.v).Dot(face.normal) < 0.0f ? -1.0f : 1.0f;
 		const unsigned int base = static_cast<unsigned int>(m_Vertices.size());
 		for (const Vector3& corner : corners)
 		{
 			VERTEX_3D vertex{};
 			vertex.position = corner;
 			vertex.normal = face.normal;
-			vertex.color = m_Color;
-			vertex.uv = Vector2(0.0f, 0.0f);
+			vertex.color = vertexColor;
+			vertex.uv = Vector2(uSign * corner.Dot(face.u), -corner.Dot(face.v)) / tileSize;
 			m_Vertices.push_back(vertex);
 		}
 
@@ -97,8 +139,10 @@ void BoxObject::Init()
 
 	m_VertexBuffer.Create(m_Vertices);
 	m_IndexBuffer.Create(m_Indices);
-	// 頂点シェーダーはモデルと共通、ピクセルシェーダーは頂点の色にライトを掛けるもの
-	m_Shader.Create("shader/staticModelVS.hlsl", "shader/litColorPS.hlsl");
+	// 頂点シェーダーはモデルと共通。ピクセルシェーダーは、
+	// テクスチャがあれば「テクスチャ × 頂点の色」、なければ頂点の色にライトを掛けるもの
+	m_Shader.Create("shader/staticModelVS.hlsl",
+		m_Texture ? "shader/staticModelPS.hlsl" : "shader/litColorPS.hlsl");
 	m_Ready = true;
 }
 
@@ -119,6 +163,10 @@ void BoxObject::Draw(Camera* camera)
 
 	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	m_Shader.SetGPU();
+	if (m_Texture)
+	{
+		Renderer::SetTexture(m_Texture.get());
+	}
 	m_VertexBuffer.SetGPU();
 	m_IndexBuffer.SetGPU();
 	Renderer::DrawIndexed(static_cast<UINT>(m_Indices.size()), 0, 0);

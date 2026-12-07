@@ -20,6 +20,24 @@ namespace
 {
 	// Application は Update を 60Hz 固定で呼ぶ
 	constexpr float kDeltaTime = 1.0f / 60.0f;
+
+	// ライトで照らす点を探すとき、カメラの正面にレイを飛ばす長さ(何にも当たらなければこの距離の点)
+	constexpr float kAimDistance = 30.0f;
+	constexpr float kPi = 3.14159265f;
+
+	// 角度を -π から π の間に収める
+	float WrapAngle(float angle)
+	{
+		while (angle > kPi) { angle -= 2.0f * kPi; }
+		while (angle < -kPi) { angle += 2.0f * kPi; }
+		return angle;
+	}
+
+	// 1 フレームでどれだけ目標に近づくか(フレームの速さが変わっても同じなめらかさになる式)
+	float SmoothFactor(float rate, float deltaTime)
+	{
+		return 1.0f - std::exp(-rate * deltaTime);
+	}
 }
 
 // コンストラクタ
@@ -108,6 +126,11 @@ bool Game::Init()
 	if (!m_Lighting.Init())
 	{
 		return false;
+	}
+	// 懐中電灯の光の筋。作れなくてもゲームは遊べるので、失敗しても続ける
+	if (!m_VolumetricLight.Init())
+	{
+		OutputDebugStringA("VolumetricLight initialization failed\n");
 	}
 
 	// ImGui初期化。Win32は入力、DX12は描画を担当する。
@@ -399,6 +422,7 @@ void Game::Draw()
 			info.flashlightOn = m_Player != nullptr && m_Player->IsFlashlightOn();
 			info.holdingGun = m_Player != nullptr && m_Player->GetEquipment() == Player::Equipment::Gun;
 			info.chased = m_Enemy != nullptr && m_Enemy->GetState() == Enemy::State::Chase;
+			info.showReticle = UsesThirdPerson(); // 肩越しのカメラのときだけ、画面の真ん中に印を出す
 			m_HUD.DrawPlaying(info);
 			break;
 		}
@@ -410,19 +434,11 @@ void Game::Draw()
 			break;
 		}
 
-		// デバッグ画面(F1 で表示・非表示)
+		// デバッグ画面(F1 で表示・非表示)。
+		// 「デバッグ」ウィンドウ 1 つにまとめ、中身はタブで切り替える(タブの並び = ここで呼ぶ順)
 		if (m_ShowDebug)
 		{
-			m_DebugUI.Draw();
-			if (m_Player != nullptr)
-			{
-				m_DebugUI.DrawPlayer(
-					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
-			}
-			if (m_Enemy != nullptr)
-			{
-				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
-			}
+			m_DebugUI.BeginPanel();
 
 			GameDebugUI::StageInfo stageInfo;
 			stageInfo.stateName = GetStateName();
@@ -431,7 +447,20 @@ void Game::Draw()
 			stageInfo.cutCount = m_CameraDirector.GetCutCount();
 			stageInfo.keys = m_Keys;
 			const int warp = m_DebugUI.DrawStage(m_Stage, stageInfo, m_ThirdPerson.GetSettings());
+			if (m_Player != nullptr)
+			{
+				m_DebugUI.DrawPlayer(
+					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings());
+			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
+			if (m_Enemy != nullptr)
+			{
+				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
+			}
+			m_DebugUI.Draw(); // カメラ・形状
+
+			m_DebugUI.EndPanel();
 			if (warp >= 0 && m_State == State::Playing)
 			{
 				m_PendingWarp = warp; // 次の Update でワープする
@@ -439,8 +468,14 @@ void Game::Draw()
 		}
 	}
 
+	// 懐中電灯の影: 先にライトから見たシーンの深度を影の画像に描いておく(部屋を描くときに使う)
+	m_FlashlightShadow.Render(m_Scene, m_Camera, m_Lighting);
+
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
+
+	// 懐中電灯の光の筋。部屋やキャラクターを描き終えた深度(壁までの距離)を読むので、シーンの後に描く
+	m_VolumetricLight.Draw(m_Camera, m_Lighting);
 
 	// デバッグ描画
 	m_DebugDraw.BeginFrame();
@@ -515,6 +550,44 @@ void Game::UpdatePlayerModel()
 
 	const bool caught = m_State == State::GameOver;
 
+	// ---- ライトをカメラの見ている所へ向ける ----
+	// 1. カメラの正面にレイを飛ばし、当たった点(壁・床)を「照らしたい点」にする。
+	//    カメラは肩の後ろにあって手とは位置がずれているので、向きではなく「点」を渡すと、
+	//    画面の真ん中に見えている所を、手のライトがちゃんと照らす。
+	// 2. 止まっているときに、カメラが体の正面から横を向いたら、体ごとそちらへ向き直る。
+	//    向き直る速さは腕より遅くしてあるので、ライトと腕が先に動き、体が少し遅れてついてくる
+	//    (腕だけで向けると不自然で、真横や後ろも照らせないため)。
+	const PlayerAnimator::Settings& armSettings = m_PlayerAnimator.GetSettings();
+	const bool holdingLight = m_Player->GetEquipment() == Player::Equipment::Flashlight;
+	if (armSettings.lightFollowsCamera && holdingLight && !caught)
+	{
+		const DirectX::SimpleMath::Vector3 eye = m_Camera.GetPosition();
+		const DirectX::SimpleMath::Vector3 forward = m_Camera.GetForward();
+		RaycastHit aimHit;
+		const DirectX::SimpleMath::Vector3 aimPoint = m_Collision.Raycast(eye, forward, kAimDistance, &aimHit)
+			? aimHit.point
+			: eye + forward * kAimDistance;
+		m_PlayerAnimator.SetAimTarget(aimPoint);
+
+		if (m_State == State::Playing && m_Player->GetHorizontalSpeed() < 0.3f)
+		{
+			float& yaw = m_Player->GetTransform().rotation.y;
+			const float cameraYaw = std::atan2(forward.x, forward.z);
+			const float difference = WrapAngle(cameraYaw - yaw);
+			const float limit = armSettings.bodyTurnStartDeg * (kPi / 180.0f);
+			if (std::fabs(difference) > limit)
+			{
+				// はみ出した分だけ、なめらかに向き直る(ちょうど限界の角度で止まる)
+				const float excess = difference - std::copysign(limit, difference);
+				yaw = WrapAngle(yaw + excess * SmoothFactor(armSettings.bodyTurnRate, kDeltaTime));
+			}
+		}
+	}
+	else
+	{
+		m_PlayerAnimator.ClearAimTarget();
+	}
+
 	// Mixamo のモデルはセンチメートル単位なので 0.01 倍してメートルに直す。
 	// モデルの正面の向きのずれ(Mixamo は -Z を向いている)は PlayerAnimator が求めている。
 	Transform& transform = m_PlayerModel->GetTransform();
@@ -543,6 +616,8 @@ void Game::UpdatePlayerModel()
 		m_FlashlightProp->SetWorld(itemWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
 		m_FlashlightProp->SetLightOn(m_Player->IsFlashlightOn());
 		m_FlashlightProp->SetVisible(visible && !holdingGun);
+		// 敵の判定(光が見えるか)も、手に持ったライトのレンズと光の向きを使う
+		m_Player->SetHeldLight(m_FlashlightProp->GetLensPosition(), m_FlashlightProp->GetBeamDirection());
 	}
 	if (m_GunProp != nullptr && m_GunProp->IsLoaded())
 	{

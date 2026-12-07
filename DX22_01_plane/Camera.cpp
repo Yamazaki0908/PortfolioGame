@@ -72,6 +72,7 @@ void Camera::SetCamera()
 	Matrix projectionMatrix;
 	projectionMatrix =  DirectX::XMMatrixPerspectiveFovLH( fieldOfView,  aspectRatio,  nearPlane,  farPlane);	//ç∂éËån
 
+	m_ProjectionMatrix = projectionMatrix;
 	Renderer::SetProjectionMatrix(&projectionMatrix);
 }
 

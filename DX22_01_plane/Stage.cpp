@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <system_error>
 
 #include "BoxObject.h"
 #include "Scene.h"
@@ -32,6 +36,27 @@ namespace
 	// (シェーダーで「色 × 明るさ」になるので、環境光だけでもうっすら見える)
 	const Color kKeyColor(4.0f, 3.2f, 1.0f, 1.0f);
 
+	// 表面の種類ごとのテクスチャ(Stage::Material の順)。
+	// file: assets/texture/stage/ の中の名前(拡張子なし。.jpg → .png の順に探す)
+	// plainColor: テクスチャがないときにこの種類で使う基本の色。テクスチャを貼るときは
+	//   「箱の色 ÷ plainColor」を掛ける。基本の色の箱はテクスチャそのままの色になり、
+	//   棚・扉・出口の赤い扉のように色を変えてある箱は、その分だけ色味が付く。
+	// tileSize: テクスチャ 1 枚を何メートルに貼るか(小さいほど模様が細かくなる)
+	struct MaterialInfo
+	{
+		const wchar_t* file;
+		Color plainColor;
+		float tileSize;
+	};
+	const MaterialInfo kMaterials[] =
+	{
+		{ nullptr,  Color(1.0f, 1.0f, 1.0f, 1.0f), 1.0f }, // None
+		{ L"floor", kFloorColor, 2.0f },                   // Floor
+		{ L"wall",  kWallColor,  2.0f },                   // Wall
+		{ L"wood",  kWoodColor,  1.0f },                   // Wood
+	};
+	constexpr const wchar_t* kStageTextureFolder = L"assets/texture/stage/";
+
 	float HorizontalDistance(const Vector3& a, const Vector3& b)
 	{
 		return Vector2(b.x - a.x, b.z - a.z).Length();
@@ -42,13 +67,21 @@ namespace
 // 組み立ての道具
 // =============================================================================
 
-BoxObject* Stage::AddBox(const Vector3& min, const Vector3& max, const Color& color, bool collide)
+BoxObject* Stage::AddBox(const Vector3& min, const Vector3& max, const Color& color,
+	Material material, bool collide)
 {
 	AABB bounds;
 	bounds.min = min;
 	bounds.max = max;
+
+	const int index = static_cast<int>(material);
+	const Color& plain = kMaterials[index].plainColor;
+	BoxTexture texture;
+	texture.path = m_TexturePaths[index];
+	texture.tileSize = kMaterials[index].tileSize;
+	texture.tint = Color(color.R() / plain.R(), color.G() / plain.G(), color.B() / plain.B(), color.A());
 	return m_Scene->AddObject<BoxObject>(bounds, color, m_Lighting,
-		collide ? m_Collision : nullptr);
+		collide ? m_Collision : nullptr, texture);
 }
 
 void Stage::AddWallX(float z, float x0, float x1, const std::vector<Gap>& gaps,
@@ -60,14 +93,14 @@ void Stage::AddWallX(float z, float x0, float x1, const std::vector<Gap>& gaps,
 	{
 		if (gap.first > cursor)
 		{
-			AddBox(Vector3(cursor, 0.0f, z - kWallHalf), Vector3(gap.first, kWallHeight, z + kWallHalf), kWallColor);
+			AddBox(Vector3(cursor, 0.0f, z - kWallHalf), Vector3(gap.first, kWallHeight, z + kWallHalf), kWallColor, Material::Wall);
 		}
-		AddBox(Vector3(gap.first, openingHeight, z - kWallHalf), Vector3(gap.second, kWallHeight, z + kWallHalf), kWallColor);
+		AddBox(Vector3(gap.first, openingHeight, z - kWallHalf), Vector3(gap.second, kWallHeight, z + kWallHalf), kWallColor, Material::Wall);
 		cursor = gap.second;
 	}
 	if (x1 > cursor)
 	{
-		AddBox(Vector3(cursor, 0.0f, z - kWallHalf), Vector3(x1, kWallHeight, z + kWallHalf), kWallColor);
+		AddBox(Vector3(cursor, 0.0f, z - kWallHalf), Vector3(x1, kWallHeight, z + kWallHalf), kWallColor, Material::Wall);
 	}
 }
 
@@ -80,14 +113,14 @@ void Stage::AddWallZ(float x, float z0, float z1, const std::vector<Gap>& gaps,
 	{
 		if (gap.first > cursor)
 		{
-			AddBox(Vector3(x - kWallHalf, 0.0f, cursor), Vector3(x + kWallHalf, kWallHeight, gap.first), kWallColor);
+			AddBox(Vector3(x - kWallHalf, 0.0f, cursor), Vector3(x + kWallHalf, kWallHeight, gap.first), kWallColor, Material::Wall);
 		}
-		AddBox(Vector3(x - kWallHalf, openingHeight, gap.first), Vector3(x + kWallHalf, kWallHeight, gap.second), kWallColor);
+		AddBox(Vector3(x - kWallHalf, openingHeight, gap.first), Vector3(x + kWallHalf, kWallHeight, gap.second), kWallColor, Material::Wall);
 		cursor = gap.second;
 	}
 	if (z1 > cursor)
 	{
-		AddBox(Vector3(x - kWallHalf, 0.0f, cursor), Vector3(x + kWallHalf, kWallHeight, z1), kWallColor);
+		AddBox(Vector3(x - kWallHalf, 0.0f, cursor), Vector3(x + kWallHalf, kWallHeight, z1), kWallColor, Material::Wall);
 	}
 }
 
@@ -99,7 +132,7 @@ void Stage::AddDoor(const char* name, float x0, float x1, float z, int requiredK
 	door.name = name;
 	door.requiredKey = requiredKey;
 	door.isExit = isExit;
-	door.box = AddBox(Vector3(x0, 0.0f, z - 0.15f), Vector3(x1, kDoorHeight, z + 0.15f), color);
+	door.box = AddBox(Vector3(x0, 0.0f, z - 0.15f), Vector3(x1, kDoorHeight, z + 0.15f), color, Material::Wood);
 	door.center = Vector3((x0 + x1) * 0.5f, 0.0f, z);
 	m_Doors.push_back(door);
 }
@@ -111,7 +144,7 @@ void Stage::AddKey(int id, const Vector3& position)
 	key.id = id;
 	key.position = position;
 	key.box = AddBox(position + Vector3(-0.15f, 0.0f, -0.15f),
-		position + Vector3(0.15f, 0.25f, 0.15f), kKeyColor, false);
+		position + Vector3(0.15f, 0.25f, 0.15f), kKeyColor, Material::None, false);
 	m_Keys.push_back(key);
 }
 
@@ -126,12 +159,37 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	m_Lighting = lighting;
 	m_Collision = &collision;
 
+	// ---- 表面のテクスチャ画像を探す(無いものは色だけで描く) ----
+	static_assert(sizeof(kMaterials) / sizeof(kMaterials[0]) == static_cast<size_t>(Material::Count),
+		"kMaterials must have one entry per Stage::Material");
+	for (int i = 0; i < static_cast<int>(Material::Count); ++i)
+	{
+		m_TexturePaths[i].clear();
+		if (kMaterials[i].file == nullptr)
+		{
+			continue;
+		}
+		for (const wchar_t* extension : { L".jpg", L".png" })
+		{
+			const std::wstring path = std::wstring(kStageTextureFolder) + kMaterials[i].file + extension;
+			std::error_code error;
+			if (std::filesystem::exists(path, error))
+			{
+				m_TexturePaths[i] = path;
+				break;
+			}
+		}
+		// 見つかったかどうかをコンソールに出す(画像を置いたのに色だけのときの確認用)
+		std::printf("Stage texture %ls: %ls\n", kMaterials[i].file,
+			m_TexturePaths[i].empty() ? L"not found (.jpg/.png), using plain color" : m_TexturePaths[i].c_str());
+	}
+
 	// ---- 床(部屋ごとに 1 枚。上の面が y = 0) ----
-	AddBox(Vector3(-12.0f, -0.2f, -12.0f), Vector3(-2.0f, 0.0f, -4.0f), kFloorColor); // 玄関
-	AddBox(Vector3(-2.0f, -0.2f, -12.0f), Vector3(12.0f, 0.0f, -4.0f), kFloorColor);  // 倉庫
-	AddBox(Vector3(-12.0f, -0.2f, -4.0f), Vector3(12.0f, 0.0f, 0.0f), kFloorColor);   // 廊下
-	AddBox(Vector3(-12.0f, -0.2f, 0.0f), Vector3(0.0f, 0.0f, 10.0f), kFloorColor);    // 書斎
-	AddBox(Vector3(0.0f, -0.2f, 0.0f), Vector3(12.0f, 0.0f, 10.0f), kFloorColor);     // 出口ホール
+	AddBox(Vector3(-12.0f, -0.2f, -12.0f), Vector3(-2.0f, 0.0f, -4.0f), kFloorColor, Material::Floor); // 玄関
+	AddBox(Vector3(-2.0f, -0.2f, -12.0f), Vector3(12.0f, 0.0f, -4.0f), kFloorColor, Material::Floor);  // 倉庫
+	AddBox(Vector3(-12.0f, -0.2f, -4.0f), Vector3(12.0f, 0.0f, 0.0f), kFloorColor, Material::Floor);   // 廊下
+	AddBox(Vector3(-12.0f, -0.2f, 0.0f), Vector3(0.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);    // 書斎
+	AddBox(Vector3(0.0f, -0.2f, 0.0f), Vector3(12.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);     // 出口ホール
 
 	// ---- 外周の壁 ----
 	AddWallX(-12.0f, -12.2f, 12.2f, {}, kDoorHeight);            // 南
@@ -154,31 +212,31 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	AddDoor(u8"出口の扉", 5.0f, 7.0f, 10.0f, KeyExit, true, kExitDoorColor);
 
 	// ---- 玄関(R1): スタート地点。低い戸棚の裏にしゃがんで隠れられる ----
-	AddBox(Vector3(-11.8f, 0.0f, -8.0f), Vector3(-10.6f, 1.0f, -6.0f), kWoodColor); // 戸棚(高さ 1.0)
-	AddBox(Vector3(-5.5f, 0.0f, -11.6f), Vector3(-3.5f, 0.8f, -10.6f), kWoodColor); // テーブル
+	AddBox(Vector3(-11.8f, 0.0f, -8.0f), Vector3(-10.6f, 1.0f, -6.0f), kWoodColor, Material::Wood); // 戸棚(高さ 1.0)
+	AddBox(Vector3(-5.5f, 0.0f, -11.6f), Vector3(-3.5f, 0.8f, -10.6f), kWoodColor, Material::Wood); // テーブル
 
 	// ---- 倉庫(R2): 棚と木箱。南東の奥は、しゃがまないと入れない小部屋 ----
-	AddBox(Vector3(1.0f, 0.0f, -11.8f), Vector3(5.0f, 2.2f, -11.2f), kShelfColor);  // 南の壁ぎわの棚
-	AddBox(Vector3(1.0f, 0.0f, -6.2f), Vector3(5.0f, 2.2f, -5.6f), kShelfColor);    // 北側の棚
-	AddBox(Vector3(8.0f, 0.0f, -7.2f), Vector3(9.0f, 0.9f, -6.2f), kWoodColor);     // 木箱
-	AddBox(Vector3(-1.6f, 0.0f, -11.8f), Vector3(-0.6f, 0.9f, -10.8f), kWoodColor); // 木箱(玄関の出入口のそば)
+	AddBox(Vector3(1.0f, 0.0f, -11.8f), Vector3(5.0f, 2.2f, -11.2f), kShelfColor, Material::Wood);  // 南の壁ぎわの棚
+	AddBox(Vector3(1.0f, 0.0f, -6.2f), Vector3(5.0f, 2.2f, -5.6f), kShelfColor, Material::Wood);    // 北側の棚
+	AddBox(Vector3(8.0f, 0.0f, -7.2f), Vector3(9.0f, 0.9f, -6.2f), kWoodColor, Material::Wood);     // 木箱
+	AddBox(Vector3(-1.6f, 0.0f, -11.8f), Vector3(-0.6f, 0.9f, -10.8f), kWoodColor, Material::Wood); // 木箱(玄関の出入口のそば)
 	// 奥の小部屋: 西側の仕切りと、北側の仕切り(真ん中が高さ 1.2 の低い開口部)
 	AddWallZ(9.5f, -12.0f, -9.5f, {}, kDoorHeight);
 	AddWallX(-9.5f, 9.3f, 12.0f, { { 10.2f, 11.4f } }, kCrouchOpening);
 	AddKey(KeyStorage, Vector3(10.9f, 0.0f, -10.9f));
 
 	// ---- 廊下(R3): 敵がよく通る。低い木箱が 1 つ ----
-	AddBox(Vector3(-1.0f, 0.0f, -3.8f), Vector3(0.0f, 0.9f, -3.1f), kWoodColor);
+	AddBox(Vector3(-1.0f, 0.0f, -3.8f), Vector3(0.0f, 0.9f, -3.1f), kWoodColor, Material::Wood);
 
 	// ---- 書斎(R4): 本棚・机・柱。机の上に出口の鍵 ----
-	AddBox(Vector3(-11.8f, 0.0f, 2.0f), Vector3(-11.2f, 2.4f, 8.0f), kShelfColor); // 本棚
-	AddBox(Vector3(-7.0f, 0.0f, 6.0f), Vector3(-5.0f, 0.8f, 7.0f), kWoodColor);    // 机
-	AddBox(Vector3(-3.0f, 0.0f, 4.0f), Vector3(-2.0f, kWallHeight, 5.0f), kWallColor); // 柱
+	AddBox(Vector3(-11.8f, 0.0f, 2.0f), Vector3(-11.2f, 2.4f, 8.0f), kShelfColor, Material::Wood); // 本棚
+	AddBox(Vector3(-7.0f, 0.0f, 6.0f), Vector3(-5.0f, 0.8f, 7.0f), kWoodColor, Material::Wood);    // 机
+	AddBox(Vector3(-3.0f, 0.0f, 4.0f), Vector3(-2.0f, kWallHeight, 5.0f), kWallColor, Material::Wall); // 柱
 	AddKey(KeyExit, Vector3(-6.0f, 0.8f, 6.5f));
 
 	// ---- 出口ホール(R5): 柱が 2 本。北の赤い扉が出口 ----
-	AddBox(Vector3(3.0f, 0.0f, 3.0f), Vector3(4.0f, kWallHeight, 4.0f), kWallColor);
-	AddBox(Vector3(8.0f, 0.0f, 6.0f), Vector3(9.0f, kWallHeight, 7.0f), kWallColor);
+	AddBox(Vector3(3.0f, 0.0f, 3.0f), Vector3(4.0f, kWallHeight, 4.0f), kWallColor, Material::Wall);
+	AddBox(Vector3(8.0f, 0.0f, 6.0f), Vector3(9.0f, kWallHeight, 7.0f), kWallColor, Material::Wall);
 
 	// ---- 部屋ごとの固定カメラ ----
 	// 部屋の角の高い所から、部屋の中心あたりを見下ろす。廊下は東西で 2 つに分ける。
