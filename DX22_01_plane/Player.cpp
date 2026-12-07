@@ -79,6 +79,7 @@ void Player::Respawn()
 	m_MoveState = MoveState::Idle;
 	m_Turn.kind = TurnKind::None;
 	m_TurnInputTime = 0.0f;
+	m_Aiming = false;
 }
 
 void Player::SetMoveBasis(const Vector3& forward)
@@ -133,6 +134,8 @@ Player::InputState Player::ReadInput() const
 		Input::GetButtonPress(XINPUT_LEFT_THUMB);
 	input.runTrigger = Input::GetKeyTrigger(VK_SHIFT) ||
 		Input::GetButtonTrigger(XINPUT_LEFT_THUMB);
+	// 右クリック(キーボードの状態にマウスのボタンも入っている)か、LT を半分以上
+	input.aim = Input::GetKeyPress(VK_RBUTTON) || Input::GetLeftTrigger() > 0.5f;
 	input.crouchToggle = Input::GetKeyTrigger(VK_C) ||
 		Input::GetButtonTrigger(XINPUT_B);
 	input.flashlightToggle = Input::GetKeyTrigger(VK_F) ||
@@ -187,11 +190,19 @@ void Player::Update()
 		maxSpeed = m_Settings.runSpeed;
 	}
 
+	// ---- 銃を構える(旋回の途中なら、終わってから構える)----
+	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun &&
+		m_Grounded && !IsCrouching() && !IsTurning();
+	if (m_Aiming)
+	{
+		maxSpeed = m_Settings.aimWalkSpeed; // 構えたままは走れない
+	}
+
 	// ---- 旋回(その場で向き直る・クイックターン)を始める ----
 	// 止まっていて大きく向きを変える入力が来たら、少しだけ待つ(waitingToTurn)。
 	// その間に走るボタンが押されればクイックターン、押されなければその場の旋回
 	bool waitingToTurn = false;
-	if (!IsTurning() && m_HasMoveInput && m_Grounded && !IsCrouching())
+	if (!m_Aiming && !IsTurning() && m_HasMoveInput && m_Grounded && !IsCrouching())
 	{
 		const float difference = WrapAngle(wishYaw - yaw);
 		const bool wantsTurnInPlace = m_Settings.turnInPlace && GetHorizontalSpeed() < kTurnInPlaceSpeed &&
@@ -231,7 +242,13 @@ void Player::Update()
 	const bool steering = m_Settings.moveAlongFacing
 		? m_HasMoveInput
 		: GetHorizontalSpeed() > kMovingSpeed;
-	if (!IsTurning() && !waitingToTurn && steering)
+	if (m_Aiming)
+	{
+		// 構えている間は、カメラの向いている方へ体を向ける(狙う方向 = カメラの向き)
+		const float cameraYaw = std::atan2(m_MoveForward.x, m_MoveForward.z);
+		yaw = WrapAngle(yaw + WrapAngle(cameraYaw - yaw) * SmoothFactor(m_Settings.aimTurnRate, kDeltaTime));
+	}
+	else if (!IsTurning() && !waitingToTurn && steering)
 	{
 		// moveAlongFacing のときは入力の方向、そうでなければ進んでいる方向へ向く
 		const float targetYaw = m_Settings.moveAlongFacing
@@ -246,7 +263,7 @@ void Player::Update()
 
 	// ---- 速度を決める ----
 	Vector3 horizontal(m_Velocity.x, 0.0f, m_Velocity.z);
-	if (m_Settings.moveAlongFacing)
+	if (m_Settings.moveAlongFacing && !m_Aiming)
 	{
 		// 体の正面へ進む。入力が体の正面からずれているほど遅く(真横より後ろなら 0)。
 		// 旋回中は足を止める
@@ -265,7 +282,7 @@ void Player::Update()
 	}
 	else
 	{
-		// 入力の方向へそのまま進む。目標の速度へなめらかに近づける
+		// 入力の方向へそのまま進む(構えているときは後ろ歩き・横歩き)。目標の速度へなめらかに近づける
 		const Vector3 targetVelocity = (IsTurning() ? Vector3::Zero : wish) * maxSpeed;
 		const float rate = targetVelocity.LengthSquared() > horizontal.LengthSquared()
 			? m_Settings.acceleration

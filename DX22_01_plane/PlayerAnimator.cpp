@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "Player.h"
 #include "SkinnedModel.h"
@@ -27,6 +28,15 @@ namespace
 	}
 
 	constexpr float kDegToRad = 3.14159265f / 180.0f;
+	constexpr int kAimBlendId = 1; // 構えたまま歩くときの混ぜ方の番号(SkinnedModel::PlayBlend)
+
+	float WrapAngle(float angle)
+	{
+		constexpr float kPi = 3.14159265f;
+		while (angle > kPi) { angle -= 2.0f * kPi; }
+		while (angle < -kPi) { angle += 2.0f * kPi; }
+		return angle;
+	}
 
 	// キャラクターから見た向き(x = 右、y = 上、z = 前)の、左右の角度(+ = 右)と上下の角度(+ = 上)
 	void YawPitchOf(Vector3 v, float& yaw, float& pitch)
@@ -87,6 +97,30 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	// 右 = 上 × 前(DirectX の左手座標系)
 	m_ModelRight = Vector3(0.0f, 1.0f, 0.0f).Cross(m_ModelForward);
 	m_ModelRight.Normalize();
+
+	// 銃を構えたまま立つ・歩くアニメーション。歩きは、取り除いた移動の向きから
+	// 「どちらへ進むアニメーションか」を決める(左右の横歩きのファイル名に頼らない)
+	m_AimIdle = model.AddClip(folder + "Pistol Idle.fbx");
+	m_AimWalks.clear();
+	for (const char* name : { "Pistol Walk.fbx", "Pistol Walk Backward.fbx", "Pistol Strafe.fbx", "Pistol Strafe (1).fbx" })
+	{
+		const int clip = model.AddClip(folder + name);
+		const AnimationClip* animation = model.GetClip(clip);
+		if (animation == nullptr || animation->GetRootMotionSpeed() <= 1.0f)
+		{
+			continue; // 読めない、またはその場で足踏みするだけのアニメーションは使わない
+		}
+		const Vector3& travel = animation->GetRootMotionDirection();
+		AimWalk walk;
+		walk.clip = clip;
+		walk.direction = DirectX::SimpleMath::Vector2(travel.Dot(m_ModelRight), travel.Dot(m_ModelForward));
+		walk.direction.Normalize();
+		m_AimWalks.push_back(walk);
+		char line[256];
+		std::snprintf(line, sizeof(line), "  aim walk: %s goes right %.2f, forward %.2f\n", name, walk.direction.x, walk.direction.y);
+		OutputDebugStringA(line);
+		std::fputs(line, stdout);
+	}
 
 	const Skeleton& skeleton = model.GetSkeleton();
 	m_Shoulder = skeleton.FindNode("mixamorig:RightArm");
@@ -363,6 +397,9 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_GunWeight = gun ? 1.0f : 0.0f;
 	m_LookYaw = 0.0f;
 	m_LookPitch = 0.0f;
+	m_AimWeight = 0.0f;
+	m_GunAimYaw = 0.0f;
+	m_GunAimPitch = 0.0f;
 	m_ArmInitialized = true;
 }
 
@@ -421,6 +458,13 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	}
 	m_TurnSerial = turn.serial;
 
+	// 銃を構えている間は、構えたまま歩くアニメーションを混ぜて流す
+	if (player.IsAiming() && m_AimIdle >= 0)
+	{
+		PlayAimBlend(model, player);
+		return;
+	}
+
 	const float speed = player.GetHorizontalSpeed();
 	int clip = m_Idle;
 	float fade = kFadeSeconds;
@@ -456,6 +500,100 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	model.SetPlaybackRate(rate);
 }
 
+void PlayerAnimator::PlayAimBlend(SkinnedModel& model, const Player& player) const
+{
+	// 速度を、キャラクターから見た向き(x = 右、y = 前)に直す
+	const Vector3 velocity = player.GetVelocity();
+	const Vector3 facing = player.GetFacing();
+	const Vector3 right(facing.z, 0.0f, -facing.x);
+	const DirectX::SimpleMath::Vector2 local(velocity.Dot(right), velocity.Dot(facing));
+	const float speed = local.Length();
+	// 構えて立つ ⇔ 歩く の割合: 構えたまま歩く速さで 1
+	const float walkSpeed = (std::max)(player.GetSettings().aimWalkSpeed, 0.1f);
+	float moving = std::clamp(speed / walkSpeed, 0.0f, 1.0f);
+
+	int clips[SkinnedModel::kMaxBlendClips];
+	float weights[SkinnedModel::kMaxBlendClips];
+	float rates[SkinnedModel::kMaxBlendClips];
+	int count = 0;
+
+	// 歩きは、進む向きに近いアニメーションほど多く混ぜる(斜め前なら、前と横を半分ずつ)
+	float total = 0.0f;
+	if (speed > 0.01f)
+	{
+		const DirectX::SimpleMath::Vector2 direction = local / speed;
+		for (const AimWalk& walk : m_AimWalks)
+		{
+			if (count >= SkinnedModel::kMaxBlendClips - 1)
+			{
+				break;
+			}
+			const float weight = (std::max)(direction.Dot(walk.direction), 0.0f);
+			clips[count] = walk.clip;
+			weights[count] = weight;
+			rates[count] = RateFor(model, walk.clip, speed); // 足が滑らない再生速度
+			total += weight;
+			++count;
+		}
+	}
+	if (total > 0.0001f)
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			weights[i] *= moving / total;
+		}
+	}
+	else
+	{
+		count = 0;
+		moving = 0.0f; // その向きへ進むアニメーションがなければ、立ったまま
+	}
+	clips[count] = m_AimIdle;
+	weights[count] = 1.0f - moving;
+	rates[count] = 1.0f;
+	++count;
+
+	model.PlayBlend(kAimBlendId, clips, weights, rates, count, kFadeSeconds);
+	model.SetPlaybackRate(1.0f);
+}
+
+bool PlayerAnimator::GunAimCorrection(const SkinnedModel& model, float& yaw, float& pitch) const
+{
+	yaw = 0.0f;
+	pitch = 0.0f;
+	if (!m_Settings.gunAimAtTarget || !m_HasAimTarget || !m_HasGrip)
+	{
+		return false;
+	}
+	const Matrix* hand = model.GetNodeGlobal(m_Hand);
+	if (hand == nullptr)
+	{
+		return false;
+	}
+	// 今(アニメーションのまま)の銃の座標 = 手首から見た銃 × 手首
+	Matrix gripMatrix = Matrix::CreateFromQuaternion(m_GunGrip.rotation);
+	gripMatrix.Translation(m_GunGrip.position);
+	const Matrix gun = gripMatrix * (*hand);
+	const Vector3 muzzle(gun._31, gun._32, gun._33); // 3 行目 = 銃の正面(銃口の向き)
+
+	const Vector3 targetModel = Vector3::Transform(m_AimTargetWorld, model.GetModelWorldMatrix().Invert());
+	const Vector3 toTarget = targetModel - gun.Translation();
+	if (toTarget.Length() < 30.0f)
+	{
+		return false; // 近すぎると向きが定まらない
+	}
+	// 銃口の向きと狙う向きを、キャラクターから見た左右・上下の角度にして、その差だけ回す
+	auto character = [this](const Vector3& v) { return Vector3(v.Dot(m_ModelRight), v.y, v.Dot(m_ModelForward)); };
+	float muzzleYaw, muzzlePitch, targetYaw, targetPitch;
+	YawPitchOf(character(muzzle), muzzleYaw, muzzlePitch);
+	YawPitchOf(character(toTarget), targetYaw, targetPitch);
+	yaw = std::clamp(WrapAngle(targetYaw - muzzleYaw),
+		-m_Settings.gunAimYawLimitDeg * kDegToRad, m_Settings.gunAimYawLimitDeg * kDegToRad);
+	pitch = std::clamp(targetPitch - muzzlePitch,
+		-m_Settings.gunAimDownLimitDeg * kDegToRad, m_Settings.gunAimUpLimitDeg * kDegToRad);
+	return true;
+}
+
 void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool caught, float deltaTime)
 {
 	if (!model.IsLoaded() || m_Shoulder < 0 || m_Elbow < 0 || m_Hand < 0)
@@ -482,6 +620,27 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	const float blend = SmoothFactor(m_Settings.armBlendRate, deltaTime);
 	m_CurrentArm = LerpArm(m_CurrentArm, wanted, blend);
 	m_GunWeight += ((holdingGun ? 1.0f : 0.0f) - m_GunWeight) * blend;
+
+	// ---- 銃を構える: 腕はアニメーションの両手持ちへ、上半身は銃口が狙う所を向くようにひねる ----
+	// (ひねる量は、アニメーションのままの姿勢で測る。背骨や腕を動かす前に)
+	const bool gunAim = holdingGun && player.IsAiming() && !caught;
+	const float aimBlend = SmoothFactor(m_Settings.gunAimBlendRate, deltaTime);
+	m_AimWeight += ((gunAim ? 1.0f : 0.0f) - m_AimWeight) * aimBlend;
+	float correctionYaw = 0.0f;
+	float correctionPitch = 0.0f;
+	if (gunAim)
+	{
+		GunAimCorrection(model, correctionYaw, correctionPitch);
+	}
+	m_GunAimYaw += (correctionYaw - m_GunAimYaw) * aimBlend;
+	m_GunAimPitch += (correctionPitch - m_GunAimPitch) * aimBlend;
+	if (!caught && m_AimWeight > 0.001f)
+	{
+		// 銃は両手で胸の前に持っているので、背骨だけで向ける(腕と銃は胸と一緒に回る)
+		TwistChain(model, m_SpineNodes, m_GunAimYaw * m_AimWeight, m_GunAimPitch * m_AimWeight);
+	}
+	// 右腕の IK の効き具合(構えている間は 0 = アニメーションの腕のまま)
+	const float ikWeight = holdingGun ? 1.0f - m_AimWeight : 1.0f;
 
 	// ---- 体ごとそちらを向く: 向けた角度(いつもの向きとの差)を、上半身と頭にも分ける ----
 	//   上半身(背骨): 一部をひねる・反らす。肩ごとそちらを向くので、腕は残りの角度だけ回せばよい
@@ -513,8 +672,24 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	}
 	const Matrix itemRotation = ItemRotation(m_CurrentArm.aim, m_CurrentArm.up);
 
-	// ---- 右腕の IK と手首の向き(倒れるアニメーションのときは使わない)----
-	if (!caught)
+	// IK で書き換える前の(アニメーションの)腕と指の形を覚えておく。構えの切り替え中は
+	// IK の形とこの形を ikWeight で混ぜる
+	const bool useIK = !caught && ikWeight > 0.001f;
+	const bool mixIK = useIK && ikWeight < 0.999f;
+	std::vector<int> armNodes;
+	std::vector<Quaternion> animatedRotations;
+	if (mixIK)
+	{
+		armNodes = { m_Shoulder, m_Elbow, m_Hand };
+		armNodes.insert(armNodes.end(), m_FingerNodes.begin(), m_FingerNodes.end());
+		for (const int node : armNodes)
+		{
+			animatedRotations.push_back(model.GetLocalRotation(node));
+		}
+	}
+
+	// ---- 右腕の IK と手首の向き(倒れるアニメーションのときと、構えているときは使わない)----
+	if (useIK)
 	{
 		// 1. 手首の位置を IK で決める
 		const Matrix* shoulder = model.GetNodeGlobal(m_Shoulder);
@@ -531,12 +706,21 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		}
 	}
 
-	// 3. 指をお手本の形にする(倒れるときも、物を握ったまま)
-	if (grip)
+	// 3. 指をお手本の形にする(倒れるときも、物を握ったまま。構えているときはアニメーションの指のまま)
+	if (grip && (caught || useIK))
 	{
 		for (std::size_t i = 0; i < m_FingerNodes.size(); ++i)
 		{
 			model.SetLocalRotation(m_FingerNodes[i], m_FingerRotations[i]);
+		}
+	}
+	// 4. 構えの切り替え中: アニメーションの腕と IK の腕を混ぜる
+	if (mixIK)
+	{
+		for (std::size_t i = 0; i < armNodes.size(); ++i)
+		{
+			const Quaternion solved = model.GetLocalRotation(armNodes[i]);
+			model.SetLocalRotation(armNodes[i], Quaternion::Slerp(animatedRotations[i], solved, ikWeight));
 		}
 	}
 	model.RefreshBones();

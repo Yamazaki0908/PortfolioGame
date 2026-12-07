@@ -14,9 +14,13 @@ class SkinnedModel;
 //    普通の(何も持たない)アニメーションを選ぶ。移動の速さに合わせて再生速度を変える。
 //    その場で向きを変えている間(旋回・クイックターン)は、旋回のアニメーションを流す。
 //    旋回のアニメーションは腰の回転を取り除いてあり、体の向きはプレイヤーの方で回す。
+//    銃を構えている間は、構えたまま歩くアニメーション(前・後ろ・左右)を、進む向きと
+//    速さに合わせて混ぜて流す(方向ブレンド)。
 // 2. 右腕: 持っているものに合わせて、IK で腕の形を作る(アニメーションの上から差し替える)
 //    - ライト: 前に構えて照らす
 //    - 銃: 下に向けて持つ
+//    - 銃を構えているとき: IK は使わず、構えのアニメーションの両手持ちのまま。
+//      上半身をひねって、銃口を画面の真ん中に見えている所へ向ける
 //    持ち替えたときは、腕の形をなめらかに次の形へ動かす。
 // 3. 握り: 「Pistol Idle」(銃を握っているアニメーション)の最初の姿勢を「お手本」にする。
 //    - 指: お手本の指の骨の回転をそのまま写す(握った手の形になる)
@@ -76,6 +80,13 @@ public:
 		float aimSpinePitchShare = 0.45f; // 上下は上半身を反らす・かがめる
 		// 上半身で受け持った残りのうち、首と頭で向く割合(頭が照らしている所を見る)
 		float aimHeadShare = 0.8f;
+
+		// ---- 銃を構える ----
+		float gunAimBlendRate = 12.0f;  // 構える・下ろすときに、腕と上半身が切り替わる速さ
+		bool gunAimAtTarget = true;     // 上半身をひねって、銃口を画面の真ん中に見えている所へ向ける
+		float gunAimYawLimitDeg = 30.0f;  // 上半身で左右に向けてよい角度(体はカメラの方を向くので小さくてよい)
+		float gunAimUpLimitDeg = 55.0f;   // 上に向けてよい角度
+		float gunAimDownLimitDeg = 55.0f; // 下に向けてよい角度
 	};
 
 	// folder の中のアニメーションのファイルを読み込む。モデルの読み込み(Init)の後に呼ぶ。
@@ -99,6 +110,8 @@ public:
 	bool HasGrip() const { return m_HasGrip; }
 	// 手に持つ小物の座標(モデル空間)。原点 = 握る位置、+Z = 小物の正面、+Y = 小物の上
 	const DirectX::SimpleMath::Matrix& GetItemFrame() const { return m_ItemFrame; }
+	// 構えの度合い(0 = 下ろしている、1 = 構えている。切り替えのときは途中の値)
+	float GetAimWeight() const { return m_AimWeight; }
 	// モデルの正面とプレイヤーの向きのずれ(ラジアン)。プレイヤーの向きにこれを足して回す。
 	float GetModelYawOffset() const { return m_YawOffset; }
 	Settings& GetSettings() { return m_Settings; }
@@ -145,6 +158,23 @@ private:
 	int m_TurnRight = -1;  // その場で右へ向きを変える
 	int m_QuickTurn = -1;  // クイックターン(180 度振り向く)
 	int m_TurnSerial = 0;  // 最後に再生を始めた旋回の番号(Player::TurnState::serial)
+
+	// 構えたまま歩くアニメーション(前・後ろ・左右)。進む向きは読み込んだアニメーションの
+	// 移動の向きから求める(キャラクターから見た向き、x = 右、y = 前)
+	struct AimWalk
+	{
+		int clip = -1;
+		DirectX::SimpleMath::Vector2 direction{ 0.0f, 1.0f };
+	};
+	int m_AimIdle = -1;            // 構えて立っている(Pistol Idle)
+	std::vector<AimWalk> m_AimWalks;
+	float m_AimWeight = 0.0f;      // 構えの度合い(腕の IK と、構えのアニメーションの腕を混ぜる)
+	float m_GunAimYaw = 0.0f;      // 銃口を狙う所へ向けるための、上半身のひねり(ラジアン)
+	float m_GunAimPitch = 0.0f;
+	// 構えたまま歩くアニメーションを、進む向きと速さに合わせて混ぜて再生する
+	void PlayAimBlend(SkinnedModel& model, const Player& player) const;
+	// 銃口を狙う所へ向けるには、上半身を左右・上下にどれだけ回せばよいか(アニメーションのままの姿勢で測る)
+	bool GunAimCorrection(const SkinnedModel& model, float& yaw, float& pitch) const;
 	float m_YawOffset = 0.0f;
 
 	// モデル空間での、キャラクターの前と右(前へ歩くアニメーションの進む向きから求める)

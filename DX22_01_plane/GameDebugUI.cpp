@@ -198,6 +198,10 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			ImGui::SliderFloat(u8"戻る速さ", &camera.autoFollowRate, 0.1f, 6.0f);
 			ImGui::SliderFloat(u8"壁から離す距離", &camera.wallMargin, 0.0f, 0.8f);
 			ImGui::SliderFloat(u8"クイックターンで回り込む速さ", &camera.swingRate, 1.0f, 20.0f);
+			ImGui::SliderFloat(u8"構えたときの距離", &camera.aimDistance, 0.3f, 3.0f);
+			ImGui::SliderFloat(u8"構えたときに肩へずらす量", &camera.aimShoulderOffset, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"構えたときの視点の速さ", &camera.aimSensitivityScale, 0.2f, 1.0f);
+			ImGui::SliderFloat(u8"構える・戻すときのカメラの速さ", &camera.aimBlendRate, 1.0f, 30.0f);
 		}
 		EndTab();
 	}
@@ -278,6 +282,16 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 			ImGui::SliderFloat(u8"残りを頭で向く割合", &settings.aimHeadShare, 0.0f, 1.0f);
 			ImGui::SliderFloat(u8"体ごと向き直る角度", &settings.bodyTurnStartDeg, 0.0f, 90.0f);
 			ImGui::SliderFloat(u8"体が向き直る速さ", &settings.bodyTurnRate, 1.0f, 20.0f);
+		}
+
+		// 銃を構える(右クリック / LT)。腕は構えのアニメーションのまま、上半身で銃口を向ける
+		if (ImGui::CollapsingHeader(u8"銃を構える", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"構える・下ろす速さ", &settings.gunAimBlendRate, 1.0f, 30.0f);
+			ImGui::Checkbox(u8"銃口を画面の真ん中へ向ける", &settings.gunAimAtTarget);
+			ImGui::SliderFloat(u8"左右に向けられる角度##Gun", &settings.gunAimYawLimitDeg, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"上に向けられる角度##Gun", &settings.gunAimUpLimitDeg, 0.0f, 80.0f);
+			ImGui::SliderFloat(u8"下に向けられる角度##Gun", &settings.gunAimDownLimitDeg, 0.0f, 80.0f);
 		}
 		EndTab();
 	}
@@ -507,12 +521,16 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 			ImGui::SliderFloat(u8"「後ろ」とみなす角度", &settings.quickTurnMinDeg, 90.0f, 180.0f, "%.0f");
 			ImGui::SliderFloat(u8"クイックターンの再生速度", &settings.quickTurnRate, 0.5f, 3.0f);
 			ImGui::SliderFloat(u8"旋回を始めるまでの猶予(秒)", &settings.turnInputBuffer, 0.0f, 0.3f);
+			ImGui::Separator();
+			ImGui::SliderFloat(u8"構えたまま歩く速さ", &settings.aimWalkSpeed, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えたとき体がカメラへ向く速さ", &settings.aimTurnRate, 1.0f, 40.0f);
 			const Player::TurnState& turn = player.GetTurn();
 			const char* turnName = turn.kind == Player::TurnKind::Left ? u8"左へ旋回"
 				: turn.kind == Player::TurnKind::Right ? u8"右へ旋回"
 				: turn.kind == Player::TurnKind::Quick ? u8"クイックターン"
 				: u8"なし";
-			ImGui::Text(u8"旋回: %s  速さ: %.2f m/s", turnName, player.GetHorizontalSpeed());
+			ImGui::Text(u8"旋回: %s  速さ: %.2f m/s  構え: %s", turnName, player.GetHorizontalSpeed(),
+				player.IsAiming() ? u8"構えている" : u8"なし");
 		}
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))

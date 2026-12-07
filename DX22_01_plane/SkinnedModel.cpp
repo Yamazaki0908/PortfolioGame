@@ -287,29 +287,80 @@ void SkinnedModel::Play(int clip, float fadeSeconds, bool loop, bool restart)
 	{
 		return;
 	}
-	if (clip == m_Current.clip && !restart)
+	if (clip == m_Current.clip && m_Current.blendCount == 0 && !restart)
 	{
 		m_Current.loop = loop;
 		return; // 同じアニメーションなら続きから
 	}
 
 	// 今のアニメーションを「前」に回し、fadeSeconds かけて新しいアニメーションへ混ぜていく
+	const bool hadAnimation = m_Current.clip >= 0 || m_Current.blendCount > 0;
 	m_Previous = m_Current;
+	m_Current = Playback();
 	m_Current.clip = clip;
-	m_Current.time = 0.0f;
 	m_Current.loop = loop;
 	m_FadeTime = 0.0f;
-	m_FadeDuration = m_Previous.clip >= 0 ? (std::max)(fadeSeconds, 0.0f) : 0.0f;
+	m_FadeDuration = hadAnimation ? (std::max)(fadeSeconds, 0.0f) : 0.0f;
+}
+
+void SkinnedModel::PlayBlend(int blendId, const int* clips, const float* weights, const float* rates, int count, float fadeSeconds)
+{
+	count = (std::min)(count, kMaxBlendClips);
+	if (count <= 0)
+	{
+		return;
+	}
+	if (m_Current.blendCount == 0 || m_Current.blendId != blendId)
+	{
+		// 別のアニメーションから切り替える: 今のものを「前」に回して混ぜていく
+		const bool hadAnimation = m_Current.clip >= 0 || m_Current.blendCount > 0;
+		m_Previous = m_Current;
+		m_Current = Playback();
+		m_Current.blendId = blendId;
+		m_FadeTime = 0.0f;
+		m_FadeDuration = hadAnimation ? (std::max)(fadeSeconds, 0.0f) : 0.0f;
+	}
+	// 同じ混ぜ方なら、時間(1 周の何割か)はそのままで、割合と速さだけを変える
+	m_Current.blendCount = count;
+	for (int i = 0; i < count; ++i)
+	{
+		m_Current.blendClips[i] = clips[i];
+		m_Current.blendWeights[i] = (std::max)(weights[i], 0.0f);
+		m_Current.blendRates[i] = rates != nullptr ? rates[i] : 1.0f;
+	}
 }
 
 bool SkinnedModel::IsFinished() const
 {
 	const AnimationClip* clip = GetClip(m_Current.clip);
-	return clip != nullptr && !m_Current.loop && m_Current.time >= clip->GetDuration();
+	return m_Current.blendCount == 0 && clip != nullptr && !m_Current.loop && m_Current.time >= clip->GetDuration();
 }
 
 void SkinnedModel::Advance(Playback& playback, float deltaTime) const
 {
+	if (playback.blendCount > 0)
+	{
+		// 混ぜて再生: 各アニメーションが 1 秒に進む「1 周の割合」を、混ぜる割合で平均して進める
+		float cyclesPerSecond = 0.0f;
+		float totalWeight = 0.0f;
+		for (int i = 0; i < playback.blendCount; ++i)
+		{
+			const AnimationClip* clip = GetClip(playback.blendClips[i]);
+			if (clip == nullptr || clip->GetDuration() <= 0.0f || playback.blendWeights[i] <= 0.0f)
+			{
+				continue;
+			}
+			cyclesPerSecond += playback.blendWeights[i] * playback.blendRates[i] / clip->GetDuration();
+			totalWeight += playback.blendWeights[i];
+		}
+		if (totalWeight > 0.0f)
+		{
+			playback.time = std::fmod(playback.time + deltaTime * cyclesPerSecond / totalWeight, 1.0f);
+			if (playback.time < 0.0f) { playback.time += 1.0f; }
+		}
+		return;
+	}
+
 	const AnimationClip* clip = GetClip(playback.clip);
 	if (clip == nullptr || clip->GetDuration() <= 0.0f)
 	{
@@ -327,6 +378,44 @@ void SkinnedModel::Advance(Playback& playback, float deltaTime) const
 	}
 }
 
+void SkinnedModel::SamplePlayback(const Playback& playback, Pose& out)
+{
+	out = m_Bind;
+	if (playback.blendCount == 0)
+	{
+		if (const AnimationClip* clip = GetClip(playback.clip))
+		{
+			clip->Sample(playback.time, out);
+		}
+		return;
+	}
+
+	// 割合のあるアニメーションを順に混ぜる。それまでの割合の合計 total と新しい割合 weight から、
+	// 「今までの結果 : 新しいアニメーション = total : weight」になるように混ぜていく
+	float total = 0.0f;
+	for (int i = 0; i < playback.blendCount; ++i)
+	{
+		const AnimationClip* clip = GetClip(playback.blendClips[i]);
+		const float weight = playback.blendWeights[i];
+		if (clip == nullptr || weight <= 0.0f)
+		{
+			continue;
+		}
+		const float time = playback.time * clip->GetDuration();
+		if (total <= 0.0f)
+		{
+			clip->Sample(time, out);
+		}
+		else
+		{
+			m_PoseC = m_Bind;
+			clip->Sample(time, m_PoseC);
+			BlendPoses(out, m_PoseC, weight / (total + weight), out);
+		}
+		total += weight;
+	}
+}
+
 void SkinnedModel::UpdateAnimation(float deltaTime)
 {
 	if (!IsLoaded())
@@ -336,7 +425,8 @@ void SkinnedModel::UpdateAnimation(float deltaTime)
 
 	// ---- 1. 時間を進める ----
 	Advance(m_Current, deltaTime);
-	const bool fading = m_FadeDuration > 0.0f && m_FadeTime < m_FadeDuration && GetClip(m_Previous.clip) != nullptr;
+	const bool previousValid = GetClip(m_Previous.clip) != nullptr || m_Previous.blendCount > 0;
+	const bool fading = m_FadeDuration > 0.0f && m_FadeTime < m_FadeDuration && previousValid;
 	if (fading)
 	{
 		Advance(m_Previous, deltaTime);
@@ -344,16 +434,11 @@ void SkinnedModel::UpdateAnimation(float deltaTime)
 	}
 
 	// ---- 2. ポーズを求める(アニメーションが動かさない骨はバインドポーズのまま)----
-	m_PoseB = m_Bind;
-	if (const AnimationClip* clip = GetClip(m_Current.clip))
-	{
-		clip->Sample(m_Current.time, m_PoseB);
-	}
+	SamplePlayback(m_Current, m_PoseB);
 	if (fading)
 	{
 		// 前のアニメーションと混ぜる。割合は 0 → 1 へ、なめらかに(smoothstep)
-		m_PoseA = m_Bind;
-		GetClip(m_Previous.clip)->Sample(m_Previous.time, m_PoseA);
+		SamplePlayback(m_Previous, m_PoseA);
 		float t = std::clamp(m_FadeTime / m_FadeDuration, 0.0f, 1.0f);
 		t = t * t * (3.0f - 2.0f * t);
 		BlendPoses(m_PoseA, m_PoseB, t, m_Pose);
@@ -389,6 +474,15 @@ void SkinnedModel::OrientBone(int lower, int end, const Matrix& rotation, float 
 		return;
 	}
 	OrientEndWithForearmTwist(m_Skeleton, m_Pose, lower, end, rotation, forearmShare);
+}
+
+DirectX::SimpleMath::Quaternion SkinnedModel::GetLocalRotation(int node) const
+{
+	if (node >= 0 && node < static_cast<int>(m_Pose.size()))
+	{
+		return m_Pose[node].rotation;
+	}
+	return DirectX::SimpleMath::Quaternion();
 }
 
 void SkinnedModel::SetLocalRotation(int node, const DirectX::SimpleMath::Quaternion& rotation)

@@ -341,6 +341,8 @@ void Game::UpdatePlaying()
 		m_Player->SetMoveBasis(m_Camera.GetForward());
 	}
 	m_Player->SetInputEnabled(inputEnabled);
+	// デバッグ画面でマウスカーソルを出している間は、右クリックで構えない(ImGui を触るため)
+	m_Player->SetAimAllowed(!(m_ShowDebug && m_CursorFree));
 
 	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 9 のキー、またはステージウィンドウのボタン
 	if (m_ShowDebug && inputEnabled)
@@ -599,7 +601,9 @@ void Game::UpdatePlayerModel()
 	//    (腕だけで向けると不自然で、真横や後ろも照らせないため)。
 	const PlayerAnimator::Settings& armSettings = m_PlayerAnimator.GetSettings();
 	const bool holdingLight = m_Player->GetEquipment() == Player::Equipment::Flashlight;
-	if (armSettings.lightFollowsCamera && holdingLight && !caught)
+	// 銃を構えている間も、同じ「画面の真ん中に見えている点」を狙う点として渡す(銃口をそこへ向ける)
+	const bool aimingGun = m_Player->IsAiming();
+	if (((armSettings.lightFollowsCamera && holdingLight) || aimingGun) && !caught)
 	{
 		const DirectX::SimpleMath::Vector3 eye = m_Camera.GetPosition();
 		const DirectX::SimpleMath::Vector3 forward = m_Camera.GetForward();
@@ -611,7 +615,7 @@ void Game::UpdatePlayerModel()
 
 		// 移動の入力があるとき(歩き出す前に向き直っているときも)と、その場の旋回の途中は、
 		// 体の向きをプレイヤーに任せる
-		if (m_State == State::Playing && m_Player->GetHorizontalSpeed() < 0.3f &&
+		if (holdingLight && m_State == State::Playing && m_Player->GetHorizontalSpeed() < 0.3f &&
 			!m_Player->HasMoveInput() && !m_Player->IsTurning())
 		{
 			float& yaw = m_Player->GetTransform().rotation.y;
@@ -796,6 +800,8 @@ void Game::UpdateCamera()
 			io.ConfigFlags &= ~(ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse);
 		}
 	}
+	// 銃を構えている間は、カメラが肩へ寄り、視点をゆっくり回す
+	m_ThirdPerson.SetAiming(playing && m_Player->IsAiming());
 	m_ThirdPerson.Update(
 		kDeltaTime,
 		(thirdPerson && playing) ? look : DirectX::SimpleMath::Vector2(0.0f, 0.0f),

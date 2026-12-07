@@ -62,6 +62,8 @@ void ThirdPersonCamera::Reset(const Vector3& eyePosition, float playerYaw)
 	m_Pitch = m_Settings.defaultPitchDeg * kDegToRad;
 	m_IdleTime = 0.0f;
 	m_Swinging = false;
+	m_Aiming = false;
+	m_AimWeight = 0.0f;
 	m_Pivot = eyePosition + Vector3(0.0f, m_Settings.pivotRaise, 0.0f);
 	// 腕の長さ(肩へずらす分も含めた、ピボットからカメラまでの距離)
 	m_CurrentDistance = std::sqrt(m_Settings.distance * m_Settings.distance +
@@ -74,8 +76,11 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 {
 	// ---- 1. 向きを回す ----
 	const bool looking = std::fabs(lookDelta.x) > 0.00001f || std::fabs(lookDelta.y) > 0.00001f;
-	m_Yaw = WrapAngle(m_Yaw + lookDelta.x);
-	m_Pitch += lookDelta.y;
+	// 構えの度合い。構えている間は視点をゆっくり回して、狙いを合わせやすくする
+	m_AimWeight += ((m_Aiming ? 1.0f : 0.0f) - m_AimWeight) * SmoothFactor(m_Settings.aimBlendRate, deltaTime);
+	const float lookScale = 1.0f + (m_Settings.aimSensitivityScale - 1.0f) * m_AimWeight;
+	m_Yaw = WrapAngle(m_Yaw + lookDelta.x * lookScale);
+	m_Pitch += lookDelta.y * lookScale;
 	m_Pitch = std::clamp(m_Pitch, m_Settings.pitchMinDeg * kDegToRad, m_Settings.pitchMaxDeg * kDegToRad);
 
 	// ---- 2. 自動追従: しばらく操作しておらず、歩いている間は、プレイヤーの後ろへゆっくり回る ----
@@ -107,7 +112,10 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 	// ---- 4. カメラを置きたい位置: ピボットから右肩へずらし、見る向きの反対へ distance 下がる ----
 	const Vector3 view = ViewDirection(m_Yaw, m_Pitch);
 	const Vector3 right(std::cos(m_Yaw), 0.0f, -std::sin(m_Yaw)); // 画面の右
-	Vector3 arm = right * m_Settings.shoulderOffset - view * m_Settings.distance; // ピボット → カメラ
+	// 構えている間は、肩へ寄った位置へなめらかに近づける
+	const float distance = m_Settings.distance + (m_Settings.aimDistance - m_Settings.distance) * m_AimWeight;
+	const float shoulder = m_Settings.shoulderOffset + (m_Settings.aimShoulderOffset - m_Settings.shoulderOffset) * m_AimWeight;
+	Vector3 arm = right * shoulder - view * distance; // ピボット → カメラ
 	const float wanted = arm.Length();
 	arm /= wanted;
 

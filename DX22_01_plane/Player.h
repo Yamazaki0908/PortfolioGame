@@ -59,6 +59,11 @@ public:
 		// この間に走るボタンを押せばクイックターンになる(「後ろ」と「走る」をほぼ同時に押したとき)
 		float turnInputBuffer = 0.1f;
 
+		// ---- 銃を構える(右クリック / LT を押している間)----
+		// 構えている間は体がカメラの向きを向き、入力の方向へそのまま歩く(後ろ歩き・横歩き)。走れない
+		float aimWalkSpeed = 1.4f;      // 構えたまま歩く速さ
+		float aimTurnRate = 16.0f;      // 体がカメラの向きへ向く速さ(大きいほど早い)
+
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
 		float standHeight = 1.8f;    // 立っているときの身長
@@ -181,6 +186,12 @@ public:
 	// 始められたら true
 	bool RequestTurnInPlace(float angle);
 
+	// ---- 銃を構える ----
+	// 銃を持っていて、構えるボタンを押していて、立って地面にいる間だけ構える
+	bool IsAiming() const { return m_Aiming; }
+	// false にすると構えない(デバッグ画面でマウスカーソルを出している間など)
+	void SetAimAllowed(bool allowed) { m_AimAllowed = allowed; }
+
 	// 体のカプセル(動きの状態で色が変わる)と、向いている方向の線を描く
 	void AddDebugShapes(DebugDraw& debugDraw) const;
 
@@ -191,6 +202,7 @@ private:
 		DirectX::SimpleMath::Vector2 move{ 0.0f, 0.0f }; // x = 左右、y = 前後(長さ 1 以下)
 		bool run = false;              // 走るボタンを押している
 		bool runTrigger = false;       // 走るボタンを押した瞬間(クイックターン)
+		bool aim = false;              // 構えるボタンを押している
 		bool crouchToggle = false;     // しゃがむボタンを押した瞬間
 		bool flashlightToggle = false; // 懐中電灯のボタンを押した瞬間
 		bool equipmentToggle = false;  // 持ち替えのボタンを押した瞬間
@@ -230,4 +242,6 @@ private:
 	TurnCurve m_QuickTurnCurve;
 	TurnState m_Turn;
 	float m_TurnInputTime = 0.0f; // 止まったまま、大きく向きを変える入力が続いている時間
+	bool m_Aiming = false;
+	bool m_AimAllowed = true;
 };
