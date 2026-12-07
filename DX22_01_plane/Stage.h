@@ -130,9 +130,20 @@ public:
 private:
 	using Gap = std::pair<float, float>; // 壁にあける開口部の範囲(始まり, 終わり)
 
+	// 箱の表面の種類。種類ごとに 1 枚のテクスチャ(assets/texture/stage/ の画像)を貼る。
+	// 画像が無ければ、今まで通り色だけで描く。
+	enum class Material
+	{
+		None,  // テクスチャなし(鍵など)
+		Floor, // 床
+		Wall,  // 壁・柱
+		Wood,  // 家具・扉
+		Count
+	};
+
 	BoxObject* AddBox(const DirectX::SimpleMath::Vector3& min,
 		const DirectX::SimpleMath::Vector3& max,
-		const DirectX::SimpleMath::Color& color, bool collide = true);
+		const DirectX::SimpleMath::Color& color, Material material, bool collide = true);
 	// z の位置に、x0〜x1 まで東西に伸びる壁を作る。gaps の所は高さ openingHeight まで開ける。
 	void AddWallX(float z, float x0, float x1, const std::vector<Gap>& gaps,
 		float openingHeight);
@@ -147,6 +158,9 @@ private:
 	Scene* m_Scene = nullptr;
 	SceneLighting* m_Lighting = nullptr;
 	CollisionWorld* m_Collision = nullptr;
+	// 表面の種類ごとのテクスチャ画像のパス(見つからなければ空)。
+	// Build は Renderer の準備より前に呼ばれるので、ここではパスを決めるだけで、読み込みは箱の Init で行う。
+	std::wstring m_TexturePaths[static_cast<int>(Material::Count)];
 
 	std::vector<Door> m_Doors;
 	std::vector<KeyItem> m_Keys;

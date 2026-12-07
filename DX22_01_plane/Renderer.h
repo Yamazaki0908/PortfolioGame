@@ -167,10 +167,13 @@ public:
 	static D3D12_GPU_VIRTUAL_ADDRESS UploadTransient(const void* data, size_t byteSize, size_t alignment);
 
 	// RGBA 8bit の画素からテクスチャを作る(srgb: 画像が sRGB の色として保存されているか)
+	// generateMips: 縮小画像(ミップマップ)も作る。床や壁のように何回も繰り返して貼る画像は、
+	//   遠くで模様がチラつかないように true にする。
 	static bool CreateTextureRGBA8(unsigned int width, unsigned int height, const void* pixels, bool srgb,
-		std::shared_ptr<Texture>& outTexture);
+		std::shared_ptr<Texture>& outTexture, bool generateMips = false);
 	// PNG / JPG などを WIC で読み込む(ファイルから / メモリ上のファイルの中身から)
-	static HRESULT CreateTextureFromFile(const wchar_t* path, std::shared_ptr<Texture>& outTexture);
+	static HRESULT CreateTextureFromFile(const wchar_t* path, std::shared_ptr<Texture>& outTexture,
+		bool generateMips = false);
 	static HRESULT CreateTextureFromMemory(const uint8_t* data, size_t size, std::shared_ptr<Texture>& outTexture);
 
 	// ---- ImGui 用 ----
@@ -249,6 +252,7 @@ private:
 	static void ReportDebugMessages();
 	static UINT AllocateSrvIndex();
 	// GPU の速いメモリにデータを置く: CPU から見える一時的なメモリにコピーし、GPU にコピーさせて待つ
+	// テクスチャのときの data は、ミップ 0, 1, 2 … の画素を隙間なく順に並べたもの
 	static bool UploadImmediately(ID3D12Resource* destination, const void* data, size_t byteSize,
 		D3D12_RESOURCE_STATES finalState, bool isTexture);
 

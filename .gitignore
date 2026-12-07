@@ -370,3 +370,6 @@ FodyWeavers.xsd
 !/DX22_01_plane/assets/model/fairytower/
 /DX22_01_plane/assets/texture/*
 !/DX22_01_plane/assets/texture/field002.jpg
+
+# Submission package
+/Submit/
