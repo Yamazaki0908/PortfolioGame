@@ -28,9 +28,12 @@ public:
 	// 調整用の数値。ImGui のプレイヤーウィンドウから変えられる。
 	struct Settings
 	{
-		float walkSpeed = 3.0f;      // 歩く速さ(1 秒に進む距離)
-		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を速めに再生して自然に見える範囲にしている
-		float runSpeed = 4.5f;
+		// 歩く速さ(1 秒に進む距離)。歩きのアニメーション(1 秒に約 1.66m 進む)とほぼ同じ速さにして、
+		// せかせかしない、一歩ずつ確かめるような歩きにする
+		float walkSpeed = 1.8f;
+		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を少し速めに再生して自然に見える範囲。
+		// 追いかけてくる敵(3.5)より少し速く、走れば振り切れる
+		float runSpeed = 4.0f;
 		float crouchSpeed = 1.5f;    // しゃがみ歩きの速さ
 		// ---- 動きの重さ ----
 		// 歩き出しは少しためて、止まるのはそれより早く(体の重さを感じさせる)
@@ -48,13 +51,13 @@ public:
 		// 止まっているとき、入力が体の正面からこれ以上ずれていたら、旋回のアニメーションで向き直る
 		bool turnInPlace = true;
 		float turnInPlaceMinDeg = 60.0f;
-		float turnInPlaceRate = 1.7f;   // 旋回のアニメーションの再生速度(1 = そのまま。約 175 度に 1.6 秒)
-		float turnExitDeg = 25.0f;      // 残りがこの角度より小さく、移動の入力があれば、歩き出しへつなぐ
+		float turnInPlaceRate = 2.4f;   // 旋回のアニメーションの再生速度(1 = そのまま。約 175 度に 1.6 秒 → 2.4 で約 0.7 秒)
+		float turnExitDeg = 35.0f;      // 残りがこの角度より小さく、移動の入力があれば、歩き出しへつなぐ
 
 		// ---- クイックターン(後ろへの入力 + 走るボタンを押す) ----
 		bool quickTurn = true;
 		float quickTurnMinDeg = 120.0f; // 入力が体の正面からこれ以上後ろなら「後ろへの入力」とみなす
-		float quickTurnRate = 1.1f;     // クイックターンのアニメーションの再生速度(1 = 0.67 秒で 180 度)
+		float quickTurnRate = 1.5f;     // クイックターンのアニメーションの再生速度(1 = 0.67 秒で 180 度 → 1.5 で約 0.45 秒)
 		// 止まっているときに大きく向きを変える入力が来てから、旋回を始めるまでの猶予(秒)。
 		// この間に走るボタンを押せばクイックターンになる(「後ろ」と「走る」をほぼ同時に押したとき)
 		float turnInputBuffer = 0.1f;
@@ -177,6 +180,9 @@ public:
 		int serial = 0;          // 旋回を始めるたびに 1 増える(新しい旋回が始まったかを見分ける)
 		float startYaw = 0.0f;   // 始めたときの向き
 		float angle = 0.0f;      // 回りたい角度(+ = 右回り)
+		// 移動の入力で始めた旋回か(false = 止まっているとき、カメラの向きへ体を向け直す旋回)。
+		// 入力で振り向いたときは、カメラも振り向いた先へ回り込む(回り込まないと、またカメラの方へ向き直ってしまう)
+		bool fromInput = false;
 	};
 	// 旋回のアニメーションを渡す(読み込んだ後に 1 回)。渡さなければ、旋回せずになめらかに向く
 	void SetTurnCurves(const TurnCurve& left, const TurnCurve& right, const TurnCurve& quick);
@@ -214,7 +220,7 @@ private:
 	// 速さや接地から、今の動きの状態(MoveState)を決める
 	void UpdateMoveState(bool runRequested);
 	// 旋回を始める(curve がなければ false)
-	bool StartTurn(TurnKind kind, float angle);
+	bool StartTurn(TurnKind kind, float angle, bool fromInput);
 	// 旋回中の向きを進める。終わったら TurnKind::None に戻す
 	void UpdateTurn(float deltaTime);
 	const TurnCurve& CurveFor(TurnKind kind) const;

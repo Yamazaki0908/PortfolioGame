@@ -250,29 +250,47 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 	{
 		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
 		ImGui::TextUnformatted(u8"右クリック / LT: 構える  左クリック / RT: 撃つ  R / X: リロード");
-		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm)
+		// showAim: ライトは光の向きを手首の形から決めるので、向きの欄を出さない
+		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm, bool showAim)
 		{
 			ImGui::PushID(id);
 			ImGui::DragFloat3(u8"手首の位置(肩から)", &arm.hand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"ひじを向ける方向", &arm.pole.x, 0.05f, -2.0f, 2.0f);
-			ImGui::DragFloat3(u8"小物を向ける方向", &arm.aim.x, 0.02f, -2.0f, 2.0f);
+			if (showAim)
+			{
+				ImGui::DragFloat3(u8"小物を向ける方向", &arm.aim.x, 0.02f, -2.0f, 2.0f);
+			}
 			ImGui::DragFloat3(u8"小物の位置のずれ", &arm.itemOffset.x, 0.2f, -30.0f, 30.0f);
 			ImGui::PopID();
 		};
 		if (ImGui::CollapsingHeader(u8"ライトを持つとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			drawArm("Flashlight", settings.flashlight);
+			drawArm("Flashlight", settings.flashlight, false);
 		}
+		if (ImGui::CollapsingHeader(u8"ライトを持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("FlashlightRun", settings.flashlightRun, false);
+			ImGui::SliderFloat(u8"左右に向けられる角度(走る)", &settings.runAimYawLimitDeg, 0.0f, 90.0f);
+		}
+		// アニメーションの右腕の振りを、手に持つ腕にどれだけ残すか(0 = 止めたまま)
+		ImGui::SliderFloat(u8"腕の振りを残す割合(歩く)", &settings.lightSwingWalk, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(走る)", &settings.lightSwingRun, 0.0f, 1.0f);
 		if (ImGui::CollapsingHeader(u8"銃を持つとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			drawArm("Gun", settings.gun);
+			drawArm("Gun", settings.gun, true);
 		}
 		ImGui::SliderFloat(u8"持ち替えで腕が動く速さ", &settings.armBlendRate, 1.0f, 30.0f);
 		// 握る形: オフにすると、指が開いたまま・手首の向きもアニメーションのまま(比べる用)
 		ImGui::Checkbox(u8"握る(指を曲げ、手首を小物に合わせる)", &settings.grip);
 		ImGui::SliderFloat(u8"ねじれを前腕で受け持つ割合", &settings.forearmTwistShare, 0.0f, 1.0f);
-		// ライトは丸い棒なので、ライトの軸のまわりに手を回しても見た目は変わらない。腕が自然に見える角度を探す
-		ImGui::SliderFloat(u8"ライトを握る手の回し方(度)", &settings.flashlightRoll, -180.0f, 180.0f);
+		// ライトの握り方と手首の形。光の向きはここから決まる(変えると、照らす向きも変わる)
+		if (ImGui::CollapsingHeader(u8"ライトを握る手首の形", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"ライトを斜めに握る角度(度)", &settings.flashlightGripTiltDeg, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"前腕のひねり(+ = 手のひらを下へ)", &settings.lightWristRollDeg, -60.0f, 90.0f);
+			ImGui::SliderFloat(u8"手首を小指側へ曲げる(度)", &settings.lightWristUlnarDeg, -20.0f, 40.0f);
+			ImGui::SliderFloat(u8"手首を手のひら側へ曲げる(度)", &settings.lightWristFlexDeg, -40.0f, 40.0f);
+		}
 
 		// ライトをカメラの見ている所(画面の真ん中)へ向ける
 		if (ImGui::CollapsingHeader(u8"ライトをカメラに向ける", ImGuiTreeNodeFlags_DefaultOpen))
@@ -563,7 +581,7 @@ void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGr
 }
 
 // プレイヤーのタブ: 今の状態と、移動の数値・表示の切り替え
-void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
+void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, PlayerAnimator::Settings& animation)
 {
 	if (BeginTab(u8"プレイヤー"))
 	{
@@ -637,6 +655,27 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 				: u8"なし";
 			ImGui::Text(u8"旋回: %s  速さ: %.2f m/s  構え: %s", turnName, player.GetHorizontalSpeed(),
 				player.IsAiming() ? u8"構えている" : u8"なし");
+		}
+
+		// 歩き・走りの姿勢(アニメーションの上から背骨を傾ける)
+		if (ImGui::CollapsingHeader(u8"歩き・走りの姿勢###Posture", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox(u8"姿勢を足す", &animation.posture);
+			ImGui::SliderFloat(u8"前傾(歩く、度)", &animation.walkLeanDeg, 0.0f, 25.0f);
+			ImGui::SliderFloat(u8"前傾(走る、度)", &animation.runLeanDeg, 0.0f, 30.0f);
+			ImGui::SliderFloat(u8"動き出し・止まりで傾く(度 / 加速度)", &animation.accelLeanPerMps2, 0.0f, 3.0f);
+			ImGui::SliderFloat(u8"動き出し・止まりで傾く上限(度)", &animation.accelLeanMaxDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"頭を起こして前を見る割合", &animation.headLevelShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"曲がるとき内側へ傾く(度 / 加速度)", &animation.turnBankPerMps2, 0.0f, 3.0f);
+			ImGui::SliderFloat(u8"曲がるとき傾く上限(度)", &animation.turnBankMaxDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"傾きが変わる速さ", &animation.postureRate, 1.0f, 20.0f);
+			ImGui::SeparatorText(u8"しゃがみ(丸まった背中を起こし、前を見る)");
+			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"顔を上げる(度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
+			ImGui::DragFloat3(u8"左の手首の位置(肩から)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
 		}
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))

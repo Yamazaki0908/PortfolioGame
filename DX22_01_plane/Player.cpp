@@ -210,7 +210,7 @@ void Player::Update()
 		m_TurnInputTime = wantsTurnInPlace ? m_TurnInputTime + kDeltaTime : 0.0f;
 		if (m_Settings.quickTurn && input.runTrigger &&
 			std::fabs(difference) >= m_Settings.quickTurnMinDeg * kDegToRad &&
-			StartTurn(TurnKind::Quick, std::copysign(kPi, m_QuickTurnCurve.Total())))
+			StartTurn(TurnKind::Quick, std::copysign(kPi, m_QuickTurnCurve.Total()), true))
 		{
 			// 振り向く向きはアニメーションの向きに合わせる(どちら回りでも 180 度)
 		}
@@ -224,7 +224,7 @@ void Player::Update()
 				waitingToTurn = m_TurnInputTime < m_Settings.turnInputBuffer;
 				if (!waitingToTurn)
 				{
-					StartTurn(kind, difference);
+					StartTurn(kind, difference, true);
 				}
 			}
 		}
@@ -426,10 +426,10 @@ bool Player::RequestTurnInPlace(float angle)
 	{
 		return false;
 	}
-	return StartTurn(angle > 0.0f ? TurnKind::Right : TurnKind::Left, angle);
+	return StartTurn(angle > 0.0f ? TurnKind::Right : TurnKind::Left, angle, false);
 }
 
-bool Player::StartTurn(TurnKind kind, float angle)
+bool Player::StartTurn(TurnKind kind, float angle, bool fromInput)
 {
 	const TurnCurve& curve = CurveFor(kind);
 	// アニメーションがない、または逆回りのアニメーションしかないときは旋回しない(なめらかに向く)
@@ -443,6 +443,7 @@ bool Player::StartTurn(TurnKind kind, float angle)
 	m_Turn.serial += 1;
 	m_Turn.startYaw = m_Transform.rotation.y;
 	m_Turn.angle = angle;
+	m_Turn.fromInput = fromInput;
 	return true;
 }
 

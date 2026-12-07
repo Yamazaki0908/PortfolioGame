@@ -42,7 +42,7 @@ public:
 		float walkSpeed = 2.0f;        // 巡回の速さ(1 秒に進む距離)
 		float investigateSpeed = 2.2f; // 調べに行く速さ
 		float searchSpeed = 2.6f;      // 見失った場所へ向かう速さ
-		float chaseSpeed = 3.5f;       // 追いかける速さ(プレイヤーの歩き 3.0 より速く、走り 6.0 より遅い)
+		float chaseSpeed = 3.5f;       // 追いかける速さ(プレイヤーの歩き 1.8 より速く、走り 4.0 より遅い)
 		float acceleration = 10.0f;    // 大きいほど早く目標の速さになる
 		float turnSpeed = 8.0f;        // 大きいほど早く向きを変える
 		float gravity = 20.0f;

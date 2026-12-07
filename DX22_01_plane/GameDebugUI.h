@@ -103,7 +103,7 @@ public:
 	void Draw();
 	// 毎フレーム、ImGui のフレームの中で呼ぶ
 	// forwardHit: プレイヤーの正面のレイが何にも当たらなかったときは null
-	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
+	void DrawPlayer(Player& player, const RaycastHit* forwardHit, PlayerAnimator::Settings& animation);
 	// 「敵」タブ。敵が何体いても、タブの上で選んだ 1 体の様子と調整を出す
 	void DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGraph& waypoints);
 	int GetSelectedEnemy() const { return m_SelectedEnemy; }

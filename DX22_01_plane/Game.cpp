@@ -397,12 +397,13 @@ void Game::UpdatePlaying()
 	m_Scene.Update();
 	UpdateItemSounds();
 
-	// クイックターンが始まったら、カメラを振り向いた先(プレイヤーの後ろ)へ回り込ませる
+	// クイックターンや、移動の入力でその場で振り向いたときは、カメラを振り向いた先(プレイヤーの後ろ)へ回り込ませる。
+	// (回り込まないと、止まったときに体がカメラの向きへ向き直って、振り向いた向きが元に戻ってしまう)
 	const Player::TurnState& turn = m_Player->GetTurn();
 	if (turn.serial != m_LastTurnSerial)
 	{
 		m_LastTurnSerial = turn.serial;
-		if (turn.kind == Player::TurnKind::Quick && UsesThirdPerson())
+		if ((turn.kind == Player::TurnKind::Quick || turn.fromInput) && UsesThirdPerson())
 		{
 			if (!m_HoldTurnBasis)
 			{
@@ -542,10 +543,10 @@ void Game::Draw()
 			if (m_Player != nullptr)
 			{
 				m_DebugUI.DrawPlayer(
-					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
+					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr, m_PlayerAnimator.GetSettings());
 			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings(), m_Gun);
-		m_DebugUI.DrawSound(m_Sound, m_PlayerAnimator.GetSettings());
+			m_DebugUI.DrawSound(m_Sound, m_PlayerAnimator.GetSettings());
 			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
 			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
