@@ -69,7 +69,7 @@ private:
 	Stage::Action m_Action;        // プレイヤーの近くで調べられるもの
 	int m_PendingWarp = -1;        // デバッグ画面のボタンで頼まれた、ワープ先の部屋(-1 = なし)
 
-	// ステージ(5 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
+	// ステージ(9 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
 	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
 	Stage m_Stage;
 	CollisionWorld m_Collision;
@@ -102,7 +102,8 @@ private:
 	// すべての当たり判定がそろった Init で作る。ドアが開いたときも作り直す。
 	static constexpr float kWaypointLinkDistance = 6.5f;
 	WaypointGraph m_Waypoints;
-	Enemy* m_Enemy = nullptr;
+	// 敵(Stage が決めた数だけ作る。スタート位置と巡回ルートは 1 体ずつ違う)
+	std::vector<Enemy*> m_Enemies;
 
 	void StartGame();          // 最初から遊び始める(やり直しも同じ)
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
@@ -113,6 +114,7 @@ private:
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
+	bool IsAnyEnemyChasing() const; // 追いかけている敵が 1 体でもいるか
 	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く
 	void WarpToRoom(int shot); // デバッグ用: プレイヤーを部屋の真ん中へ移す
 	const char* GetStateName() const;

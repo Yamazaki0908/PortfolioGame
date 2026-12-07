@@ -163,12 +163,13 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 				? shots[info.shotIndex].roomName : "");
 		ImGui::Text(u8"カメラ切り替え: %d 回  入力の引き継ぎ: %s",
 			info.cutCount, info.basisHeld ? u8"中" : u8"なし");
-		ImGui::Text(u8"鍵: 倉庫 %s / 出口 %s",
+		ImGui::Text(u8"鍵: 倉庫 %s / 礼拝堂 %s / 出口 %s",
 			(info.keys & (1u << Stage::KeyStorage)) ? u8"あり" : u8"なし",
+			(info.keys & (1u << Stage::KeyChapel)) ? u8"あり" : u8"なし",
 			(info.keys & (1u << Stage::KeyExit)) ? u8"あり" : u8"なし");
 
-		// 部屋の真ん中へワープ(1〜6 キーでも同じ)
-		ImGui::TextUnformatted(u8"ワープ(1 から 6 キー):");
+		// 部屋の真ん中へワープ(1〜9 キーでも同じ。10 番目からはボタンだけ)
+		ImGui::TextUnformatted(u8"ワープ(1 から 9 キー):");
 		for (int i = 0; i < static_cast<int>(shots.size()); ++i)
 		{
 			char label[64];
@@ -283,10 +284,34 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 
 // 敵のタブ。
 // 上から「今の状態」→「見えているもの(知覚)」→「状態遷移の履歴」→「調整用の数値」の順。
-void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
+void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGraph& waypoints)
 {
+	if (enemies.empty())
+	{
+		return;
+	}
 	if (BeginTab(u8"敵"))
 	{
+		// ---- どの敵を見るか(下の表示と調整は、選んだ敵だけが対象) ----
+		m_SelectedEnemy = (std::clamp)(m_SelectedEnemy, 0, static_cast<int>(enemies.size()) - 1);
+		for (int i = 0; i < static_cast<int>(enemies.size()); ++i)
+		{
+			char label[64];
+			std::snprintf(label, sizeof(label), u8"%d 体目: %s##EnemySelect", i + 1,
+				StateLabel(enemies[i]->GetState()));
+			if (i > 0)
+			{
+				ImGui::SameLine();
+			}
+			if (ImGui::RadioButton(label, m_SelectedEnemy == i))
+			{
+				m_SelectedEnemy = i;
+			}
+		}
+		ImGui::Checkbox(u8"線は選んだ敵だけ描く", &m_EnemyView.selectedOnly);
+		ImGui::Separator();
+		Enemy& enemy = *enemies[m_SelectedEnemy];
+
 		// ---- 今の状態と警戒度 ----
 		ImGui::Text(u8"状態: %s(%.1f 秒)  移動: %s",
 			StateLabel(enemy.GetState()),

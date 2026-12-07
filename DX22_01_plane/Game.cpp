@@ -46,7 +46,7 @@ Game::Game()
 	// シーンの構成はGameの初期化時ではなく、オブジェクト生成時に決める
 	// GPUリソースの生成はScene::Init()で行うため、ここでは生成だけに留める
 
-	// 5 部屋の館(壁・床・家具・鍵・ドア)と、敵のウェイポイントの地点を作る
+	// 9 部屋の館(壁・床・家具・鍵・ドア)と、敵のウェイポイントの地点を作る
 	m_Stage.Build(m_Scene, &m_Lighting, m_Collision, m_Waypoints);
 
 	// プレイヤーは玄関からスタート
@@ -63,12 +63,16 @@ Game::Game()
 	m_GunProp->SetTextureOverride("p220_mag", std::string(kGunTextureFolder) + "minebea_p9_mag_BaseColor.png");
 	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
 
-	// 敵は廊下からスタートして巡回する。
+	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
-	m_Enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, m_Stage.GetEnemySpawn());
-	// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
-	m_Enemy->SetTargets(m_Player, &m_Lighting);
-	m_Enemy->SetPatrolRoute(m_Stage.GetPatrolRoute());
+	for (const Stage::EnemySpawn& spawn : m_Stage.GetEnemySpawns())
+	{
+		Enemy* enemy = m_Scene.AddObject<Enemy>(&m_Collision, &m_Waypoints, spawn.position);
+		// 敵はプレイヤーを見張り、明るさの計算にシーンのライトを使う
+		enemy->SetTargets(m_Player, &m_Lighting);
+		enemy->SetPatrolRoute(spawn.patrolRoute);
+		m_Enemies.push_back(enemy);
+	}
 
 	// プレイヤーと敵の見た目(仮の体)。位置・向き・身長は毎フレームここから受け取る。
 	m_Scene.AddObject<CharacterBody>(
@@ -89,20 +93,23 @@ Game::Game()
 		DirectX::SimpleMath::Color(0.55f, 0.60f, 0.70f, 1.0f),  // 体: 青みがかった灰色
 		DirectX::SimpleMath::Color(1.6f, 1.6f, 1.5f, 1.0f),     // 顔の帯: 白
 		CharacterBody::FaceStyle::Visor);
-	m_Scene.AddObject<CharacterBody>(
-		[this]()
-		{
-			CharacterBody::Pose pose;
-			pose.feet = m_Enemy->GetTransform().position;
-			pose.yaw = m_Enemy->GetTransform().rotation.y;
-			pose.height = m_Enemy->GetSettings().height;
-			pose.radius = m_Enemy->GetSettings().radius;
-			return pose;
-		},
-		&m_Lighting,
-		DirectX::SimpleMath::Color(0.32f, 0.28f, 0.28f, 1.0f),  // 体: 暗い色(懐中電灯で照らさないと見えにくい)
-		DirectX::SimpleMath::Color(6.0f, 0.5f, 0.3f, 1.0f),     // 目: 赤。暗闇でも光って見える
-		CharacterBody::FaceStyle::Eyes);
+	for (Enemy* enemy : m_Enemies)
+	{
+		m_Scene.AddObject<CharacterBody>(
+			[enemy]()
+			{
+				CharacterBody::Pose pose;
+				pose.feet = enemy->GetTransform().position;
+				pose.yaw = enemy->GetTransform().rotation.y;
+				pose.height = enemy->GetSettings().height;
+				pose.radius = enemy->GetSettings().radius;
+				return pose;
+			},
+			&m_Lighting,
+			DirectX::SimpleMath::Color(0.32f, 0.28f, 0.28f, 1.0f),  // 体: 暗い色(懐中電灯で照らさないと見えにくい)
+			DirectX::SimpleMath::Color(6.0f, 0.5f, 0.3f, 1.0f),     // 目: 赤。暗闇でも光って見える
+			CharacterBody::FaceStyle::Eyes);
+	}
 }
 
 // デストラクタ
@@ -261,9 +268,9 @@ void Game::StartGame()
 	{
 		m_PlayerAnimator.Reset(*m_PlayerModel, *m_Player);
 	}
-	if (m_Enemy != nullptr)
+	for (Enemy* enemy : m_Enemies)
 	{
-		m_Enemy->Respawn();
+		enemy->Respawn();
 	}
 
 	m_Keys = 0;
@@ -291,7 +298,7 @@ bool Game::UsesThirdPerson() const
 // 遊んでいる間の 1 フレーム
 void Game::UpdatePlaying()
 {
-	if (m_Player == nullptr || m_Enemy == nullptr)
+	if (m_Player == nullptr || m_Enemies.empty())
 	{
 		return;
 	}
@@ -319,7 +326,7 @@ void Game::UpdatePlaying()
 	}
 	m_Player->SetInputEnabled(inputEnabled);
 
-	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 6 のキー、またはステージウィンドウのボタン
+	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 9 のキー、またはステージウィンドウのボタン
 	if (m_ShowDebug && inputEnabled)
 	{
 		for (int i = 0; i < static_cast<int>(m_Stage.GetShots().size()) && i < 9; ++i)
@@ -385,10 +392,14 @@ void Game::UpdatePlaying()
 		m_Action = m_Stage.FindAction(m_Player->GetTransform().position, m_Keys);
 	}
 
-	// ---- 敵に捕まったらゲームオーバー ----
-	if (m_Enemy->IsTouchingPlayer())
+	// ---- どれか 1 体の敵に捕まったらゲームオーバー ----
+	for (const Enemy* enemy : m_Enemies)
 	{
-		m_State = State::GameOver;
+		if (enemy->IsTouchingPlayer())
+		{
+			m_State = State::GameOver;
+			break;
+		}
 	}
 }
 
@@ -421,7 +432,7 @@ void Game::Draw()
 			info.playTime = m_PlayTime;
 			info.flashlightOn = m_Player != nullptr && m_Player->IsFlashlightOn();
 			info.holdingGun = m_Player != nullptr && m_Player->GetEquipment() == Player::Equipment::Gun;
-			info.chased = m_Enemy != nullptr && m_Enemy->GetState() == Enemy::State::Chase;
+			info.chased = IsAnyEnemyChasing();
 			info.showReticle = UsesThirdPerson(); // 肩越しのカメラのときだけ、画面の真ん中に印を出す
 			m_HUD.DrawPlaying(info);
 			break;
@@ -454,10 +465,7 @@ void Game::Draw()
 			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings());
 			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
-			if (m_Enemy != nullptr)
-			{
-				m_DebugUI.DrawEnemy(*m_Enemy, m_Waypoints);
-			}
+			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
 
 			m_DebugUI.EndPanel();
@@ -685,10 +693,25 @@ const char* Game::GetStateName() const
 // ドアの開け閉めに合わせて、敵の大きさで通れる地点どうしをつなぎ直す
 void Game::RebuildWaypoints()
 {
-	if (m_Enemy != nullptr)
+	// 敵はみんな同じ大きさなので、1 体目の大きさで調べた道を全員で使う
+	if (!m_Enemies.empty())
 	{
-		m_Waypoints.Build(m_Collision, m_Enemy->GetAgent(), kWaypointLinkDistance);
+		m_Waypoints.Build(m_Collision, m_Enemies.front()->GetAgent(), kWaypointLinkDistance);
+		m_Waypoints.PrintReport();
 	}
+}
+
+// 追いかけている敵が 1 体でもいるか(画面に「追われている」を出すため)
+bool Game::IsAnyEnemyChasing() const
+{
+	for (const Enemy* enemy : m_Enemies)
+	{
+		if (enemy->GetState() == Enemy::State::Chase)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // カメラを決める。優先順位:
@@ -905,8 +928,13 @@ void Game::DrawDebugShapes()
 	{
 		m_Waypoints.AddDebugShapes(m_DebugDraw);
 	}
-	if (m_Enemy != nullptr)
+	for (int i = 0; i < static_cast<int>(m_Enemies.size()); ++i)
 	{
-		m_Enemy->AddDebugShapes(m_DebugDraw, enemyView.showPath, enemyView.showVision);
+		// 「選んだ敵だけ」のときは、敵タブで選んでいる 1 体の線だけを描く(重なって見づらいとき用)
+		if (enemyView.selectedOnly && i != m_DebugUI.GetSelectedEnemy())
+		{
+			continue;
+		}
+		m_Enemies[i]->AddDebugShapes(m_DebugDraw, enemyView.showPath, enemyView.showVision);
 	}
 }

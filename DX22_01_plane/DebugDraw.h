@@ -19,7 +19,7 @@ class DebugDraw
 {
 private:
 	// 1 フレームに描ける頂点の最大数(線 1 本 = 2 頂点)。超えた分は描かれない。
-	static constexpr std::size_t MaxVertexCount = 8192;
+	static constexpr std::size_t MaxVertexCount = 32768; // 部屋と敵が増えても線があふれないように多めに
 
 	std::vector<VERTEX_3D> m_LineVertices; // 今フレームに集めた線の頂点
 	VertexBuffer<VERTEX_3D> m_VertexBuffer;

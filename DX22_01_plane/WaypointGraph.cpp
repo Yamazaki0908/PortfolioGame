@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <queue>
 #include <utility>
@@ -292,4 +293,52 @@ void WaypointGraph::AddDebugShapes(DebugDraw& debugDraw) const
 			}
 		}
 	}
+}
+
+int WaypointGraph::CountGroups() const
+{
+	// 入りきらない地点を除いて、リンクをたどって行ける地点を 1 つのグループとして数える
+	const int count = static_cast<int>(m_Nodes.size());
+	std::vector<int> group(count, -1);
+	int groups = 0;
+	for (int start = 0; start < count; ++start)
+	{
+		if (m_Nodes[start].blocked || group[start] >= 0)
+		{
+			continue;
+		}
+		std::vector<int> stack{ start };
+		group[start] = groups;
+		while (!stack.empty())
+		{
+			const int current = stack.back();
+			stack.pop_back();
+			for (int link : m_Nodes[current].links)
+			{
+				if (group[link] < 0)
+				{
+					group[link] = groups;
+					stack.push_back(link);
+				}
+			}
+		}
+		++groups;
+	}
+	return groups;
+}
+
+void WaypointGraph::PrintReport() const
+{
+	std::printf("Waypoints: %d nodes, %d links, %d groups\n",
+		static_cast<int>(m_Nodes.size()), GetLinkCount(), CountGroups());
+	for (int i = 0; i < static_cast<int>(m_Nodes.size()); ++i)
+	{
+		const Node& node = m_Nodes[i];
+		if (node.blocked || node.links.empty())
+		{
+			std::printf("  node %d (%.1f, %.1f): %s\n", i, node.position.x, node.position.z,
+				node.blocked ? "blocked (inside something)" : "no links");
+		}
+	}
+	std::fflush(stdout);
 }
