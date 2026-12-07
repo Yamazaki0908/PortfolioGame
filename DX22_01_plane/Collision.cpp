@@ -214,6 +214,74 @@ namespace Collision
 		outNormal = enterNormal;
 		return true;
 	}
+
+	bool RayVsCapsule(
+		const Vector3& origin,
+		const Vector3& direction,
+		float maxDistance,
+		const Capsule& capsule,
+		float& outDistance,
+		Vector3& outNormal)
+	{
+		// 始点がカプセルの中なら当たらない扱い
+		const float radiusSq = capsule.radius * capsule.radius;
+		if ((origin - ClosestPointOnSegment(capsule.start, capsule.end, origin)).LengthSquared() <= radiusSq)
+		{
+			return false;
+		}
+
+		// 球(中心 center)とレイの、手前の交点までの距離。当たらなければ負の値
+		auto raySphere = [&](const Vector3& center)
+		{
+			const Vector3 oc = origin - center;
+			const float b = oc.Dot(direction);
+			const float c = oc.LengthSquared() - radiusSq;
+			const float h = b * b - c;
+			return h < 0.0f ? -1.0f : -b - std::sqrt(h);
+		};
+
+		// 1. 胴(線分を軸にした円柱)と当たるか。軸に沿った成分を除いた 2 次方程式を解く
+		const Vector3 axis = capsule.end - capsule.start;
+		const Vector3 oa = origin - capsule.start;
+		const float axisSq = axis.LengthSquared();
+		const float axisDir = axis.Dot(direction);
+		const float axisOa = axis.Dot(oa);
+		float t = -1.0f;
+		const float a = axisSq - axisDir * axisDir;
+		if (a > 0.000001f)
+		{
+			const float b = axisSq * oa.Dot(direction) - axisOa * axisDir;
+			const float c = axisSq * oa.LengthSquared() - axisOa * axisOa - radiusSq * axisSq;
+			const float h = b * b - a * c;
+			if (h >= 0.0f)
+			{
+				const float hit = (-b - std::sqrt(h)) / a;
+				const float along = axisOa + hit * axisDir; // 当たった点が軸のどこか(0〜axisSq なら胴)
+				if (along > 0.0f && along < axisSq)
+				{
+					t = hit;
+				}
+			}
+		}
+		// 2. 胴で当たらなければ、両端の半球
+		if (t < 0.0f)
+		{
+			const float t0 = raySphere(capsule.start);
+			const float t1 = raySphere(capsule.end);
+			if (t0 >= 0.0f && (t1 < 0.0f || t0 < t1)) { t = t0; }
+			else if (t1 >= 0.0f) { t = t1; }
+		}
+		if (t < 0.0f || t > maxDistance)
+		{
+			return false;
+		}
+
+		outDistance = t;
+		const Vector3 point = origin + direction * t;
+		outNormal = point - ClosestPointOnSegment(capsule.start, capsule.end, point);
+		outNormal.Normalize();
+		return true;
+	}
 }
 
 int CollisionWorld::AddBox(const AABB& box)

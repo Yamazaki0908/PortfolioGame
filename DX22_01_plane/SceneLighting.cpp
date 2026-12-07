@@ -58,7 +58,22 @@ float SceneLighting::SampleBrightness(const Vector3& position) const
 	brightness += Luminance(m_Data.color);
 	// 懐中電灯: 円錐と距離で弱まる
 	brightness += Luminance(m_Data.flashColor) * SampleFlashCone(position);
+	// 点の光(銃口の光): 距離で弱まる。撃った瞬間は、暗い所にいても敵から見える
+	const float pointLuminance = Luminance(m_Data.pointColor);
+	if (pointLuminance > 0.0f)
+	{
+		const Vector3 pointPosition(m_Data.pointPosition.x, m_Data.pointPosition.y, m_Data.pointPosition.z);
+		float falloff = 1.0f - (position - pointPosition).Length() / (std::max)(m_Data.pointPosition.w, 0.001f);
+		falloff = (std::max)(falloff, 0.0f);
+		brightness += pointLuminance * falloff * falloff;
+	}
 	return brightness;
+}
+
+void SceneLighting::SetPointLight(const Vector3& position, const Vector3& color, float range)
+{
+	m_Data.pointPosition = DirectX::XMFLOAT4(position.x, position.y, position.z, range);
+	m_Data.pointColor = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
 }
 
 bool SceneLighting::IsFlashEnabled() const

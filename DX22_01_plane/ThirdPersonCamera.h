@@ -45,7 +45,11 @@ public:
 		float aimShoulderOffset = 0.45f;// 構えているときに右肩へずらす量
 		float aimSensitivityScale = 0.6f; // 構えているときの視点を回す速さ(1 = いつもと同じ。小さいほど狙いやすい)
 		float aimBlendRate = 10.0f;     // 構える・下ろすときに、カメラが寄る・戻る速さ
+		float kickRecoverRate = 12.0f;  // 撃ったときに跳ね上がった視点が、元に戻る速さ
 	};
+
+	// 撃ったときの反動: 見る向きを一瞬だけ上へ跳ね上げる(すぐに元の向きへ戻る。狙いはずれない)
+	void Kick(float pitchRadians) { m_KickPitch += pitchRadians; }
 
 	// 銃を構えているか(毎フレーム、Update の前に渡す)。構えている間は肩へ寄る
 	void SetAiming(bool aiming) { m_Aiming = aiming; }
@@ -90,6 +94,7 @@ private:
 	float m_IdleTime = 0.0f; // カメラを操作していない時間
 	bool m_Aiming = false;
 	float m_AimWeight = 0.0f;
+	float m_KickPitch = 0.0f;  // 反動で跳ね上がっている角度(上が +。だんだん 0 に戻る)
 	bool m_Swinging = false;   // SwingTo で回っている途中
 	float m_SwingYaw = 0.0f;   // SwingTo で向かう向き
 	DirectX::SimpleMath::Vector3 m_Pivot{ 0.0f, 1.6f, 0.0f };

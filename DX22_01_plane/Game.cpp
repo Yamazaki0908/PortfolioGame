@@ -13,7 +13,9 @@
 #include "imgui_impl_win32.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <random>
 #include <string>
 
 namespace
@@ -103,6 +105,7 @@ Game::Game()
 				pose.yaw = enemy->GetTransform().rotation.y;
 				pose.height = enemy->GetSettings().height;
 				pose.radius = enemy->GetSettings().radius;
+				pose.tilt = enemy->GetBodyTilt(); // 撃たれてのけぞる・倒れる
 				return pose;
 			},
 			&m_Lighting,
@@ -255,6 +258,8 @@ void Game::Update()
 	// (手に持った懐中電灯から光を出すので、プレイヤーのモデルを先に動かしてからライトを決める)
 	UpdateCamera();
 	UpdatePlayerModel();
+	// 撃つのは、カメラと手(銃口)の位置がこのフレームのものになってから。銃口の光はライトで使う
+	UpdateGun();
 	UpdateLighting();
 }
 
@@ -283,6 +288,8 @@ void Game::StartGame()
 		enemy->Respawn();
 	}
 
+	m_Gun.Reset();
+	m_LastShotAge = 999.0f;
 	m_Keys = 0;
 	m_PlayTime = 0.0f;
 	m_Action = Stage::Action();
@@ -353,6 +360,21 @@ void Game::UpdatePlaying()
 			{
 				m_PendingWarp = i;
 			}
+		}
+		// F2: 敵タブで選んでいる敵を、プレイヤーの 5m 前に呼ぶ(撃つ練習用)。
+		// プレイヤーと同じ向き(背中を向けた形)で立たせる。間に壁があれば、壁の手前まで
+		if (Input::GetKeyTrigger(VK_F2) && !m_Enemies.empty())
+		{
+			const int index = (std::clamp)(m_DebugUI.GetSelectedEnemy(), 0, static_cast<int>(m_Enemies.size()) - 1);
+			const DirectX::SimpleMath::Vector3 facing = m_Player->GetFacing();
+			float distance = 5.0f;
+			RaycastHit wall;
+			if (m_Collision.Raycast(m_Player->GetEyePosition(), facing, distance + 0.6f, &wall))
+			{
+				distance = (std::max)(1.0f, wall.distance - 0.6f);
+			}
+			m_Enemies[index]->PlaceAt(m_Player->GetTransform().position + facing * distance,
+				std::atan2(facing.x, facing.z));
 		}
 	}
 	if (m_PendingWarp >= 0)
@@ -468,6 +490,16 @@ void Game::Draw()
 			info.holdingGun = m_Player != nullptr && m_Player->GetEquipment() == Player::Equipment::Gun;
 			info.chased = IsAnyEnemyChasing();
 			info.showReticle = UsesThirdPerson(); // 肩越しのカメラのときだけ、画面の真ん中に印を出す
+			// 銃: 構えている間は、弾の散らばる範囲を円で出す。
+			// 散らばりの角度を画面の大きさ(ピクセル)に直す(カメラの縦の視野角は 60 度)
+			info.aiming = m_Player != nullptr && m_Player->IsAiming();
+			info.reticleRadius = std::tan(m_Gun.GetSpreadRadians()) / std::tan(kPi / 6.0f) *
+				ImGui::GetIO().DisplaySize.y * 0.5f;
+			info.hitMarker = m_Gun.GetHitMarkerAmount();
+			info.magazine = m_Gun.GetMagazine();
+			info.reserve = m_Gun.GetReserve();
+			info.reloading = m_Gun.IsReloading();
+			info.reloadProgress = m_Gun.GetReloadProgress();
 			m_HUD.DrawPlaying(info);
 			break;
 		}
@@ -497,7 +529,7 @@ void Game::Draw()
 				m_DebugUI.DrawPlayer(
 					*m_Player, m_ForwardRayHit ? &m_ForwardHit : nullptr);
 			}
-			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings());
+			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings(), m_Gun);
 			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
 			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
@@ -710,6 +742,211 @@ void Game::SetupGunProp()
 	std::printf("%s", message);
 	std::fflush(stdout);
 }
+// 銃口の位置(ワールド)。モデルがないときは、体の前の胸の高さ
+DirectX::SimpleMath::Vector3 Game::GetMuzzlePosition() const
+{
+	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
+	{
+		// 手に持つ小物の座標(握る位置が原点、cm)の中で、銃口がある所
+		return DirectX::SimpleMath::Vector3::Transform(m_Gun.GetSettings().muzzleOffset, m_ItemWorld);
+	}
+	return m_Player->GetEyePosition() + DirectX::SimpleMath::Vector3(0.0f, -0.3f, 0.0f) + m_Player->GetFacing() * 0.5f;
+}
+
+// 撃つ・リロード。撃てるのは、遊んでいる間に銃を構えきっているときだけ
+void Game::UpdateGun()
+{
+	if (m_Player == nullptr)
+	{
+		return;
+	}
+	const bool playing = m_State == State::Playing;
+	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	const bool aiming = playing && m_Player->IsAiming();
+	m_Gun.Update(kDeltaTime, aiming, m_Player->GetHorizontalSpeed() > 0.3f);
+	m_LastShotAge += kDeltaTime;
+
+	// RT は押した瞬間だけ撃つ(押しっぱなしで連射しない)
+	const bool rightTrigger = Input::GetRightTrigger() > 0.5f;
+	const bool rightTriggerPressed = rightTrigger && !m_RightTriggerHeld;
+	m_RightTriggerHeld = rightTrigger;
+
+	const bool inputEnabled = !(m_ImGuiInitialized && ImGui::GetIO().WantCaptureKeyboard);
+	if (!playing || !holdingGun || !inputEnabled)
+	{
+		return;
+	}
+
+	if (Input::GetKeyTrigger(VK_R) || Input::GetButtonTrigger(XINPUT_X))
+	{
+		m_Gun.StartReload();
+	}
+
+	const bool fire = Input::GetKeyTrigger(VK_LBUTTON) || rightTriggerPressed;
+	if (!fire || !aiming)
+	{
+		return;
+	}
+	// 構えが上がりきるまでは撃てない(モデルがないときは、構えたらすぐ撃てる)
+	const bool raised = m_PlayerModel == nullptr || !m_PlayerModel->IsLoaded() ||
+		m_PlayerAnimator.GetAimWeight() >= m_Gun.GetSettings().minAimWeight;
+	if (!raised)
+	{
+		return;
+	}
+	switch (m_Gun.TryFire())
+	{
+	case Gun::FireResult::Fired:
+		FireShot();
+		break;
+	case Gun::FireResult::Empty:
+		// 弾切れ: 予備があれば自動でリロードする。なければ知らせる
+		if (!m_Gun.StartReload())
+		{
+			m_HUD.ShowMessage(u8"弾がない", 2.0f);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+// 壁(当たり判定の箱)と、立っている敵の体(カプセル)のうち、一番近くで当たったもの
+Game::ShotHit Game::TraceShot(const DirectX::SimpleMath::Vector3& origin,
+	const DirectX::SimpleMath::Vector3& direction, float maxDistance) const
+{
+	ShotHit result;
+	result.distance = maxDistance;
+	result.point = origin + direction * maxDistance;
+	RaycastHit wall;
+	if (m_Collision.Raycast(origin, direction, maxDistance, &wall))
+	{
+		result.hit = true;
+		result.distance = wall.distance;
+		result.point = wall.point;
+	}
+	for (int i = 0; i < static_cast<int>(m_Enemies.size()); ++i)
+	{
+		const Enemy* enemy = m_Enemies[i];
+		if (!enemy->IsShootable())
+		{
+			continue; // 倒れている敵には当たらない
+		}
+		float distance = 0.0f;
+		DirectX::SimpleMath::Vector3 normal;
+		if (Collision::RayVsCapsule(origin, direction, result.distance, enemy->GetHitCapsule(), distance, normal) &&
+			distance < result.distance)
+		{
+			result.hit = true;
+			result.distance = distance;
+			result.point = origin + direction * distance;
+			result.enemy = i;
+			// 頭のてっぺんから headSize までに当たったら頭
+			const float top = enemy->GetTransform().position.y + enemy->GetSettings().height;
+			result.head = result.point.y >= top - m_Gun.GetSettings().headSize;
+		}
+	}
+	return result;
+}
+
+// 1 発撃つ
+//   1. 狙いの向き(画面の真ん中)を、散らばりの円の中で少しずらす
+//   2. カメラからその向きへ弾を飛ばし、画面の真ん中あたりに見えている「当たる所」を決める
+//   3. 実際の弾は銃口からそこへ飛ばす(肩越しには見えても、銃口との間に壁があれば壁に当たる)
+//   4. 敵に当たったらダメージ(頭は大きい)。ひるむか倒れる
+//   5. 銃声: 近くの敵ほど大きく聞こえ、撃った場所を調べに来る(壁越しなら小さい)
+//   6. 反動: 上半身とカメラが一瞬跳ね上がる
+void Game::FireShot()
+{
+	using DirectX::SimpleMath::Vector3;
+	const Gun::Settings& gun = m_Gun.GetSettings();
+	const Vector3 muzzle = GetMuzzlePosition();
+	const Vector3 eye = m_Camera.GetPosition();
+	Vector3 aim = m_Camera.GetForward();
+	aim.Normalize();
+
+	// ---- 1. 散らばり: 円の中に均等にばらつくよう、半径は乱数の平方根 ----
+	static std::mt19937 random(std::random_device{}());
+	std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+	const float spreadAngle = m_Gun.GetSpreadRadians() * std::sqrt(unit(random));
+	const float around = 2.0f * kPi * unit(random);
+	Vector3 side = aim.Cross(Vector3(0.0f, 1.0f, 0.0f));
+	if (side.LengthSquared() < 0.0001f)
+	{
+		side = Vector3(1.0f, 0.0f, 0.0f); // 真上・真下を向いているとき
+	}
+	side.Normalize();
+	Vector3 up = side.Cross(aim);
+	up.Normalize();
+	Vector3 direction = aim + (side * std::cos(around) + up * std::sin(around)) * std::tan(spreadAngle);
+	direction.Normalize();
+
+	// ---- 2. カメラから。カメラと体の間にある物に当たらないよう、銃口の横あたりから始める ----
+	const float skip = (std::max)(0.0f, (muzzle - eye).Dot(direction));
+	const ShotHit target = TraceShot(eye + direction * skip, direction, gun.range);
+
+	// ---- 3. 銃口から、決めた所へ ----
+	Vector3 toTarget = target.point - muzzle;
+	const float length = toTarget.Length();
+	ShotHit shot = target;
+	if (length > 0.01f)
+	{
+		toTarget /= length;
+		shot = TraceShot(muzzle, toTarget, length + 0.05f);
+	}
+	else
+	{
+		toTarget = direction;
+	}
+	m_LastShotStart = muzzle;
+	m_LastShot = shot;
+	m_LastShotAge = 0.0f;
+
+	// ---- 4. 敵に当たった ----
+	const DirectX::SimpleMath::Vector3 shooter = m_Player->GetTransform().position;
+	if (shot.enemy >= 0)
+	{
+		Enemy* enemy = m_Enemies[shot.enemy];
+		const bool down = enemy->TakeHit(shooter, toTarget, shot.head ? gun.headDamage : gun.bodyDamage, shot.head);
+		m_Gun.NotifyHit();
+		std::printf("Shot: enemy %d %s, health %d%s\n", shot.enemy + 1, shot.head ? "head" : "body",
+			enemy->GetHealth(), down ? " -> down" : "");
+	}
+	else
+	{
+		std::printf("Shot: %s at %.1f m\n", shot.hit ? "wall" : "nothing", shot.distance);
+	}
+
+	// ---- 5. 銃声 ----
+	for (int i = 0; i < static_cast<int>(m_Enemies.size()); ++i)
+	{
+		Enemy* enemy = m_Enemies[i];
+		if (i == shot.enemy || !enemy->IsShootable())
+		{
+			continue; // 撃たれた敵はもう知っている。倒れている敵には聞こえない
+		}
+		const Vector3 toEar = enemy->GetEyePosition() - muzzle;
+		const float distance = toEar.Length();
+		if (distance >= gun.noiseRadius || distance < 0.001f)
+		{
+			continue;
+		}
+		float strength = gun.noiseStrength * (1.0f - distance / gun.noiseRadius);
+		if (m_Collision.Raycast(muzzle, toEar / distance, distance, nullptr))
+		{
+			strength *= gun.noiseWallFactor; // 壁越し
+		}
+		enemy->ReportStimulus(shooter, strength);
+		std::printf("Shot: enemy %d heard it (%.1f m, +%.2f) -> suspicion %.2f\n", i + 1, distance, strength,
+			enemy->GetSuspicion());
+	}
+	std::fflush(stdout);
+
+	// ---- 6. 反動 ----
+	m_PlayerAnimator.Kick();
+	m_ThirdPerson.Kick(gun.recoilCameraDeg * (kPi / 180.0f));
+}
+
 // デバッグ用: プレイヤーを部屋(カメラの範囲)の真ん中へ移す
 void Game::WarpToRoom(int shot)
 {
@@ -893,6 +1130,22 @@ void Game::UpdateLighting()
 		lighting.flashInnerAngleDeg,
 		lighting.flashOuterAngleDeg);
 	m_Lighting.SetFlashEnabled(flashOn);
+
+	// 銃口の光: 撃った瞬間だけ、銃口から全方向へ明るく光る(暗い部屋が一瞬見える)。
+	// 敵の明るさの判定にも入るので、暗い所で撃っても、その一瞬は姿が見られる
+	const float muzzleFlash = m_Gun.GetFlashAmount();
+	if (muzzleFlash > 0.0f && m_Player != nullptr)
+	{
+		const Gun::Settings& gun = m_Gun.GetSettings();
+		m_Lighting.SetPointLight(GetMuzzlePosition(),
+			DirectX::SimpleMath::Vector3(1.0f, 0.75f, 0.45f) * (gun.flashIntensity * muzzleFlash),
+			gun.flashRange);
+	}
+	else
+	{
+		m_Lighting.SetPointLight(DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f),
+			DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f), 1.0f);
+	}
 }
 
 // 当たり判定・プレイヤー・敵などのデバッグ用の線を描く
@@ -947,6 +1200,23 @@ void Game::DrawDebugShapes()
 		axis(15.0f, 0.0f, 0.0f, DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f));
 		axis(0.0f, 15.0f, 0.0f, DirectX::SimpleMath::Color(0.2f, 1.0f, 0.2f, 1.0f));
 		axis(0.0f, 0.0f, 15.0f, DirectX::SimpleMath::Color(0.3f, 0.5f, 1.0f, 1.0f));
+		// 銃口(橙の小さな球)。弾はここから飛ぶ
+		if (m_Player != nullptr && m_Player->GetEquipment() == Player::Equipment::Gun)
+		{
+			m_DebugDraw.AddSphere(GetMuzzlePosition(), 0.015f, DirectX::SimpleMath::Color(1.0f, 0.6f, 0.1f, 1.0f), 8, 4);
+		}
+	}
+	// 最後に撃った弾(2 秒間): 銃口から当たった所まで。敵に当たったら赤、それ以外は黄色
+	if (m_LastShotAge < 2.0f)
+	{
+		const DirectX::SimpleMath::Color shotColor = m_LastShot.enemy >= 0
+			? DirectX::SimpleMath::Color(1.0f, 0.2f, 0.2f, 1.0f)
+			: DirectX::SimpleMath::Color(1.0f, 0.9f, 0.3f, 1.0f);
+		m_DebugDraw.AddLine(m_LastShotStart, m_LastShot.point, shotColor);
+		if (m_LastShot.hit)
+		{
+			m_DebugDraw.AddSphere(m_LastShot.point, m_LastShot.head ? 0.08f : 0.05f, shotColor, 8, 4);
+		}
 	}
 
 	if (m_Player != nullptr)

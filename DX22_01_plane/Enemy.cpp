@@ -56,6 +56,8 @@ namespace
 		case Enemy::State::Investigate: return Color(1.0f, 0.55f, 0.1f, 1.0f); // 橙
 		case Enemy::State::Chase: return Color(1.0f, 0.15f, 0.15f, 1.0f);     // 赤
 		case Enemy::State::Lost: return Color(0.75f, 0.35f, 1.0f, 1.0f);      // 紫
+		case Enemy::State::Stagger: return Color(1.0f, 1.0f, 1.0f, 1.0f);     // 白
+		case Enemy::State::Down: return Color(0.45f, 0.45f, 0.45f, 1.0f);     // 灰
 		}
 		return Color(1.0f, 1.0f, 1.0f, 1.0f);
 	}
@@ -108,6 +110,11 @@ void Enemy::Respawn()
 	m_HasLastKnown = false;
 	m_TimeSinceSeen = 999.0f;
 	m_TouchingPlayer = false;
+	m_Health = m_Settings.maxHealth;
+	m_HeadHit = false;
+	m_Tilt = 0.0f;
+	m_TiltStart = 0.0f;
+	m_TiltSign = 1.0f;
 	m_Sight = EnemyPerception::SightResult();
 	m_State = State::Patrol;
 	m_StateTime = 0.0f;
@@ -150,10 +157,19 @@ void Enemy::Update()
 	m_Time += kDeltaTime;
 	if (m_AIEnabled)
 	{
-		UpdatePerception(kDeltaTime);   // 1. 見る → 警戒度
+		if (m_State != State::Down)
+		{
+			UpdatePerception(kDeltaTime); // 1. 見る → 警戒度(倒れている間は何も見ない)
+		}
 		UpdateStateMachine(kDeltaTime); // 2. 状態を決める → 目的地
 	}
+	else if (m_State == State::Stagger || m_State == State::Down)
+	{
+		// AI を止めていても(撃つ練習の的)、撃たれたときの動き(ひるむ・倒れる・起き上がる)は進める
+		UpdateStateMachine(kDeltaTime);
+	}
 	FollowPath(kDeltaTime);             // 3. 目的地へ歩く
+	UpdateTilt();                       // 4. ひるみ・倒れたときの体の傾き
 
 	if (m_Transform.position.y < kRespawnHeight)
 	{
@@ -214,6 +230,49 @@ void Enemy::ReportStimulus(const Vector3& position, float strength)
 	m_HasLastKnown = true;
 }
 
+bool Enemy::TakeHit(const Vector3& shooterPosition, const Vector3& direction, int damage, bool head)
+{
+	if (m_State == State::Down)
+	{
+		return false;
+	}
+	m_Health = (std::max)(0, m_Health - damage);
+	m_HeadHit = head;
+
+	// 撃たれたので、撃った人の場所はわかる(見えたのと同じ扱いにして、追いかけてくる)
+	m_LastKnownPosition = shooterPosition;
+	m_HasLastKnown = true;
+	m_Suspicion = 1.0f;
+	m_TimeSinceSeen = 0.0f;
+
+	// 弾の向きへ少し押される(すぐに止まる)
+	Vector3 push(direction.x, 0.0f, direction.z);
+	if (push.LengthSquared() > 0.0001f)
+	{
+		push.Normalize();
+		// 弾が体の正面と同じ向きへ飛んできた(背中を撃たれた)なら前へ、そうでなければ後ろへ倒れる
+		m_TiltSign = push.Dot(GetFacing()) > 0.0f ? -1.0f : 1.0f;
+		const float speed = m_Settings.knockbackSpeed * (head ? m_Settings.headStaggerScale : 1.0f);
+		m_Velocity.x += push.x * speed;
+		m_Velocity.z += push.z * speed;
+	}
+
+	if (m_Health <= 0)
+	{
+		ChangeState(State::Down, head ? u8"頭を撃たれて倒れた" : u8"撃たれて倒れた");
+		return true;
+	}
+	ChangeState(State::Stagger, FormatReason(
+		head ? u8"頭を撃たれた(残りの体力 %.0f)" : u8"撃たれた(残りの体力 %.0f)",
+		static_cast<float>(m_Health)));
+	return false;
+}
+
+Capsule Enemy::GetHitCapsule() const
+{
+	return CollisionWorld::MakeUprightCapsule(m_Transform.position, m_Settings.radius, m_Settings.height);
+}
+
 // =============================================================================
 // 状態遷移(FSM)
 //   状態を切り替えるのは ChangeState だけ。切り替えるたびに理由を記録するので、
@@ -230,6 +289,8 @@ void Enemy::UpdateStateMachine(float deltaTime)
 	case State::Investigate: UpdateInvestigate(deltaTime); break;
 	case State::Chase: UpdateChase(deltaTime); break;
 	case State::Lost: UpdateLost(deltaTime); break;
+	case State::Stagger: UpdateStagger(deltaTime); break;
+	case State::Down: UpdateDown(deltaTime); break;
 	}
 }
 
@@ -289,6 +350,13 @@ void Enemy::EnterState(State state)
 	case State::Lost:
 		// 最後に見た場所へ向かう
 		MoveTo(m_LastKnownPosition);
+		break;
+
+	case State::Stagger:
+	case State::Down:
+		// その場で止まる(押された分だけ少し滑る)。傾きは今の傾きから始める
+		StopMoving();
+		m_TiltStart = m_Tilt;
 		break;
 	}
 }
@@ -441,6 +509,111 @@ void Enemy::UpdateLost(float deltaTime)
 	}
 }
 
+// ---- Stagger: ひるんで止まる。立ち直ったら、撃った相手を追いかける ----
+void Enemy::UpdateStagger(float /*deltaTime*/)
+{
+	if (m_StateTime >= GetStaggerDuration())
+	{
+		// AI を止めている的は、追いかけずにその場に立つ
+		if (m_AIEnabled) { ChangeState(State::Chase, u8"ひるみから立ち直った"); }
+		else { ChangeState(State::Patrol, u8"ひるみから立ち直った(AI 停止中)"); }
+	}
+}
+
+// ---- Down: 倒れている。downTime たったら起き上がり、撃たれた場所を探しに行く ----
+void Enemy::UpdateDown(float /*deltaTime*/)
+{
+	if (m_Settings.downTime <= 0.0f)
+	{
+		return; // 起き上がらない
+	}
+	if (m_StateTime >= m_Settings.fallTime + m_Settings.downTime + m_Settings.getUpTime)
+	{
+		m_Health = m_Settings.maxHealth;
+		if (m_AIEnabled) { ChangeState(State::Lost, u8"起き上がった"); }
+		else { ChangeState(State::Patrol, u8"起き上がった(AI 停止中)"); }
+	}
+}
+
+float Enemy::GetStaggerDuration() const
+{
+	return m_Settings.staggerTime * (m_HeadHit ? m_Settings.headStaggerScale : 1.0f);
+}
+
+void Enemy::UpdateTilt()
+{
+	// 倒れる向きは m_TiltSign(+ = 後ろ、- = 前)
+	const float lying = kPi * 0.5f * m_TiltSign;
+	const float t = m_StateTime;
+	auto smooth = [](float x)
+	{
+		x = std::clamp(x, 0.0f, 1.0f);
+		return x * x * (3.0f - 2.0f * x);
+	};
+
+	switch (m_State)
+	{
+	case State::Stagger:
+	{
+		// 一瞬で後ろへのけぞり(attack 秒)、ゆっくり戻る
+		constexpr float kAttack = 0.08f;
+		const float lean = m_Settings.staggerLeanDeg * (kPi / 180.0f) *
+			(m_HeadHit ? m_Settings.headStaggerScale : 1.0f) * m_TiltSign;
+		const float duration = (std::max)(GetStaggerDuration(), kAttack + 0.01f);
+		if (t < kAttack)
+		{
+			const float u = t / kAttack;
+			m_Tilt = m_TiltStart + (lean - m_TiltStart) * (1.0f - (1.0f - u) * (1.0f - u));
+		}
+		else
+		{
+			m_Tilt = lean * (1.0f - smooth((t - kAttack) / (duration - kAttack)));
+		}
+		break;
+	}
+	case State::Down:
+		if (t < m_Settings.fallTime)
+		{
+			// だんだん速く倒れる(重さで倒れていく感じ)
+			const float u = t / (std::max)(m_Settings.fallTime, 0.01f);
+			m_Tilt = m_TiltStart + (lying - m_TiltStart) * u * u;
+		}
+		else if (m_Settings.downTime > 0.0f && t > m_Settings.fallTime + m_Settings.downTime)
+		{
+			const float u = (t - m_Settings.fallTime - m_Settings.downTime) / (std::max)(m_Settings.getUpTime, 0.01f);
+			m_Tilt = lying * (1.0f - smooth(u));
+		}
+		else
+		{
+			m_Tilt = lying;
+		}
+		break;
+	default:
+	{
+		// ほかの状態では立っている(少し残っていても、すぐに戻す)
+		const float step = (std::min)(std::fabs(m_Tilt), kDeltaTime * 4.0f);
+		m_Tilt -= std::copysign(step, m_Tilt);
+		break;
+	}
+	}
+}
+
+void Enemy::PlaceAt(const Vector3& position, float yaw)
+{
+	m_Transform.position = position;
+	m_Transform.rotation = Vector3(0.0f, yaw, 0.0f);
+	m_Velocity = Vector3(0.0f, 0.0f, 0.0f);
+	m_HasDesiredYaw = false;
+	m_LookingAround = false;
+	StopMoving();
+	// 練習の的: その場に立たせる(AI を止める。敵タブの「AI を動かす」で戻せる)
+	if (m_State != State::Down)
+	{
+		ChangeState(State::Patrol, u8"呼ばれた(撃つ練習の的)");
+	}
+	SetAIEnabled(false);
+}
+
 void Enemy::ForceState(State state, const std::string& reason)
 {
 	if (state == State::Investigate || state == State::Chase || state == State::Lost)
@@ -461,6 +634,10 @@ void Enemy::ForceState(State state, const std::string& reason)
 	else if (state == State::Patrol)
 	{
 		m_Suspicion = 0.0f;
+	}
+	if (m_Health <= 0)
+	{
+		m_Health = m_Settings.maxHealth; // 倒れていた敵を動かすときは、体力も戻す
 	}
 	ChangeState(state, reason);
 }
@@ -601,9 +778,14 @@ void Enemy::FollowPath(float deltaTime)
 	}
 
 	// 向き: 歩いている間は進む方向、止まっている間は向きたい方向(気配・見回し)
+	// (ひるみ中・倒れている間は、押されて動いても向きを変えない)
 	float targetYaw = m_Transform.rotation.y;
 	bool turn = false;
-	if (GetHorizontalSpeed() > kMovingSpeed)
+	if (m_State == State::Stagger || m_State == State::Down)
+	{
+		turn = false;
+	}
+	else if (GetHorizontalSpeed() > kMovingSpeed)
 	{
 		targetYaw = std::atan2(m_Velocity.x, m_Velocity.z);
 		turn = true;
@@ -702,6 +884,8 @@ const char* Enemy::GetStateName(State state)
 	case State::Investigate: return "Investigate";
 	case State::Chase: return "Chase";
 	case State::Lost: return "Lost";
+	case State::Stagger: return "Stagger";
+	case State::Down: return "Down";
 	}
 	return "Unknown";
 }
@@ -725,10 +909,12 @@ void Enemy::AddDebugShapes(DebugDraw& debugDraw, bool showPath, bool showVision)
 	const Vector3 eye = GetEyePosition();
 	const Vector3 facing = GetFacing();
 
-	// 体(状態の色)と、向いている方向
-	const Capsule capsule = CollisionWorld::MakeUprightCapsule(
-		m_Transform.position, m_Settings.radius, m_Settings.height);
-	debugDraw.AddCapsule(capsule.start, capsule.end, capsule.radius, stateColor);
+	// 体(状態の色。弾の当たり判定と同じ形)と、向いている方向。倒れている間は弾が当たらないので描かない
+	if (IsShootable())
+	{
+		const Capsule capsule = GetHitCapsule();
+		debugDraw.AddCapsule(capsule.start, capsule.end, capsule.radius, stateColor);
+	}
 	const Vector3 chest = m_Transform.position + Vector3(0.0f, m_Settings.height * 0.6f, 0.0f);
 	debugDraw.AddLine(chest, chest + facing * (m_Settings.radius + 0.6f), stateColor);
 

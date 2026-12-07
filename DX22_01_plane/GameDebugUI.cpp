@@ -8,6 +8,7 @@
 
 #include "Collision.h"
 #include "Enemy.h"
+#include "Gun.h"
 #include "Player.h"
 #include "Stage.h"
 #include "WaypointGraph.h"
@@ -38,6 +39,8 @@ namespace
 		case Enemy::State::Investigate: return u8"調査(Investigate)";
 		case Enemy::State::Chase: return u8"追跡(Chase)";
 		case Enemy::State::Lost: return u8"見失い(Lost)";
+		case Enemy::State::Stagger: return u8"ひるみ(Stagger)";
+		case Enemy::State::Down: return u8"倒れている(Down)";
 		}
 		return "?";
 	}
@@ -240,11 +243,12 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 
 // 持ち物のタブ: 腕の形と、手に持つ小物の位置を遊びながら調整する。
 // 値はキャラクターから見た向き(x = 右、y = 上、z = 前)、単位は cm。
-void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
+void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 {
 	if (BeginTab(u8"持ち物"))
 	{
 		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
+		ImGui::TextUnformatted(u8"右クリック / LT: 構える  左クリック / RT: 撃つ  R / X: リロード");
 		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm)
 		{
 			ImGui::PushID(id);
@@ -293,6 +297,45 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 			ImGui::SliderFloat(u8"上に向けられる角度##Gun", &settings.gunAimUpLimitDeg, 0.0f, 80.0f);
 			ImGui::SliderFloat(u8"下に向けられる角度##Gun", &settings.gunAimDownLimitDeg, 0.0f, 80.0f);
 		}
+
+		// 撃つ(左クリック / RT)。弾・狙いの絞り・当たったとき・銃声・演出
+		if (ImGui::CollapsingHeader(u8"撃つ", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			Gun::Settings& edit = gun.GetSettings();
+			ImGui::Text(u8"弾: %d / %d%s  絞り %.2f  散らばり %.2f 度",
+				gun.GetMagazine(), gun.GetReserve(), gun.IsReloading() ? u8"(リロード中)" : "",
+				gun.GetFocus(), gun.GetSpreadRadians() * 57.2958f);
+			if (ImGui::Button(u8"予備の弾を 9 発足す")) { gun.AddReserve(edit.magazineSize); }
+			ImGui::SameLine();
+			ImGui::Checkbox(u8"弾が減らない", &edit.infiniteAmmo);
+			ImGui::SliderInt(u8"マガジンの弾の数", &edit.magazineSize, 1, 30);
+			ImGui::SliderFloat(u8"撃つ間隔(秒)", &edit.fireInterval, 0.05f, 1.5f);
+			ImGui::SliderFloat(u8"リロードの時間(秒)", &edit.reloadTime, 0.2f, 5.0f);
+			ImGui::SliderFloat(u8"撃てる構えの度合い", &edit.minAimWeight, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"狙いの絞り");
+			ImGui::SliderFloat(u8"一番広い散らばり(度)", &edit.spreadMaxDeg, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"絞りきった散らばり(度)", &edit.spreadMinDeg, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"絞りきるまでの時間(秒)", &edit.focusTime, 0.1f, 5.0f);
+			ImGui::SliderFloat(u8"歩きながらの絞りの上限", &edit.movingFocusMax, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"1 発で戻る絞り", &edit.shotFocusLoss, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"当たったとき");
+			ImGui::SliderFloat(u8"弾が届く距離", &edit.range, 5.0f, 100.0f);
+			ImGui::SliderInt(u8"体のダメージ", &edit.bodyDamage, 0, 10);
+			ImGui::SliderInt(u8"頭のダメージ", &edit.headDamage, 0, 10);
+			ImGui::SliderFloat(u8"頭とみなす高さ(てっぺんから)", &edit.headSize, 0.05f, 0.8f);
+			ImGui::SeparatorText(u8"銃声(敵に聞こえる)");
+			ImGui::SliderFloat(u8"聞こえる距離", &edit.noiseRadius, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"近くで聞いたときの警戒度", &edit.noiseStrength, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"壁越しの倍率", &edit.noiseWallFactor, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"演出");
+			ImGui::DragFloat3(u8"銃口の位置(握る所から、cm)", &edit.muzzleOffset.x, 0.2f, -30.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃口の光の時間(秒)", &edit.flashDuration, 0.0f, 0.3f);
+			ImGui::SliderFloat(u8"銃口の光の届く距離", &edit.flashRange, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"銃口の光の明るさ", &edit.flashIntensity, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"カメラの跳ね上がり(度)", &edit.recoilCameraDeg, 0.0f, 6.0f);
+			ImGui::SliderFloat(u8"上半身の跳ね上がり(度)", &settings.recoilSpineDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"反動から戻る速さ", &settings.recoilRecoverRate, 1.0f, 40.0f);
+		}
 		EndTab();
 	}
 }
@@ -324,6 +367,8 @@ void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGr
 			}
 		}
 		ImGui::Checkbox(u8"線は選んだ敵だけ描く", &m_EnemyView.selectedOnly);
+		ImGui::SameLine();
+		ImGui::TextDisabled(u8"F2: 選んだ敵をプレイヤーの前に呼ぶ(AI を止めた的になる)");
 		ImGui::Separator();
 		Enemy& enemy = *enemies[m_SelectedEnemy];
 
@@ -343,6 +388,7 @@ void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGr
 			(std::min)(enemy.GetTimeSinceSeen(), 999.0f),
 			enemy.GetCatchCount(),
 			enemy.IsTouchingPlayer() ? u8"(接触中)" : "");
+		ImGui::Text(u8"体力: %d / %d", enemy.GetHealth(), settings.maxHealth);
 
 		// ---- 知覚(今フレームの判定結果) ----
 		if (ImGui::CollapsingHeader(u8"知覚###Perception", ImGuiTreeNodeFlags_DefaultOpen))
@@ -423,6 +469,19 @@ void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGr
 			ImGui::SliderFloat(u8"調査で見回す時間", &edit.lookAroundTime, 0.5f, 10.0f);
 			ImGui::SliderFloat(u8"見失った後に探す時間", &edit.searchTime, 0.5f, 15.0f);
 			ImGui::SliderFloat(u8"見失うまでの時間", &edit.loseSightTime, 0.2f, 6.0f);
+		}
+
+		if (ImGui::CollapsingHeader(u8"撃たれたときの調整###Hit settings"))
+		{
+			Enemy::Settings& edit = enemy.GetSettings();
+			ImGui::SliderInt(u8"体力", &edit.maxHealth, 1, 20);
+			ImGui::SliderFloat(u8"ひるむ時間", &edit.staggerTime, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"頭に当たったときの倍率", &edit.headStaggerScale, 1.0f, 3.0f);
+			ImGui::SliderFloat(u8"のけぞる角度", &edit.staggerLeanDeg, 0.0f, 45.0f);
+			ImGui::SliderFloat(u8"押される速さ", &edit.knockbackSpeed, 0.0f, 8.0f);
+			ImGui::SliderFloat(u8"倒れきるまでの時間", &edit.fallTime, 0.1f, 2.0f);
+			ImGui::SliderFloat(u8"起き上がるまでの時間(0 で起きない)", &edit.downTime, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"起き上がるのにかかる時間", &edit.getUpTime, 0.2f, 5.0f);
 		}
 
 		if (ImGui::CollapsingHeader(u8"移動の調整###Movement##Enemy"))

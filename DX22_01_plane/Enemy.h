@@ -27,6 +27,9 @@ class SceneLighting;
 //   Patrol(巡回)─警戒度 0.25→ Alert(気配の方を向く)
 //     ─0.6→ Investigate(気配のした場所を調べに行く)─1.0→ Chase(追いかける)
 //     ─2 秒見失う→ Lost(最後に見た場所を探す)─見つからない→ Patrol
+//   撃たれたら(どの状態からでも):
+//     体力が残っている → Stagger(ひるんでのけぞる)→ Chase(撃った相手を追う)
+//     体力が 0         → Down(倒れる)─しばらくして起き上がる→ Lost(撃たれた場所を探す)
 //
 // Transform.position は足元の位置。
 // =============================================================================
@@ -62,6 +65,16 @@ public:
 		float searchTime = 5.0f;       // 見失った場所で探す時間
 		float loseSightTime = 2.0f;    // 追いかけ中、これだけ見えなかったら見失う
 		float catchDistance = 0.9f;    // この距離まで近づいたら捕まえる
+
+		// --- 撃たれたとき ---
+		int maxHealth = 5;             // 体力(体に当たると 1、頭に当たると 3 減る)
+		float staggerTime = 0.6f;      // ひるんで止まっている時間(秒)
+		float headStaggerScale = 1.6f; // 頭に当たったときは、ひるむ時間とのけぞりがこの倍
+		float staggerLeanDeg = 18.0f;  // ひるんだとき、後ろへのけぞる角度
+		float knockbackSpeed = 2.0f;   // 撃たれた向きへ押される速さ(m/秒。すぐに止まる)
+		float fallTime = 0.55f;        // 倒れきるまでの時間(秒)
+		float downTime = 10.0f;        // 倒れてから起き上がり始めるまで(秒)。0 以下なら起き上がらない
+		float getUpTime = 1.5f;        // 起き上がるのにかかる時間(秒)
 	};
 
 	enum class State
@@ -71,6 +84,8 @@ public:
 		Investigate, // 気配のした場所まで調べに行く
 		Chase,       // プレイヤーをはっきり見つけて追いかける
 		Lost,        // 追いかけていたが見失った。最後に見た場所を探す
+		Stagger,     // 撃たれてひるんでいる(止まってのけぞる)
+		Down,        // 撃たれて倒れている(何も見ず、捕まえない)。しばらくすると起き上がる
 	};
 
 	enum class MoveStatus
@@ -105,8 +120,25 @@ public:
 	// position に何かあったと覚え、警戒度を strength だけ上げる。
 	void ReportStimulus(const DirectX::SimpleMath::Vector3& position, float strength);
 
+	// 弾が当たった。shooterPosition = 撃った人の足元、direction = 弾の飛んだ向き。
+	// 体力を減らし、ひるむか倒れる。撃った人の場所はわかる(追いかけてくる)。
+	// 倒れたら true を返す
+	bool TakeHit(const DirectX::SimpleMath::Vector3& shooterPosition,
+		const DirectX::SimpleMath::Vector3& direction, int damage, bool head);
+	// 弾が当たるか(倒れている間は当たらない)
+	bool IsShootable() const { return m_State != State::Down; }
+	// 弾の当たり判定に使う体の形
+	Capsule GetHitCapsule() const;
+	int GetHealth() const { return m_Health; }
+	// 体が倒れている角度(ラジアン。0 = 立っている、+π/2 = あおむけ、-π/2 = うつぶせ)。見た目に使う。
+	// 弾の飛んだ向きへ倒れる(前から撃たれたら後ろへ、背中を撃たれたら前へ)
+	float GetBodyTilt() const { return m_Tilt; }
+
 	// ---- デバッグ用 ----
 	void ForceState(State state, const std::string& reason);
+	// その場所へ移して yaw の向きに立たせる(撃つ練習用に、プレイヤーの前へ呼ぶ)。
+	// AI は止める(撃たれたときの動きだけはする)。SetAIEnabled(true) で元に戻る
+	void PlaceAt(const DirectX::SimpleMath::Vector3& position, float yaw);
 	void SetAIEnabled(bool enabled);
 	bool IsAIEnabled() const { return m_AIEnabled; }
 
@@ -153,7 +185,12 @@ private:
 	void UpdateInvestigate(float deltaTime);
 	void UpdateChase(float deltaTime);
 	void UpdateLost(float deltaTime);
+	void UpdateStagger(float deltaTime);
+	void UpdateDown(float deltaTime);
 	void ReturnToPatrol(const std::string& reason);
+	// 状態とその経過時間から、体の傾き(m_Tilt)を決める
+	void UpdateTilt();
+	float GetStaggerDuration() const;
 
 	// その場で左右を見回す。見回し終わったら true を返す。
 	bool UpdateLookAround(float deltaTime, float duration);
@@ -185,6 +222,13 @@ private:
 	float m_TimeSinceSeen = 999.0f;         // プレイヤーの体を最後に見てからの秒数
 	int m_CatchCount = 0;
 	bool m_TouchingPlayer = false;
+
+	// ---- 撃たれたとき ----
+	int m_Health = 5;
+	bool m_HeadHit = false;   // 最後に当たったのが頭か(ひるみを大きくする)
+	float m_Tilt = 0.0f;      // 体が倒れている角度(ラジアン。+ = 後ろ、- = 前)
+	float m_TiltSign = 1.0f;  // 最後に撃たれたとき、どちらへ倒れるか(+1 = 後ろ、-1 = 前)
+	float m_TiltStart = 0.0f; // 今の状態に入ったときの傾き(ひるみ中に倒れても、傾きが飛ばない)
 
 	// ---- 状態 ----
 	State m_State = State::Patrol;

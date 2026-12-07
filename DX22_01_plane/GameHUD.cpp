@@ -164,8 +164,44 @@ void GameHUD::DrawPlaying(const PlayingInfo& info) const
 	{
 		ImDrawList* drawList = ImGui::GetForegroundDrawList();
 		const ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+		// 当たった直後は赤くする
+		const float hit = info.hitMarker < 0.0f ? 0.0f : (info.hitMarker > 1.0f ? 1.0f : info.hitMarker);
+		const int green = static_cast<int>(235.0f - 175.0f * hit);
+		const ImU32 color = IM_COL32(235, green, green, 200);
 		drawList->AddCircleFilled(center, 3.5f, IM_COL32(0, 0, 0, 110));     // 明るい所でも見えるように黒い縁
-		drawList->AddCircleFilled(center, 2.0f, IM_COL32(235, 235, 235, 170)); // 白い点
+		drawList->AddCircleFilled(center, 2.0f, info.aiming ? color : IM_COL32(235, 235, 235, 170)); // 白い点
+
+		// 構えている間: 弾の散らばる範囲の円。止まって構えていると、だんだん小さく絞れる
+		if (info.aiming)
+		{
+			const float radius = info.reticleRadius < 6.0f ? 6.0f : info.reticleRadius;
+			drawList->AddCircle(center, radius + 1.0f, IM_COL32(0, 0, 0, 90), 48, 3.0f);
+			drawList->AddCircle(center, radius, color, 48, 1.5f);
+		}
+	}
+
+	// ---- 右下: 銃の弾(銃を持っているとき)----
+	if (info.holdingGun)
+	{
+		ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 16.0f, io.DisplaySize.y - 16.0f), 0, ImVec2(1.0f, 1.0f));
+		ImGui::SetNextWindowBgAlpha(0.35f);
+		ImGui::Begin("##Ammo", nullptr, kOverlayFlags);
+		ImGui::SetWindowFontScale(1.6f);
+		const ImVec4 ammoColor = info.magazine > 0 ? ImVec4(0.95f, 0.95f, 0.9f, 1.0f) : ImVec4(1.0f, 0.35f, 0.3f, 1.0f);
+		ImGui::TextColored(ammoColor, "%d", info.magazine);
+		ImGui::SameLine();
+		ImGui::SetWindowFontScale(1.1f);
+		ImGui::Text(u8"/ %d", info.reserve);
+		ImGui::SetWindowFontScale(1.0f);
+		if (info.reloading)
+		{
+			ImGui::ProgressBar(info.reloadProgress, ImVec2(120.0f, 0.0f), u8"リロード中");
+		}
+		else if (info.magazine <= 0)
+		{
+			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), info.reserve > 0 ? u8"R: リロード" : u8"弾がない");
+		}
+		ImGui::End();
 	}
 
 	// ---- 上の真ん中: 追われているときの警告 ----

@@ -9,6 +9,7 @@
 #include "VolumetricLight.h"
 
 class Enemy;
+class Gun;
 class Player;
 class Stage;
 class WaypointGraph;
@@ -118,8 +119,9 @@ public:
 	// 「ステージ」タブ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
 	// camera: 三人称カメラの調整用の数値(スライダーで変える)
 	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
-	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
-	void DrawHeldItems(PlayerAnimator::Settings& settings);
+	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する。
+	// gun: 弾の数・撃つ間隔・狙いの絞り・銃声などの数値
+	void DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun);
 	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
 	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
 

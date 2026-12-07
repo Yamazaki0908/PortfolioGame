@@ -182,10 +182,14 @@ void CharacterBody::Draw(Camera* camera)
 
 	// メッシュ(半径 0.25、高さ 1)を、実際の半径と身長に合わせて拡大し、向きと位置を合わせる。
 	// しゃがむと高さだけが縮むので、体が少しつぶれた形になる。
+	// 後ろへ倒れているとき(tilt)は、足元を軸に後ろへ回す。寝ころぶほど、体の半径の分だけ持ち上げて
+	// 床に埋まらないようにする(X 軸のまわりに + へ回すと頭が前へ行くので、後ろへは - で回す)
 	const float widthScale = pose.radius / kMeshRadius;
+	const Vector3 lift(0.0f, pose.radius * std::fabs(std::sin(pose.tilt)), 0.0f);
 	Matrix world = Matrix::CreateScale(widthScale, pose.height, widthScale) *
+		Matrix::CreateRotationX(-pose.tilt) *
 		Matrix::CreateRotationY(pose.yaw) *
-		Matrix::CreateTranslation(pose.feet);
+		Matrix::CreateTranslation(pose.feet + lift);
 	Renderer::SetWorldMatrix(&world);
 
 	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

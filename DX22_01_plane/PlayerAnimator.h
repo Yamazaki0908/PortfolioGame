@@ -87,6 +87,10 @@ public:
 		float gunAimYawLimitDeg = 30.0f;  // 上半身で左右に向けてよい角度(体はカメラの方を向くので小さくてよい)
 		float gunAimUpLimitDeg = 55.0f;   // 上に向けてよい角度
 		float gunAimDownLimitDeg = 55.0f; // 下に向けてよい角度
+
+		// ---- 撃ったときの反動 ----
+		float recoilSpineDeg = 7.0f;    // 上半身が跳ね上がる角度(銃と両腕も一緒に上がる)
+		float recoilRecoverRate = 12.0f; // 元の構えに戻る速さ
 	};
 
 	// folder の中のアニメーションのファイルを読み込む。モデルの読み込み(Init)の後に呼ぶ。
@@ -105,6 +109,8 @@ public:
 	// 渡さないフレームは ClearAimTarget で消す(いつもの「正面の少し下」を照らす)
 	void SetAimTarget(const DirectX::SimpleMath::Vector3& worldPoint) { m_AimTargetWorld = worldPoint; m_HasAimTarget = true; }
 	void ClearAimTarget() { m_HasAimTarget = false; }
+	// 撃った: 上半身を跳ね上げる(だんだん元の構えに戻る)
+	void Kick() { m_Recoil = 1.0f; }
 
 	// お手本(Pistol Idle)を読み込めて、握る形を使えるか
 	bool HasGrip() const { return m_HasGrip; }
@@ -171,6 +177,7 @@ private:
 	float m_AimWeight = 0.0f;      // 構えの度合い(腕の IK と、構えのアニメーションの腕を混ぜる)
 	float m_GunAimYaw = 0.0f;      // 銃口を狙う所へ向けるための、上半身のひねり(ラジアン)
 	float m_GunAimPitch = 0.0f;
+	float m_Recoil = 0.0f;         // 撃ったときの反動(1 = 撃った瞬間、だんだん 0 に戻る)
 	// 構えたまま歩くアニメーションを、進む向きと速さに合わせて混ぜて再生する
 	void PlayAimBlend(SkinnedModel& model, const Player& player) const;
 	// 銃口を狙う所へ向けるには、上半身を左右・上下にどれだけ回せばよいか(アニメーションのままの姿勢で測る)

@@ -62,6 +62,7 @@ void ThirdPersonCamera::Reset(const Vector3& eyePosition, float playerYaw)
 	m_Pitch = m_Settings.defaultPitchDeg * kDegToRad;
 	m_IdleTime = 0.0f;
 	m_Swinging = false;
+	m_KickPitch = 0.0f;
 	m_Aiming = false;
 	m_AimWeight = 0.0f;
 	m_Pivot = eyePosition + Vector3(0.0f, m_Settings.pivotRaise, 0.0f);
@@ -110,7 +111,9 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 	m_Pivot = Vector3::Lerp(m_Pivot, desiredPivot, SmoothFactor(m_Settings.pivotFollowRate, deltaTime));
 
 	// ---- 4. カメラを置きたい位置: ピボットから右肩へずらし、見る向きの反対へ distance 下がる ----
-	const Vector3 view = ViewDirection(m_Yaw, m_Pitch);
+	// 反動の跳ね上がりは見る向きにだけ足す(m_Pitch は変えないので、戻ると元の狙いのまま)
+	m_KickPitch -= m_KickPitch * SmoothFactor(m_Settings.kickRecoverRate, deltaTime);
+	const Vector3 view = ViewDirection(m_Yaw, m_Pitch - m_KickPitch);
 	const Vector3 right(std::cos(m_Yaw), 0.0f, -std::sin(m_Yaw)); // 画面の右
 	// 構えている間は、肩へ寄った位置へなめらかに近づける
 	const float distance = m_Settings.distance + (m_Settings.aimDistance - m_Settings.distance) * m_AimWeight;

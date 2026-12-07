@@ -6,6 +6,7 @@
 #include "DebugDraw.h"
 #include "GameDebugUI.h"
 #include "GameHUD.h"
+#include "Gun.h"
 #include "PlayerAnimator.h"
 #include "Scene.h"
 #include "SceneLighting.h"
@@ -98,6 +99,23 @@ private:
 	static constexpr float kGunLength = 20.0f; // 拳銃の全長(cm)。読み込んだ大きさからこの長さに合わせる
 	StaticModel* m_GunProp = nullptr;
 	FlashlightProp* m_FlashlightProp = nullptr;
+
+	// 拳銃: 弾の数・撃つ間隔・リロード・狙いの絞り。弾がどこに当たるかは Game が調べる(UpdateGun)
+	Gun m_Gun;
+	bool m_RightTriggerHeld = false; // RT を前のフレームから押しているか(押した瞬間だけ撃つ)
+	// 弾の当たり判定の結果
+	struct ShotHit
+	{
+		bool hit = false;    // 何かに当たった
+		float distance = 0.0f;
+		DirectX::SimpleMath::Vector3 point{ 0.0f, 0.0f, 0.0f }; // 当たった点(当たらなければ届く距離の点)
+		int enemy = -1;      // 当たった敵の番号(-1 = 壁・床・家具)
+		bool head = false;   // 敵の頭に当たった
+	};
+	// 最後に撃った弾(デバッグ画面に線で描く)
+	DirectX::SimpleMath::Vector3 m_LastShotStart{ 0.0f, 0.0f, 0.0f };
+	ShotHit m_LastShot;
+	float m_LastShotAge = 999.0f; // 撃ってからの秒数
 	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列
 	DirectX::SimpleMath::Matrix m_ItemWorld; // 手に持つ小物の座標(ワールド)。デバッグ表示にも使う
 	bool m_ForwardRayHit = false;
@@ -116,6 +134,12 @@ private:
 	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
 	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
+	void UpdateGun();          // 撃つ・リロード(構えている間だけ撃てる)
+	void FireShot();           // 1 発撃つ: 弾の当たり判定、敵へのダメージ、銃声、反動
+	// origin から direction へ maxDistance まで弾を飛ばし、壁と敵のうち一番近くで当たったものを返す
+	ShotHit TraceShot(const DirectX::SimpleMath::Vector3& origin,
+		const DirectX::SimpleMath::Vector3& direction, float maxDistance) const;
+	DirectX::SimpleMath::Vector3 GetMuzzlePosition() const; // 銃口の位置(ワールド)
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
 	bool IsAnyEnemyChasing() const; // 追いかけている敵が 1 体でもいるか

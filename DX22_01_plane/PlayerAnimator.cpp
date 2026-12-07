@@ -400,6 +400,7 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_AimWeight = 0.0f;
 	m_GunAimYaw = 0.0f;
 	m_GunAimPitch = 0.0f;
+	m_Recoil = 0.0f;
 	m_ArmInitialized = true;
 }
 
@@ -638,6 +639,12 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	{
 		// 銃は両手で胸の前に持っているので、背骨だけで向ける(腕と銃は胸と一緒に回る)
 		TwistChain(model, m_SpineNodes, m_GunAimYaw * m_AimWeight, m_GunAimPitch * m_AimWeight);
+	}
+	// 撃ったときの反動: 上半身を上へ跳ね上げ、なめらかに戻す
+	m_Recoil -= m_Recoil * SmoothFactor(m_Settings.recoilRecoverRate, deltaTime);
+	if (!caught && m_Recoil > 0.001f && m_AimWeight > 0.001f)
+	{
+		TwistChain(model, m_SpineNodes, 0.0f, m_Settings.recoilSpineDeg * kDegToRad * m_Recoil * m_AimWeight);
 	}
 	// 右腕の IK の効き具合(構えている間は 0 = アニメーションの腕のまま)
 	const float ikWeight = holdingGun ? 1.0f - m_AimWeight : 1.0f;
