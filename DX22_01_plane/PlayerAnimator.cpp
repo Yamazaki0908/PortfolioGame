@@ -434,6 +434,70 @@ void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
 	model.RefreshBones();
 }
 
+void PlayerAnimator::Kick()
+{
+	m_Recoil.Kick(1.0f, m_Settings.recoilFrequency, m_Settings.recoilDamping);
+	m_RecoilSide = RecoilSpring::RandomSigned(m_RecoilSeed);
+}
+
+void PlayerAnimator::ApplyGunRecoil(SkinnedModel& model, float amount)
+{
+	if (std::fabs(amount) < 0.0005f || !m_HasGrip || !m_Settings.grip)
+	{
+		return;
+	}
+	const Matrix* handNow = model.GetNodeGlobal(m_Hand);
+	const Matrix* shoulderNow = model.GetNodeGlobal(m_Shoulder);
+	const Matrix* elbowNow = model.GetNodeGlobal(m_Elbow);
+	if (handNow == nullptr || shoulderNow == nullptr || elbowNow == nullptr)
+	{
+		return;
+	}
+	// 跳ね上げる前の、銃から見た両手(両手とも、銃を握ったまま一緒に動かす)
+	const Matrix gunBefore = m_ItemFrame;
+	const Matrix gunInverse = gunBefore.Invert();
+	const Matrix handInGun = (*handNow) * gunInverse;
+	const Vector3 pole = elbowNow->Translation() - shoulderNow->Translation();
+	const Matrix* leftNow = m_LeftHand >= 0 ? model.GetNodeGlobal(m_LeftHand) : nullptr;
+	const Matrix* leftShoulderNow = m_LeftShoulder >= 0 ? model.GetNodeGlobal(m_LeftShoulder) : nullptr;
+	const Matrix* leftElbowNow = m_LeftElbow >= 0 ? model.GetNodeGlobal(m_LeftElbow) : nullptr;
+	const bool moveLeft = m_Settings.gunTwoHanded && leftNow != nullptr && leftShoulderNow != nullptr && leftElbowNow != nullptr;
+	const Matrix leftInGun = moveLeft ? (*leftNow) * gunInverse : Matrix::Identity;
+	const Vector3 leftPole = moveLeft ? leftElbowNow->Translation() - leftShoulderNow->Translation() : Vector3::Zero;
+
+	// ---- 1. 銃の動き(銃の座標で考える。握る所が原点、正面 = +z、上 = +y)----
+	//   左右へ少しぶれ(y 軸まわり)、銃口を上へ(x 軸まわりに -)、手前へ(-z)下がる。
+	//   行ベクトルなので、銃の中での動き × 今の銃の座標 = 動いた後の銃の座標
+	const Matrix motion =
+		Matrix::CreateRotationY(m_Settings.recoilSideDeg * kDegToRad * m_RecoilSide * amount) *
+		Matrix::CreateRotationX(-m_Settings.recoilGunFlipDeg * kDegToRad * amount) *
+		Matrix::CreateTranslation(0.0f, 0.0f, -m_Settings.recoilKickBack * amount);
+	const Matrix gunAfter = motion * gunBefore;
+
+	// ---- 2. 右手: 銃から見た手首はそのまま → 手首 = 銃から見た手首 × 動いた後の銃 ----
+	Vector3 scale;
+	Vector3 position;
+	Quaternion rotation;
+	Matrix(handInGun * gunAfter).Decompose(scale, rotation, position);
+	model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, position, pole);
+	model.OrientBone(m_Elbow, m_Hand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
+	model.RefreshBones();
+	// 銃は右手に付いているので、実際に動いた手首から置き直す(IK が届かなくても、手と銃がずれない)
+	if (const Matrix* hand = model.GetNodeGlobal(m_Hand))
+	{
+		m_ItemFrame = handInGun.Invert() * (*hand);
+	}
+
+	// ---- 3. 左手: 同じように、銃から見た左手のまま銃についていく ----
+	if (moveLeft)
+	{
+		Matrix(leftInGun * m_ItemFrame).Decompose(scale, rotation, position);
+		model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, leftPole);
+		model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
+		model.RefreshBones();
+	}
+}
+
 PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(const ArmPose& base, float yaw, float pitch) const
 {
 	ArmPose pose = base;
@@ -547,7 +611,8 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_AimWeight = 0.0f;
 	m_GunAimYaw = 0.0f;
 	m_GunAimPitch = 0.0f;
-	m_Recoil = 0.0f;
+	m_Recoil.Reset();
+	m_RecoilSide = 0.0f;
 	for (int foot = 0; foot < 2; ++foot)
 	{
 		m_FootLowest[foot] = 1000.0f;
@@ -1106,11 +1171,15 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 			TwistChain(model, m_SpineNodes, restYaw, restPitch);
 		}
 	}
-	// 撃ったときの反動: 上半身を上へ跳ね上げ、なめらかに戻す
-	m_Recoil -= m_Recoil * SmoothFactor(m_Settings.recoilRecoverRate, deltaTime);
-	if (!caught && m_Recoil > 0.001f && m_AimWeight > 0.001f)
+	// 撃ったときの反動(ばね)。上半身を少し反らせ、頭はその分を首で打ち消してあまり動かさない。
+	// 銃の跳ね上がりは、小物の座標が決まってから(ApplyGunRecoil)
+	m_Recoil.Update(deltaTime, m_Settings.recoilFrequency, m_Settings.recoilDamping);
+	const float recoil = caught ? 0.0f : m_Recoil.position * m_AimWeight;
+	if (std::fabs(recoil) > 0.0005f)
 	{
-		TwistChain(model, m_SpineNodes, 0.0f, m_Settings.recoilSpineDeg * kDegToRad * m_Recoil * m_AimWeight);
+		const float spine = m_Settings.recoilSpineDeg * kDegToRad * recoil;
+		TwistChain(model, m_SpineNodes, 0.0f, spine);
+		TwistChain(model, m_HeadNodes, 0.0f, -spine * m_Settings.recoilHeadSteady);
 	}
 	// 右腕の IK の効き具合(構えている間は 0 = アニメーションの腕のまま)
 	const float ikWeight = holdingGun ? 1.0f - m_AimWeight : 1.0f;
@@ -1226,6 +1295,7 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		m_ItemFrame = offset * frame;
 	}
 
-	// ---- 銃に左手を添える(小物の座標が決まってから)----
+	// ---- 撃ったときの銃の跳ね上がりと、銃に左手を添える(小物の座標が決まってから)----
+	ApplyGunRecoil(model, recoil);
 	SupportGunWithLeftHand(model, caught);
 }

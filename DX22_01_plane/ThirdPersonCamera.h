@@ -2,6 +2,8 @@
 
 #include <SimpleMath.h>
 
+#include "RecoilSpring.h"
+
 class Camera;
 class CollisionWorld;
 
@@ -45,11 +47,14 @@ public:
 		float aimShoulderOffset = 0.45f;// 構えているときに右肩へずらす量
 		float aimSensitivityScale = 0.6f; // 構えているときの視点を回す速さ(1 = いつもと同じ。小さいほど狙いやすい)
 		float aimBlendRate = 10.0f;     // 構える・下ろすときに、カメラが寄る・戻る速さ
-		float kickRecoverRate = 12.0f;  // 撃ったときに跳ね上がった視点が、元に戻る速さ
+		// 撃ったときに視点が跳ね上がる動き(ばね: すばやく上がり、少し行き過ぎて戻る)
+		float kickFrequency = 3.0f;     // 1 秒に揺れる回数(大きいほど速く戻る)
+		float kickDamping = 0.6f;       // 揺れの収まりやすさ(0〜1)
+		float kickSideShare = 0.35f;    // 跳ね上がりに対して、左右へぶれる量の上限(撃つたびにランダム)
 	};
 
-	// 撃ったときの反動: 見る向きを一瞬だけ上へ跳ね上げる(すぐに元の向きへ戻る。狙いはずれない)
-	void Kick(float pitchRadians) { m_KickPitch += pitchRadians; }
+	// 撃ったときの反動: 見る向きを一瞬だけ上へ跳ね上げる(左右にも少しぶれる。すぐに元の向きへ戻り、狙いはずれない)
+	void Kick(float pitchRadians);
 
 	// 銃を構えているか(毎フレーム、Update の前に渡す)。構えている間は肩へ寄る
 	void SetAiming(bool aiming) { m_Aiming = aiming; }
@@ -94,7 +99,9 @@ private:
 	float m_IdleTime = 0.0f; // カメラを操作していない時間
 	bool m_Aiming = false;
 	float m_AimWeight = 0.0f;
-	float m_KickPitch = 0.0f;  // 反動で跳ね上がっている角度(上が +。だんだん 0 に戻る)
+	RecoilSpring m_KickPitch;  // 反動で跳ね上がっている角度(ラジアン、上が +)
+	RecoilSpring m_KickYaw;    // 反動で左右へぶれている角度(ラジアン、右が +)
+	unsigned int m_KickSeed = 12345u; // 左右のぶれの向きを決める乱数
 	bool m_Swinging = false;   // SwingTo で回っている途中
 	float m_SwingYaw = 0.0f;   // SwingTo で向かう向き
 	DirectX::SimpleMath::Vector3 m_Pivot{ 0.0f, 1.6f, 0.0f };

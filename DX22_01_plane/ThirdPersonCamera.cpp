@@ -62,7 +62,8 @@ void ThirdPersonCamera::Reset(const Vector3& eyePosition, float playerYaw)
 	m_Pitch = m_Settings.defaultPitchDeg * kDegToRad;
 	m_IdleTime = 0.0f;
 	m_Swinging = false;
-	m_KickPitch = 0.0f;
+	m_KickPitch.Reset();
+	m_KickYaw.Reset();
 	m_Aiming = false;
 	m_AimWeight = 0.0f;
 	m_Pivot = eyePosition + Vector3(0.0f, m_Settings.pivotRaise, 0.0f);
@@ -70,6 +71,13 @@ void ThirdPersonCamera::Reset(const Vector3& eyePosition, float playerYaw)
 	m_CurrentDistance = std::sqrt(m_Settings.distance * m_Settings.distance +
 		m_Settings.shoulderOffset * m_Settings.shoulderOffset);
 	m_PulledIn = false;
+}
+
+void ThirdPersonCamera::Kick(float pitchRadians)
+{
+	m_KickPitch.Kick(pitchRadians, m_Settings.kickFrequency, m_Settings.kickDamping);
+	const float side = RecoilSpring::RandomSigned(m_KickSeed) * m_Settings.kickSideShare;
+	m_KickYaw.Kick(pitchRadians * side, m_Settings.kickFrequency, m_Settings.kickDamping);
 }
 
 void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
@@ -112,8 +120,9 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 
 	// ---- 4. カメラを置きたい位置: ピボットから右肩へずらし、見る向きの反対へ distance 下がる ----
 	// 反動の跳ね上がりは見る向きにだけ足す(m_Pitch は変えないので、戻ると元の狙いのまま)
-	m_KickPitch -= m_KickPitch * SmoothFactor(m_Settings.kickRecoverRate, deltaTime);
-	const Vector3 view = ViewDirection(m_Yaw, m_Pitch - m_KickPitch);
+	m_KickPitch.Update(deltaTime, m_Settings.kickFrequency, m_Settings.kickDamping);
+	m_KickYaw.Update(deltaTime, m_Settings.kickFrequency, m_Settings.kickDamping);
+	const Vector3 view = ViewDirection(m_Yaw + m_KickYaw.position, m_Pitch - m_KickPitch.position);
 	const Vector3 right(std::cos(m_Yaw), 0.0f, -std::sin(m_Yaw)); // 画面の右
 	// 構えている間は、肩へ寄った位置へなめらかに近づける
 	const float distance = m_Settings.distance + (m_Settings.aimDistance - m_Settings.distance) * m_AimWeight;

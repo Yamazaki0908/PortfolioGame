@@ -206,6 +206,9 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			ImGui::SliderFloat(u8"構えたときに肩へずらす量", &camera.aimShoulderOffset, 0.0f, 1.0f);
 			ImGui::SliderFloat(u8"構えたときの視点の速さ", &camera.aimSensitivityScale, 0.2f, 1.0f);
 			ImGui::SliderFloat(u8"構える・戻すときのカメラの速さ", &camera.aimBlendRate, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"撃ったときの視点の反動の速さ", &camera.kickFrequency, 1.0f, 10.0f);
+			ImGui::SliderFloat(u8"視点の反動の収まりやすさ", &camera.kickDamping, 0.05f, 0.95f);
+			ImGui::SliderFloat(u8"視点の左右のぶれ(跳ね上がりに対して)", &camera.kickSideShare, 0.0f, 1.0f);
 		}
 		EndTab();
 	}
@@ -367,8 +370,13 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"銃口の光の届く距離", &edit.flashRange, 0.0f, 20.0f);
 			ImGui::SliderFloat(u8"銃口の光の明るさ", &edit.flashIntensity, 0.0f, 10.0f);
 			ImGui::SliderFloat(u8"カメラの跳ね上がり(度)", &edit.recoilCameraDeg, 0.0f, 6.0f);
-			ImGui::SliderFloat(u8"上半身の跳ね上がり(度)", &settings.recoilSpineDeg, 0.0f, 20.0f);
-			ImGui::SliderFloat(u8"反動から戻る速さ", &settings.recoilRecoverRate, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃口の跳ね上がり(度)", &settings.recoilGunFlipDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃が手前へ下がる距離(cm)", &settings.recoilKickBack, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"銃口の左右のぶれ(度)", &settings.recoilSideDeg, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"上半身の反り(度)", &settings.recoilSpineDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"頭を動かさない割合", &settings.recoilHeadSteady, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"反動の速さ(1 秒に揺れる回数)", &settings.recoilFrequency, 1.0f, 10.0f);
+			ImGui::SliderFloat(u8"反動の収まりやすさ", &settings.recoilDamping, 0.05f, 0.95f);
 		}
 		EndTab();
 	}

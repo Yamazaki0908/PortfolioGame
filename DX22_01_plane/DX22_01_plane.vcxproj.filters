@@ -212,6 +212,9 @@
     <ClInclude Include="Gun.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="RecoilSpring.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="SoundEffects.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>

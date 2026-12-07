@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "RecoilSpring.h"
+
 class Player;
 class SkinnedModel;
 
@@ -131,8 +133,15 @@ public:
 		float aimStepMinSpeed = 0.6f;
 
 		// ---- 撃ったときの反動 ----
-		float recoilSpineDeg = 7.0f;    // 上半身が跳ね上がる角度(銃と両腕も一緒に上がる)
-		float recoilRecoverRate = 12.0f; // 元の構えに戻る速さ
+		// 銃は握る所を中心に手首で跳ね上がり、手前へ押し戻される(両手は銃を握ったまま、ひじで受け止める)。
+		// 上半身も少し反るが、頭はあまり動かさない。動きはばね(RecoilSpring): すばやく跳ね上がり、少し行き過ぎて戻る
+		float recoilGunFlipDeg = 12.0f; // 銃口が跳ね上がる角度
+		float recoilKickBack = 4.0f;    // 銃が手前へ押し戻される距離(cm)
+		float recoilSideDeg = 2.5f;     // 銃口が左右へぶれる角度の上限(撃つたびにランダム)
+		float recoilSpineDeg = 4.0f;    // 上半身が反る角度(銃と両腕も一緒に上がる)
+		float recoilHeadSteady = 0.7f;  // 上半身が反った分のうち、首で打ち消す割合(0 = 頭も一緒に動く)
+		float recoilFrequency = 3.5f;   // ばねの速さ(1 秒に揺れる回数。大きいほど速く跳ね上がり、速く戻る)
+		float recoilDamping = 0.55f;    // ばねの収まりやすさ(0〜1。小さいほど戻るときに行き過ぎる)
 
 		// ---- 歩き・走りの姿勢(重さと緊張感)----
 		// アニメーションの上から背骨を傾ける。構えているとき・その場で旋回しているときは使わない
@@ -178,7 +187,7 @@ public:
 	void SetAimTarget(const DirectX::SimpleMath::Vector3& worldPoint) { m_AimTargetWorld = worldPoint; m_HasAimTarget = true; }
 	void ClearAimTarget() { m_HasAimTarget = false; }
 	// 撃った: 上半身を跳ね上げる(だんだん元の構えに戻る)
-	void Kick() { m_Recoil = 1.0f; }
+	void Kick();
 	// 毎フレーム、ApplyArm の後: 足首の高さから、足が床に着いた瞬間(足音)を見つける
 	void DetectFootsteps(const SkinnedModel& model, bool caught, float deltaTime);
 	// 前に呼んでから足が床に着いた回数(呼ぶと 0 に戻る)
@@ -238,6 +247,9 @@ private:
 	ArmPose GunBase() const;
 	// 銃を持っているとき(構えていないとき)、左手を銃に添える。右腕と小物の座標(m_ItemFrame)が決まった後に呼ぶ
 	void SupportGunWithLeftHand(SkinnedModel& model, bool caught);
+	// 撃ったときの反動で、銃を握る所を中心に跳ね上げて手前へ押し戻す(amount = 0〜1 くらい)。
+	// 両腕を IK で動かして両手は銃を握ったまま。小物の座標(m_ItemFrame)が決まった後に呼ぶ
+	void ApplyGunRecoil(SkinnedModel& model, float amount);
 	// up が決まっていない形に、aim から決めた up を入れる
 	ArmPose WithUp(ArmPose pose) const;
 	// aim と up(キャラクターから見た向き)から、小物の向き(回転だけの行列)を作る
@@ -271,7 +283,9 @@ private:
 	float m_AimWeight = 0.0f;      // 構えの度合い(腕の IK と、構えのアニメーションの腕を混ぜる)
 	float m_GunAimYaw = 0.0f;      // 銃口を狙う所へ向けるための、上半身のひねり(ラジアン)
 	float m_GunAimPitch = 0.0f;
-	float m_Recoil = 0.0f;         // 撃ったときの反動(1 = 撃った瞬間、だんだん 0 に戻る)
+	RecoilSpring m_Recoil;         // 撃ったときの反動(一番跳ね上がったときに 1。ばねで 0 に戻る)
+	float m_RecoilSide = 0.0f;     // 今の反動の左右のぶれ(-1〜1。撃つたびに決める)
+	unsigned int m_RecoilSeed = 2463534242u;
 	// 構えたまま歩くアニメーションを、進む向きと速さに合わせて混ぜて再生する
 	void PlayAimBlend(SkinnedModel& model, const Player& player) const;
 	// 銃口を狙う所へ向けるには、上半身を左右・上下にどれだけ回せばよいか(アニメーションのままの姿勢で測る)

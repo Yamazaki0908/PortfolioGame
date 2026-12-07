@@ -236,6 +236,7 @@
     <ClInclude Include="DataDirectory.h" />
     <ClInclude Include="FlashlightProp.h" />
     <ClInclude Include="Gun.h" />
+    <ClInclude Include="RecoilSpring.h" />
     <ClInclude Include="SoundEffects.h" />
     <ClInclude Include="SoundSynth.h" />
     <ClInclude Include="GameHUD.h" />
