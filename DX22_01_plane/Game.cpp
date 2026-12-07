@@ -167,6 +167,11 @@ bool Game::Init()
 	if (m_PlayerModel != nullptr && m_PlayerModel->IsLoaded())
 	{
 		m_PlayerAnimator.Load(*m_PlayerModel, kPlayerAnimationFolder);
+		if (m_Player != nullptr)
+		{
+			// その場の旋回・クイックターンで、体の向きを旋回のアニメーションどおりに回すため
+			m_PlayerAnimator.ProvideTurnCurves(*m_PlayerModel, *m_Player);
+		}
 	}
 	SetupGunProp();
 
@@ -268,6 +273,11 @@ void Game::StartGame()
 	{
 		m_PlayerAnimator.Reset(*m_PlayerModel, *m_Player);
 	}
+	if (m_Player != nullptr)
+	{
+		m_LastTurnSerial = m_Player->GetTurn().serial;
+	}
+	m_HoldTurnBasis = false;
 	for (Enemy* enemy : m_Enemies)
 	{
 		enemy->Respawn();
@@ -314,7 +324,13 @@ void Game::UpdatePlaying()
 	const auto& view = m_DebugUI.GetPlayerViewSettings();
 	if (UsesThirdPerson())
 	{
-		m_Player->SetMoveBasis(m_ThirdPerson.GetMoveForward());
+		// クイックターンでカメラが回り込んでも、移動の入力を離すまでは振り向く前の向きのまま
+		// (そうしないと、押し続けている「後ろ」がカメラと一緒に回り、また振り向いてしまう)
+		if (m_HoldTurnBasis && !m_Player->HasMoveInput())
+		{
+			m_HoldTurnBasis = false;
+		}
+		m_Player->SetMoveBasis(m_HoldTurnBasis ? m_TurnBasis : m_ThirdPerson.GetMoveForward());
 	}
 	else if (view.fixedCameras && !(m_ShowDebug && (m_DebugUI.GetCameraSettings().editPose || view.followCamera)))
 	{
@@ -345,6 +361,22 @@ void Game::UpdatePlaying()
 
 	// シーン内の全オブジェクトを更新(プレイヤーが動き、敵が見て動く)
 	m_Scene.Update();
+
+	// クイックターンが始まったら、カメラを振り向いた先(プレイヤーの後ろ)へ回り込ませる
+	const Player::TurnState& turn = m_Player->GetTurn();
+	if (turn.serial != m_LastTurnSerial)
+	{
+		m_LastTurnSerial = turn.serial;
+		if (turn.kind == Player::TurnKind::Quick && UsesThirdPerson())
+		{
+			if (!m_HoldTurnBasis)
+			{
+				m_TurnBasis = m_ThirdPerson.GetMoveForward();
+				m_HoldTurnBasis = true;
+			}
+			m_ThirdPerson.SwingTo(turn.startYaw + turn.angle);
+		}
+	}
 
 	// デバッグ表示用: プレイヤーの目から正面へレイを飛ばし、何に当たるかを調べる
 	m_ForwardRayHit = m_Collision.Raycast(
@@ -577,13 +609,22 @@ void Game::UpdatePlayerModel()
 			: eye + forward * kAimDistance;
 		m_PlayerAnimator.SetAimTarget(aimPoint);
 
-		if (m_State == State::Playing && m_Player->GetHorizontalSpeed() < 0.3f)
+		// 移動の入力があるとき(歩き出す前に向き直っているときも)と、その場の旋回の途中は、
+		// 体の向きをプレイヤーに任せる
+		if (m_State == State::Playing && m_Player->GetHorizontalSpeed() < 0.3f &&
+			!m_Player->HasMoveInput() && !m_Player->IsTurning())
 		{
 			float& yaw = m_Player->GetTransform().rotation.y;
 			const float cameraYaw = std::atan2(forward.x, forward.z);
 			const float difference = WrapAngle(cameraYaw - yaw);
 			const float limit = armSettings.bodyTurnStartDeg * (kPi / 180.0f);
-			if (std::fabs(difference) > limit)
+			const float stepLimit = m_Player->GetSettings().turnInPlaceMinDeg * (kPi / 180.0f);
+			if (std::fabs(difference) >= stepLimit && m_Player->RequestTurnInPlace(difference))
+			{
+				// カメラを大きく振ったときは、足を踏み替えてカメラの方へ向き直る
+				// (体の向きは、旋回のアニメーションに合わせてプレイヤーが回す)
+			}
+			else if (std::fabs(difference) > limit)
 			{
 				// はみ出した分だけ、なめらかに向き直る(ちょうど限界の角度で止まる)
 				const float excess = difference - std::copysign(limit, difference);

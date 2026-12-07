@@ -83,6 +83,10 @@ private:
 	static constexpr const char* kPlayerAnimationFolder = "assets/model/player/";
 	SkinnedModel* m_PlayerModel = nullptr;
 	PlayerAnimator m_PlayerAnimator;
+	// クイックターン: 最後に見た旋回の番号と、振り向く前の移動の向き(移動の入力を離すまで使う)
+	int m_LastTurnSerial = 0;
+	bool m_HoldTurnBasis = false;
+	DirectX::SimpleMath::Vector3 m_TurnBasis{ 0.0f, 0.0f, 1.0f };
 
 	// 手に持つ小物: 拳銃(Sketchfab のモデル、CC BY)と懐中電灯(コードで作った自作モデル)。
 	// 拳銃のモデルには展示用のマガジンが 4 つ入っているので、銃本体のノードだけを使い、

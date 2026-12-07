@@ -12,6 +12,8 @@ class SkinnedModel;
 //
 // 1. 体全体の動き: 状態(待機・歩き・走り・しゃがみ・しゃがみ歩き)に合わせて、
 //    普通の(何も持たない)アニメーションを選ぶ。移動の速さに合わせて再生速度を変える。
+//    その場で向きを変えている間(旋回・クイックターン)は、旋回のアニメーションを流す。
+//    旋回のアニメーションは腰の回転を取り除いてあり、体の向きはプレイヤーの方で回す。
 // 2. 右腕: 持っているものに合わせて、IK で腕の形を作る(アニメーションの上から差し替える)
 //    - ライト: 前に構えて照らす
 //    - 銃: 下に向けて持つ
@@ -78,6 +80,9 @@ public:
 
 	// folder の中のアニメーションのファイルを読み込む。モデルの読み込み(Init)の後に呼ぶ。
 	void Load(SkinnedModel& model, const std::string& folder);
+	// 旋回のアニメーション(その場で左・右へ、クイックターン)の「時間 → 回った角度」を
+	// プレイヤーに渡す。Load の後に 1 回。プレイヤーはこの角度どおりに体の向きを回す
+	void ProvideTurnCurves(const SkinnedModel& model, Player& player) const;
 	// 最初の状態(待機)に戻す
 	void Reset(SkinnedModel& model, const Player& player);
 	// 毎フレーム、UpdateAnimation の前: プレイヤーの状態から体全体のアニメーションを選ぶ
@@ -136,6 +141,10 @@ private:
 	int m_CrouchIdle = -1;
 	int m_CrouchWalk = -1;
 	int m_Dying = -1;
+	int m_TurnLeft = -1;   // その場で左へ向きを変える
+	int m_TurnRight = -1;  // その場で右へ向きを変える
+	int m_QuickTurn = -1;  // クイックターン(180 度振り向く)
+	int m_TurnSerial = 0;  // 最後に再生を始めた旋回の番号(Player::TurnState::serial)
 	float m_YawOffset = 0.0f;
 
 	// モデル空間での、キャラクターの前と右(前へ歩くアニメーションの進む向きから求める)

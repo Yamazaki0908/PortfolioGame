@@ -61,6 +61,7 @@ void ThirdPersonCamera::Reset(const Vector3& eyePosition, float playerYaw)
 	m_Yaw = playerYaw;
 	m_Pitch = m_Settings.defaultPitchDeg * kDegToRad;
 	m_IdleTime = 0.0f;
+	m_Swinging = false;
 	m_Pivot = eyePosition + Vector3(0.0f, m_Settings.pivotRaise, 0.0f);
 	// 腕の長さ(肩へずらす分も含めた、ピボットからカメラまでの距離)
 	m_CurrentDistance = std::sqrt(m_Settings.distance * m_Settings.distance +
@@ -79,6 +80,20 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 
 	// ---- 2. 自動追従: しばらく操作しておらず、歩いている間は、プレイヤーの後ろへゆっくり回る ----
 	m_IdleTime = looking ? 0.0f : m_IdleTime + deltaTime;
+
+	// ---- クイックターン: 振り向いた先へ回り込む(自分で動かしたらやめる)----
+	if (m_Swinging)
+	{
+		const float difference = WrapAngle(m_SwingYaw - m_Yaw);
+		if (looking || std::fabs(difference) < 0.01f)
+		{
+			m_Swinging = false;
+		}
+		else
+		{
+			m_Yaw = WrapAngle(m_Yaw + difference * SmoothFactor(m_Settings.swingRate, deltaTime));
+		}
+	}
 	if (m_Settings.autoFollow && playerMoving && m_IdleTime >= m_Settings.autoFollowDelay)
 	{
 		const float difference = WrapAngle(playerYaw - m_Yaw);
@@ -114,6 +129,12 @@ void ThirdPersonCamera::Update(float deltaTime, const Vector2& lookDelta,
 	// カメラは腕の線の上に置き、向きは view のまま(寄っても見る方向は変わらない)
 	m_Eye = m_Pivot + arm * m_CurrentDistance;
 	m_Target = m_Eye + view * 4.0f;
+}
+
+void ThirdPersonCamera::SwingTo(float yaw)
+{
+	m_SwingYaw = WrapAngle(yaw);
+	m_Swinging = true;
 }
 
 void ThirdPersonCamera::Apply(Camera& camera) const

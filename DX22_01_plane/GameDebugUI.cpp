@@ -197,6 +197,7 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			ImGui::SliderFloat(u8"戻り始めるまでの秒数", &camera.autoFollowDelay, 0.0f, 5.0f);
 			ImGui::SliderFloat(u8"戻る速さ", &camera.autoFollowRate, 0.1f, 6.0f);
 			ImGui::SliderFloat(u8"壁から離す距離", &camera.wallMargin, 0.0f, 0.8f);
+			ImGui::SliderFloat(u8"クイックターンで回り込む速さ", &camera.swingRate, 1.0f, 20.0f);
 		}
 		EndTab();
 	}
@@ -478,13 +479,40 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 			ImGui::SliderFloat(u8"歩く速さ", &settings.walkSpeed, 0.5f, 10.0f);
 			ImGui::SliderFloat(u8"走る速さ", &settings.runSpeed, 0.5f, 15.0f);
 			ImGui::SliderFloat(u8"しゃがみ歩きの速さ", &settings.crouchSpeed, 0.2f, 5.0f);
-			ImGui::SliderFloat(u8"加速##Player", &settings.acceleration, 1.0f, 40.0f);
 			ImGui::SliderFloat(u8"重力", &settings.gravity, 1.0f, 60.0f);
 			ImGui::SliderFloat(u8"半径", &settings.radius, 0.1f, 1.0f);
 			ImGui::SliderFloat(u8"立っているときの高さ", &settings.standHeight,
 				settings.crouchHeight + 0.1f, 3.0f);
 			ImGui::SliderFloat(u8"しゃがんだときの高さ", &settings.crouchHeight,
 				settings.radius * 2.0f, settings.standHeight - 0.1f);
+		}
+
+		// 動き出し・止まり・向きの変え方(体の重さ)と、その場の旋回・クイックターン
+		if (ImGui::CollapsingHeader(u8"動きの重さ###Weight", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			Player::Settings& settings = player.GetSettings();
+			ImGui::SliderFloat(u8"動き出しの速さ", &settings.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"止まる速さ", &settings.deceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"向きを変える速さ##Player", &settings.turnSpeed, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"1 秒に回れる角度(歩き)", &settings.maxTurnSpeedWalkDeg, 45.0f, 1080.0f, "%.0f");
+			ImGui::SliderFloat(u8"1 秒に回れる角度(走り)", &settings.maxTurnSpeedRunDeg, 45.0f, 1080.0f, "%.0f");
+			ImGui::Checkbox(u8"体の正面へ進む(横滑りしない)", &settings.moveAlongFacing);
+			ImGui::Separator();
+			ImGui::Checkbox(u8"その場で足を踏み替えて向き直る", &settings.turnInPlace);
+			ImGui::SliderFloat(u8"踏み替える角度", &settings.turnInPlaceMinDeg, 20.0f, 170.0f, "%.0f");
+			ImGui::SliderFloat(u8"旋回の再生速度", &settings.turnInPlaceRate, 0.5f, 3.0f);
+			ImGui::SliderFloat(u8"歩き出しへつなぐ残りの角度", &settings.turnExitDeg, 0.0f, 90.0f, "%.0f");
+			ImGui::Separator();
+			ImGui::Checkbox(u8"クイックターン(後ろ + 走る)", &settings.quickTurn);
+			ImGui::SliderFloat(u8"「後ろ」とみなす角度", &settings.quickTurnMinDeg, 90.0f, 180.0f, "%.0f");
+			ImGui::SliderFloat(u8"クイックターンの再生速度", &settings.quickTurnRate, 0.5f, 3.0f);
+			ImGui::SliderFloat(u8"旋回を始めるまでの猶予(秒)", &settings.turnInputBuffer, 0.0f, 0.3f);
+			const Player::TurnState& turn = player.GetTurn();
+			const char* turnName = turn.kind == Player::TurnKind::Left ? u8"左へ旋回"
+				: turn.kind == Player::TurnKind::Right ? u8"右へ旋回"
+				: turn.kind == Player::TurnKind::Quick ? u8"クイックターン"
+				: u8"なし";
+			ImGui::Text(u8"旋回: %s  速さ: %.2f m/s", turnName, player.GetHorizontalSpeed());
 		}
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))

@@ -16,6 +16,8 @@ namespace
 {
 	constexpr float kFadeSeconds = 0.2f;       // 普通の切り替えにかける時間
 	constexpr float kCrouchFadeSeconds = 0.3f; // 立つ・しゃがむの切り替えは少しゆっくり
+	constexpr float kTurnFadeSeconds = 0.15f;      // その場の旋回へ切り替える時間
+	constexpr float kQuickTurnFadeSeconds = 0.08f; // クイックターンはすぐに振り向き始める
 	constexpr float kMinRate = 0.5f;           // 再生速度の下限と上限(極端に遅い・速いと不自然)
 	constexpr float kMaxRate = 2.0f;
 
@@ -70,6 +72,10 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_CrouchIdle = model.AddClip(folder + "Crouching Idle.fbx");
 	m_CrouchWalk = model.AddClip(folder + "Crouched Walking.fbx");
 	m_Dying = model.AddClip(folder + "Dying.fbx");
+	// その場で向きを変えるアニメーション(腰の回転は取り除き、プレイヤーの向きの方を回す)
+	m_TurnLeft = model.AddTurnClip(folder + "Left Turn.fbx");
+	m_TurnRight = model.AddTurnClip(folder + "Right Turn.fbx");
+	m_QuickTurn = model.AddTurnClip(folder + "Running Turn 180.fbx");
 
 	// モデルの正面の向きを、前へ歩くアニメーションが進む向きから求める。
 	// (Mixamo のモデルは -Z を向いているので、プレイヤーの向き(+Z が 0)に合わせるには 180 度回す)
@@ -324,10 +330,34 @@ Matrix PlayerAnimator::ItemRotation(const Vector3& aim, const Vector3& up) const
 		0.0f, 0.0f, 0.0f, 1.0f);
 }
 
+void PlayerAnimator::ProvideTurnCurves(const SkinnedModel& model, Player& player) const
+{
+	// アニメーションの「時間 → 回った角度」を、等間隔の点に直して渡す
+	auto makeCurve = [&model](int clip)
+	{
+		Player::TurnCurve curve;
+		const AnimationClip* animation = model.GetClip(clip);
+		if (animation == nullptr || !animation->HasRootYaw())
+		{
+			return curve;
+		}
+		constexpr int kSamples = 64;
+		curve.duration = animation->GetDuration();
+		curve.yaw.resize(kSamples + 1);
+		for (int i = 0; i <= kSamples; ++i)
+		{
+			curve.yaw[i] = animation->SampleRootYaw(curve.duration * static_cast<float>(i) / kSamples);
+		}
+		return curve;
+	};
+	player.SetTurnCurves(makeCurve(m_TurnLeft), makeCurve(m_TurnRight), makeCurve(m_QuickTurn));
+}
+
 void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 {
 	model.SetPlaybackRate(1.0f);
 	model.Play(m_Idle, 0.0f, true, true);
+	m_TurnSerial = player.GetTurn().serial;
 	const bool gun = player.GetEquipment() == Player::Equipment::Gun;
 	m_CurrentArm = WithUp(gun ? m_Settings.gun : m_Settings.flashlight);
 	m_GunWeight = gun ? 1.0f : 0.0f;
@@ -367,6 +397,29 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 		model.Play(m_Dying, 0.15f, false);
 		return;
 	}
+
+	// その場で向きを変えている間は、旋回のアニメーション。
+	// 新しい旋回が始まったら最初から流し、プレイヤーと同じ速さで再生する
+	// (プレイヤーの向きはこのアニメーションの腰の回転どおりに回るので、足の動きと合う)
+	const Player::TurnState& turn = player.GetTurn();
+	if (player.IsTurning())
+	{
+		const int clip = turn.kind == Player::TurnKind::Quick ? m_QuickTurn
+			: turn.kind == Player::TurnKind::Left ? m_TurnLeft
+			: m_TurnRight;
+		if (clip >= 0)
+		{
+			const bool started = turn.serial != m_TurnSerial;
+			m_TurnSerial = turn.serial;
+			if (started)
+			{
+				model.Play(clip, turn.kind == Player::TurnKind::Quick ? kQuickTurnFadeSeconds : kTurnFadeSeconds, false, true);
+			}
+			model.SetPlaybackRate(turn.rate);
+			return;
+		}
+	}
+	m_TurnSerial = turn.serial;
 
 	const float speed = player.GetHorizontalSpeed();
 	int clip = m_Idle;

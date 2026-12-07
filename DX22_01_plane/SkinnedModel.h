@@ -49,6 +49,9 @@ public:
 
 	// アニメーションを読み込み、その番号を返す(失敗したら -1)。Init の後に呼ぶ。
 	int AddClip(const std::string& path, const std::string& rootNodeName = "mixamorig:Hips");
+	// その場で向きを変えるアニメーションを読み込む。腰の左右の回転を取り除き、
+	// 回った角度は GetClip(番号)->SampleRootYaw で読める(プレイヤーの向きの方を回すため)
+	int AddTurnClip(const std::string& path, const std::string& rootNodeName = "mixamorig:Hips");
 	const AnimationClip* GetClip(int index) const;
 
 	// clip を再生する。今と同じ clip なら何もしない(restart が true なら最初から)。

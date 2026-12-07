@@ -247,6 +247,31 @@ int SkinnedModel::AddClip(const std::string& path, const std::string& rootNodeNa
 	return static_cast<int>(m_Clips.size()) - 1;
 }
 
+int SkinnedModel::AddTurnClip(const std::string& path, const std::string& rootNodeName)
+{
+	const int index = AddClip(path, rootNodeName);
+	if (index < 0)
+	{
+		return -1;
+	}
+	AnimationClip& clip = m_Clips[index];
+	if (!clip.ExtractRootYaw(m_Skeleton))
+	{
+		return index;
+	}
+	// 回り方を確かめられるように、全体の角度と、時間を 10 等分した各点での角度(度)を出す
+	std::ostringstream out;
+	out << "  root yaw: total " << clip.GetRootYawTotal() * 57.2958f << " deg, curve:";
+	for (int i = 0; i <= 10; ++i)
+	{
+		out << " " << static_cast<int>(std::lround(clip.SampleRootYaw(clip.GetDuration() * i / 10.0f) * 57.2958f));
+	}
+	out << "\n";
+	OutputDebugStringA(out.str().c_str());
+	std::cout << out.str() << std::flush;
+	return index;
+}
+
 const AnimationClip* SkinnedModel::GetClip(int index) const
 {
 	return (index >= 0 && index < static_cast<int>(m_Clips.size())) ? &m_Clips[index] : nullptr;

@@ -39,7 +39,13 @@ public:
 		float wallMargin = 0.25f;       // 壁からカメラを離す距離
 		float pivotFollowRate = 14.0f;  // ピボットがプレイヤーに追いつく速さ(揺れをおさえる)
 		float distanceReturnRate = 4.0f;// 壁よけで寄った後、元の距離へ戻る速さ
+		float swingRate = 7.0f;         // クイックターンのとき、カメラがプレイヤーの後ろへ回り込む速さ
 	};
+
+	// カメラの左右の向きを yaw へなめらかに回す(クイックターンで、振り向いた先を見せる)。
+	// マウスやスティックで動かしたら、そこで止める
+	void SwingTo(float yaw);
+	bool IsSwinging() const { return m_Swinging; }
 
 	// プレイヤーの後ろ(向いている方向)にカメラを置き直す
 	void Reset(const DirectX::SimpleMath::Vector3& eyePosition, float playerYaw);
@@ -72,6 +78,8 @@ private:
 	float m_Yaw = 0.0f;   // 0 で +z の方を見る
 	float m_Pitch = 0.0f; // + で見下ろす
 	float m_IdleTime = 0.0f; // カメラを操作していない時間
+	bool m_Swinging = false;   // SwingTo で回っている途中
+	float m_SwingYaw = 0.0f;   // SwingTo で向かう向き
 	DirectX::SimpleMath::Vector3 m_Pivot{ 0.0f, 1.6f, 0.0f };
 	float m_CurrentDistance = 3.2f;
 	bool m_PulledIn = false; // 壁よけで寄っている
