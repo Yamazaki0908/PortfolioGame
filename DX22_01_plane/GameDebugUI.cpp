@@ -726,7 +726,10 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SeparatorText(u8"しゃがみ(丸まった背中を起こし、前を見る)");
 			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
-			ImGui::SliderFloat(u8"顔を上げる(度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"顔を上げる(止まっているとき、度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"顔を上げる(歩くとき、度)", &animation.crouchWalkHeadUpDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"腰を落とす(止まっているとき、cm)", &animation.crouchHipDrop, 0.0f, 25.0f);
+			ImGui::SliderFloat(u8"腰を落とす(歩くとき、cm)", &animation.crouchWalkHipDrop, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
 			ImGui::DragFloat3(u8"左の手首の位置(肩から)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);

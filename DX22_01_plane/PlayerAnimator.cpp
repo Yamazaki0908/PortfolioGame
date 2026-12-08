@@ -150,6 +150,9 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	// 足音: 足首の骨が床に着いた瞬間を調べる
 	m_FootNodes[0] = skeleton.FindNode("mixamorig:LeftFoot");
 	m_FootNodes[1] = skeleton.FindNode("mixamorig:RightFoot");
+	// しゃがみで腰を落とすときの脚
+	m_Legs[0] = { skeleton.FindNode("mixamorig:LeftUpLeg"), skeleton.FindNode("mixamorig:LeftLeg"), m_FootNodes[0] };
+	m_Legs[1] = { skeleton.FindNode("mixamorig:RightUpLeg"), skeleton.FindNode("mixamorig:RightLeg"), m_FootNodes[1] };
 
 	// 握る形のお手本(銃を握って構えているアニメーション)
 	LoadGrip(model, folder + "Pistol Idle.fbx");
@@ -905,6 +908,7 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_Bank = 0.0f;
 	m_HeadLift = 0.0f;
 	m_CrouchWeight = 0.0f;
+	m_CrouchMove = 0.0f;
 	m_Accel = 0.0f;
 	m_HasLastMotion = false;
 	m_HasSwingCenter = false;
@@ -1196,7 +1200,7 @@ void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, boo
 			break;
 		case Player::MoveState::CrouchWalk:
 			lean = -m_Settings.crouchWalkUprightDeg;
-			headLift = m_Settings.crouchHeadUpDeg;
+			headLift = m_Settings.crouchWalkHeadUpDeg;
 			break;
 		default:
 			break;
@@ -1215,15 +1219,78 @@ void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, boo
 	m_Lean += (lean * kDegToRad - m_Lean) * rate;
 	m_HeadLift += (headLift * kDegToRad - m_HeadLift) * rate;
 	m_Bank += (bank * kDegToRad - m_Bank) * rate;
+	// しゃがんで歩いている度合い(止まっているとき 0、しゃがみ歩きの速さで 1)
+	const float crouchMove = std::clamp(speed / (std::max)(player.GetSettings().crouchSpeed, 0.1f), 0.0f, 1.0f);
+	m_CrouchMove += (crouchMove - m_CrouchMove) * rate;
 	if (caught)
 	{
 		return;
+	}
+	// しゃがみ: 腰を落として、ひざを深く曲げる(脚の向きを変えるので、背骨をひねる前に)
+	if (m_Settings.posture)
+	{
+		const float drop = m_Settings.crouchHipDrop + (m_Settings.crouchWalkHipDrop - m_Settings.crouchHipDrop) * m_CrouchMove;
+		LowerHips(model, drop * m_CrouchWeight);
 	}
 	// 構えている間は弱める(構えの切り替えに合わせて、なめらかに)
 	const float weight = 1.0f - m_AimWeight;
 	TwistChain(model, m_SpineNodes, 0.0f, -m_Lean * weight, m_Bank * weight);
 	// 頭: 前へ傾けた分を起こし(しゃがみは顔を上げ)、横の傾きも少し戻す(目線は水平に近いまま)
 	TwistChain(model, m_HeadNodes, 0.0f, m_HeadLift * weight, -m_Bank * 0.5f * weight);
+}
+
+// =============================================================================
+// しゃがみで腰を落とす
+//
+// Mixamo のしゃがみは腰が高く、浅いしゃがみに見える。腰を下げると脚ごと下がって足が床に埋まるので、
+//   1. 下げる前の足首の位置と向き、ひざの曲がる向きを覚える
+//   2. 腰(Hips)を下げる(上半身と脚が一緒に下がる)
+//   3. 脚を 2 本の骨の IK で、覚えた足首の位置へ伸ばし直す(ひざが深く曲がる)。足首の向きも元に戻す
+// 足は床に着いたまま、滑りもしない(足首の位置はアニメーションのまま)。
+// =============================================================================
+void PlayerAnimator::LowerHips(SkinnedModel& model, float drop)
+{
+	if (drop < 0.05f || m_HipsNode < 0)
+	{
+		return;
+	}
+	// ---- 1. 下げる前の足首とひざ ----
+	Vector3 footPosition[2];
+	Matrix footRotation[2];
+	Vector3 kneePole[2];
+	bool valid[2] = { false, false };
+	for (int side = 0; side < 2; ++side)
+	{
+		const LegNodes& leg = m_Legs[side];
+		const Matrix* hip = leg.upper >= 0 ? model.GetNodeGlobal(leg.upper) : nullptr;
+		const Matrix* knee = leg.lower >= 0 ? model.GetNodeGlobal(leg.lower) : nullptr;
+		const Matrix* foot = leg.foot >= 0 ? model.GetNodeGlobal(leg.foot) : nullptr;
+		if (hip == nullptr || knee == nullptr || foot == nullptr)
+		{
+			continue;
+		}
+		Vector3 scale;
+		Quaternion rotation;
+		Matrix(*foot).Decompose(scale, rotation, footPosition[side]);
+		footRotation[side] = Matrix::CreateFromQuaternion(rotation);
+		// ひざを曲げる向き = 今のひざの向き。脚がほぼまっすぐでも決まるよう、前を少し足す
+		kneePole[side] = (knee->Translation() - hip->Translation()) + m_ModelForward * 10.0f;
+		valid[side] = true;
+	}
+	// ---- 2. 腰を下げる ----
+	model.MoveNodeInModel(m_HipsNode, ToModel(Vector3(0.0f, -drop, 0.0f)));
+	// ---- 3. 足首を元の位置・向きへ ----
+	for (int side = 0; side < 2; ++side)
+	{
+		if (!valid[side])
+		{
+			continue;
+		}
+		const LegNodes& leg = m_Legs[side];
+		model.ApplyTwoBoneIK(leg.upper, leg.lower, leg.foot, footPosition[side], kneePole[side]);
+		model.OrientBone(leg.lower, leg.foot, footRotation[side], 0.0f);
+	}
+	model.RefreshBones();
 }
 
 void PlayerAnimator::TuckLeftArm(SkinnedModel& model, bool caught)

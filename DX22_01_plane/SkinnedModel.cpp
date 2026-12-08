@@ -519,6 +519,23 @@ void SkinnedModel::RotateNodeInModel(int node, const DirectX::SimpleMath::Quater
 	RefreshBones();
 }
 
+void SkinnedModel::MoveNodeInModel(int node, const DirectX::SimpleMath::Vector3& offset)
+{
+	if (!IsLoaded() || node < 0 || node >= static_cast<int>(m_Pose.size()))
+	{
+		return;
+	}
+	// ローカルな位置は親から見た位置なので、モデル空間のずれを親の行列の逆(回転・大きさ)で親から見たずれに直す
+	Vector3 localOffset = offset;
+	const int parentNode = m_Skeleton.GetNodes()[node].parent;
+	if (parentNode >= 0)
+	{
+		localOffset = Vector3::TransformNormal(offset, m_Globals[parentNode].Invert());
+	}
+	m_Pose[node].position += localOffset;
+	RefreshBones();
+}
+
 void SkinnedModel::RefreshBones()
 {
 	if (!IsLoaded())

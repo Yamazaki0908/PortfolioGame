@@ -185,8 +185,14 @@ public:
 		// しゃがみ: Mixamo のしゃがみは背中が大きく丸まり、下を向いている。
 		// 背中を起こし、顔を上げて、低い姿勢のまま前を見て身構える形にする
 		float crouchUprightDeg = 18.0f;     // しゃがんで止まっているとき、背中を起こす角度
-		float crouchWalkUprightDeg = 22.0f; // しゃがんで歩くとき
-		float crouchHeadUpDeg = 12.0f;      // さらに顔を上げる角度
+		// しゃがんで歩くとき。起こしすぎると背筋が立って浅いしゃがみに見えるので、少しだけにして、
+		// 上半身をやや前へ倒したまま(重心を前に)、顔を上げて前を見て、そっと進む
+		float crouchWalkUprightDeg = 6.0f;
+		float crouchHeadUpDeg = 12.0f;      // さらに顔を上げる角度(止まっているとき)
+		float crouchWalkHeadUpDeg = 22.0f;  // しゃがんで歩くとき(前へ倒した分も起こして、目線は前)
+		// 腰を落とす高さ(cm)。足は床に着けたまま、脚の IK でひざを深く曲げて、低く構える
+		float crouchHipDrop = 0.0f;         // しゃがんで止まっているとき(片ひざを床に着くので、下げるとひざが埋まる)
+		float crouchWalkHipDrop = 10.0f;    // しゃがんで歩くとき
 		// しゃがみの左腕: アニメーションは左腕を前へ垂らして大きく振るので、体の横へ引き寄せる
 		// (肩から見た手首の位置とひじの向き。x はキャラクターの右なので、左腕は外 = -x)
 		ArmPose crouchLeftArm{ { 2.0f, -36.0f, 14.0f }, { -1.0f, -0.2f, -0.6f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
@@ -274,6 +280,8 @@ private:
 	void TwistChain(SkinnedModel& model, const std::vector<int>& nodes, float yaw, float pitch, float roll = 0.0f) const;
 	// 歩き・走りの姿勢: 前へ傾ける・動き出しと止まりで傾ける・曲がるとき内側へ傾ける
 	void ApplyPosture(SkinnedModel& model, const Player& player, bool caught, float deltaTime);
+	// 腰を drop(cm)だけ落とし、足首は元の位置・向きのまま、脚の IK でひざを深く曲げる
+	void LowerHips(SkinnedModel& model, float drop);
 	// しゃがみの左腕を、体の横へ引き寄せる(m_CrouchWeight の割合で)
 	void TuckLeftArm(SkinnedModel& model, bool caught);
 	// アニメーションの右腕の振り(手首の、いつもの位置からのずれ。キャラクターから見た向き、cm)
@@ -403,6 +411,15 @@ private:
 	float m_Bank = 0.0f;         // 今、横へ傾けている角度(ラジアン、+ = 右)
 	float m_HeadLift = 0.0f;     // 今、首と頭を起こしている角度(ラジアン)
 	float m_CrouchWeight = 0.0f; // しゃがんでいる度合い(左腕を引き寄せる。少しずつ変える)
+	float m_CrouchMove = 0.0f;   // しゃがんで歩いている度合い(0 = 止まっている、1 = しゃがみ歩きの速さ)
+	// 脚の骨(しゃがみで腰を落とすとき、足を床に着けたままひざを曲げる)。[0] = 左、[1] = 右
+	struct LegNodes
+	{
+		int upper = -1; // 太もも
+		int lower = -1; // すね
+		int foot = -1;  // 足首
+	};
+	LegNodes m_Legs[2];
 	float m_LastSpeed = 0.0f;    // 前のフレームの速さ(加速度を求める)
 	float m_LastYaw = 0.0f;      // 前のフレームの向き(曲がる速さを求める)
 	float m_Accel = 0.0f;        // 前後の加速度(m/秒²、ならしたもの)
