@@ -694,6 +694,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"構えたまま前へ歩く速さ", &settings.aimWalkSpeed, 0.3f, 4.0f);
 			ImGui::SliderFloat(u8"構えたまま横へ歩く速さ", &settings.aimWalkSpeedSide, 0.3f, 4.0f);
 			ImGui::SliderFloat(u8"構えたまま後ろへ歩く速さ", &settings.aimWalkSpeedBack, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"走りながら構えたときのブレーキ", &settings.aimBrake, 5.0f, 60.0f);
 			ImGui::SliderFloat(u8"構えて歩くとき体がカメラへ向く速さ", &settings.aimTurnRate, 1.0f, 40.0f);
 			ImGui::Checkbox(u8"構えて立ち止まっている間は足を動かさない", &settings.aimPlantFeet);
 			ImGui::SliderFloat(u8"足を動かさずに狙える角度", &settings.aimHoldDeg, 0.0f, 60.0f, "%.0f");

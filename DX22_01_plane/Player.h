@@ -69,6 +69,9 @@ public:
 		float aimWalkSpeed = 1.5f;      // 前へ
 		float aimWalkSpeedSide = 1.3f;  // 横へ
 		float aimWalkSpeedBack = 0.9f;  // 後ろへ
+		// 走っている途中で構えたとき、構えて歩く速さまで落とす速さ(大きいほど早い)。
+		// ふつうの止まる速さ(deceleration)より大きくして、足を踏ん張ってすぐ止まる(走ったまま狙わない)
+		float aimBrake = 30.0f;
 		float aimTurnRate = 16.0f;      // 歩いているとき、体がカメラの向きへ向く速さ(大きいほど早い)
 		// 立ち止まって構えている間は、狙う向きが体の正面から aimHoldDeg に収まるうちは足を動かさず、
 		// 上半身のひねりだけで狙う。はみ出したら足を踏み替えて、体ごとカメラの方へ向き直る
