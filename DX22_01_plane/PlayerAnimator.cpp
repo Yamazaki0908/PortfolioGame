@@ -394,13 +394,17 @@ bool PlayerAnimator::AimAngles(const SkinnedModel& model, float yawLimit, float&
 
 PlayerAnimator::ArmPose PlayerAnimator::FlashlightBase() const
 {
-	return NaturalLightPose(LerpArm(WithUp(m_Settings.flashlight), WithUp(m_Settings.flashlightRun), m_RunWeight));
+	ArmPose pose = LerpArm(WithUp(m_Settings.flashlight), WithUp(m_Settings.flashlightRun), m_RunWeight);
+	// しゃがんでいるときは手を上げて前へ(止まっているとき・歩くときを、歩いている度合いで混ぜる)
+	pose.hand += Vector3::Lerp(m_Settings.flashlightCrouchOffset, m_Settings.flashlightCrouchWalkOffset, m_CrouchMove) * m_CrouchWeight;
+	return NaturalLightPose(pose);
 }
 
 PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
 {
 	ArmPose pose = LerpArm(WithUp(m_Settings.gun), WithUp(m_Settings.gunRun), m_RunWeight);
-	pose.hand += m_Settings.gunCrouchOffset * m_CrouchWeight; // しゃがんでいるときは銃を上げて引き寄せる
+	// しゃがんでいるときは銃を上げる(止まっているとき・歩くときを、歩いている度合いで混ぜる)
+	pose.hand += Vector3::Lerp(m_Settings.gunCrouchOffset, m_Settings.gunCrouchWalkOffset, m_CrouchMove) * m_CrouchWeight;
 	return pose;
 }
 
@@ -448,7 +452,9 @@ void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
 	Matrix(target).Decompose(scale, rotation, position);
 
 	// ---- 2. 左腕の IK と手首の向き ----
-	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, ToModel(m_Settings.gunLeftPole));
+	// 左ひじの向き(しゃがんでいるときは、腕を体から離す向きへ)
+	const Vector3 leftPole = Vector3::Lerp(m_Settings.gunLeftPole, m_Settings.gunCrouchLeftPole, m_CrouchWeight);
+	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, ToModel(leftPole));
 	model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
 
 	// ---- 3. 左手の指 ----
@@ -1311,7 +1317,8 @@ void PlayerAnimator::TuckLeftArm(SkinnedModel& model, bool caught)
 	// アニメーションの手首の位置・ひじの向きと、引き寄せた形を weight で混ぜる
 	// (少しだけ混ぜるときも、ひじが急に別の向きへ曲がらないように)
 	const Vector3 from = shoulder->Translation();
-	const Vector3 target = Vector3::Lerp(hand->Translation(), from + ToModel(m_Settings.crouchLeftArm.hand), weight);
+	const Vector3 tucked = Vector3::Lerp(m_Settings.crouchLeftArm.hand, m_Settings.crouchWalkLeftHand, m_CrouchMove);
+	const Vector3 target = Vector3::Lerp(hand->Translation(), from + ToModel(tucked), weight);
 	const Vector3 pole = Vector3::Lerp(elbow->Translation() - from, ToModel(m_Settings.crouchLeftArm.pole), weight);
 	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, target, pole);
 }

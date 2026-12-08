@@ -87,10 +87,18 @@ public:
 		bool gunRunOneHanded = true; // 走るときは左手を銃から離す(片手で下げて持つ)
 		// しゃがんでいるときに、銃を持つ手をずらす量(肩から見て、cm)。しゃがみは肩が低いので、
 		// そのままだと銃が床の近くまで下がる。上げて体に引き寄せる
-		DirectX::SimpleMath::Vector3 gunCrouchOffset{ 0.0f, 12.0f, -4.0f };
+		DirectX::SimpleMath::Vector3 gunCrouchOffset{ 0.0f, 26.0f, 8.0f };
+		// しゃがんで歩くとき。上半身を前へ倒すので、前へも出さないと手と前腕がベストに埋まる
+		DirectX::SimpleMath::Vector3 gunCrouchWalkOffset{ 0.0f, 8.0f, 20.0f };
+		// ライトも同じ(しゃがむと肩が低く、太ももが上がってくるので、手を上げて前へ)
+		DirectX::SimpleMath::Vector3 flashlightCrouchOffset{ 0.0f, 16.0f, 8.0f };
+		DirectX::SimpleMath::Vector3 flashlightCrouchWalkOffset{ 0.0f, 18.0f, 12.0f };
 		// 構えていないときも、左手を銃に添える(お手本の両手持ちの左手を、銃に対して同じ所に置く)
 		bool gunTwoHanded = true;
 		DirectX::SimpleMath::Vector3 gunLeftPole{ -0.7f, -0.6f, -0.3f }; // 左ひじを向ける方向(外・下・少し後ろ)
+		// しゃがんでいるときの左ひじの向き。上半身が前へ倒れているので、下・後ろへ向けると
+		// 左の前腕が胸の前を横切ってベストに付く。外へ張り出して、腕を体から離す
+		DirectX::SimpleMath::Vector3 gunCrouchLeftPole{ -1.0f, -0.3f, 0.2f };
 		// お手本の左手は、銃の左横から手のひらを銃へ向けて、右手を包む持ち方。ただし銃から 12cm ほど離れている。
 		// 銃身の軸のまわりに少し回して(- = 手を上へ回す。回しすぎると手のひらが銃の上にかぶさる)、
 		// 右へ寄せて、右手の指に左手のひらを重ね、親指を銃口の方へ伸ばす持ち方にする
@@ -184,18 +192,20 @@ public:
 		float postureRate = 6.0f;      // 傾きが目標へ近づく速さ
 		// しゃがみ: Mixamo のしゃがみは背中が大きく丸まり、下を向いている。
 		// 背中を起こし、顔を上げて、低い姿勢のまま前を見て身構える形にする
-		float crouchUprightDeg = 18.0f;     // しゃがんで止まっているとき、背中を起こす角度
+		float crouchUprightDeg = 40.0f;     // しゃがんで止まっているとき、背中を起こす角度(背筋を立てて、銃・ライトを胸の前で構える)
 		// しゃがんで歩くとき。起こしすぎると背筋が立って浅いしゃがみに見えるので、少しだけにして、
 		// 上半身をやや前へ倒したまま(重心を前に)、顔を上げて前を見て、そっと進む
-		float crouchWalkUprightDeg = 6.0f;
-		float crouchHeadUpDeg = 12.0f;      // さらに顔を上げる角度(止まっているとき)
-		float crouchWalkHeadUpDeg = 22.0f;  // しゃがんで歩くとき(前へ倒した分も起こして、目線は前)
+		float crouchWalkUprightDeg = 10.0f;
+		float crouchHeadUpDeg = 0.0f;       // さらに顔を上げる角度(止まっているとき。背中を十分起こすので、そのままで前を向く)
+		float crouchWalkHeadUpDeg = 20.0f;  // しゃがんで歩くとき(前へ倒した分も起こして、目線は前)
 		// 腰を落とす高さ(cm)。足は床に着けたまま、脚の IK でひざを深く曲げて、低く構える
 		float crouchHipDrop = 0.0f;         // しゃがんで止まっているとき(片ひざを床に着くので、下げるとひざが埋まる)
 		float crouchWalkHipDrop = 10.0f;    // しゃがんで歩くとき
 		// しゃがみの左腕: アニメーションは左腕を前へ垂らして大きく振るので、体の横へ引き寄せる
 		// (肩から見た手首の位置とひじの向き。x はキャラクターの右なので、左腕は外 = -x)
-		ArmPose crouchLeftArm{ { 2.0f, -36.0f, 14.0f }, { -1.0f, -0.2f, -0.6f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+		ArmPose crouchLeftArm{ { -2.0f, -24.0f, 20.0f }, { -1.0f, -0.2f, -0.6f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+		// しゃがんで歩くときの左の手首の位置(肩から)。腰を落として太ももが上がるので、手も上げる
+		DirectX::SimpleMath::Vector3 crouchWalkLeftHand{ -4.0f, -20.0f, 22.0f };
 		float crouchLeftArmWeight = 0.75f;  // どれだけ引き寄せるか(0 = アニメーションのまま)
 
 		// ---- 足音(足首が床に着いた瞬間)----

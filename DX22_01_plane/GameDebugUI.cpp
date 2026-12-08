@@ -287,7 +287,11 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			drawArm("GunRun", settings.gunRun, true);
 			ImGui::Checkbox(u8"走るときは片手で持つ(左手を離して振る)", &settings.gunRunOneHanded);
 		}
-		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
+		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす(止まっているとき)", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
+		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす(歩くとき)", &settings.gunCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);
+		ImGui::DragFloat3(u8"しゃがむとき左ひじを向ける方向", &settings.gunCrouchLeftPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(止まっているとき)", &settings.flashlightCrouchOffset.x, 0.5f, -40.0f, 40.0f);
+		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(歩くとき)", &settings.flashlightCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);
 		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える
 		ImGui::Checkbox(u8"銃に左手を添える(両手で持つ)", &settings.gunTwoHanded);
 		ImGui::DragFloat3(u8"左ひじを向ける方向", &settings.gunLeftPole.x, 0.05f, -2.0f, 2.0f);
@@ -724,14 +728,15 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"曲がるとき傾く上限(度)", &animation.turnBankMaxDeg, 0.0f, 20.0f);
 			ImGui::SliderFloat(u8"傾きが変わる速さ", &animation.postureRate, 1.0f, 20.0f);
 			ImGui::SeparatorText(u8"しゃがみ(丸まった背中を起こし、前を見る)");
-			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 60.0f);
 			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(止まっているとき、度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(歩くとき、度)", &animation.crouchWalkHeadUpDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"腰を落とす(止まっているとき、cm)", &animation.crouchHipDrop, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"腰を落とす(歩くとき、cm)", &animation.crouchWalkHipDrop, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
-			ImGui::DragFloat3(u8"左の手首の位置(肩から)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"左の手首の位置(肩から、止まっているとき)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"左の手首の位置(肩から、歩くとき)", &animation.crouchWalkLeftHand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
 		}
 
