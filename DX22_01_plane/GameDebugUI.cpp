@@ -738,6 +738,15 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::DragFloat3(u8"左の手首の位置(肩から、止まっているとき)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左の手首の位置(肩から、歩くとき)", &animation.crouchWalkLeftHand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SeparatorText(u8"立ち上がり");
+			ImGui::Checkbox(u8"立ち上がる動きを足す", &animation.standUpMotion);
+			ImGui::SliderFloat(u8"前へ倒す(度)", &animation.standUpLeanDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"前へ倒す時間(秒)", &animation.standUpLeanTime, 0.05f, 1.0f);
+			ImGui::SliderFloat(u8"後ろへ揺り戻す(度)", &animation.standUpSettleDeg, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"揺り戻す時間(秒)", &animation.standUpSettleTime, 0.05f, 1.0f);
+			ImGui::SliderFloat(u8"ひざで受け止める深さ(cm)", &animation.standUpDip, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"頭を起こしておく割合", &animation.standUpHeadShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"立つ形へ混ぜる時間(秒)", &animation.standUpFadeSeconds, 0.05f, 1.0f);
 		}
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))

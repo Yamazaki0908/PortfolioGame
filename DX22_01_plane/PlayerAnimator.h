@@ -198,6 +198,18 @@ public:
 		float crouchWalkUprightDeg = 10.0f;
 		float crouchHeadUpDeg = 0.0f;       // さらに顔を上げる角度(止まっているとき。背中を十分起こすので、そのままで前を向く)
 		float crouchWalkHeadUpDeg = 20.0f;  // しゃがんで歩くとき(前へ倒した分も起こして、目線は前)
+		// しゃがみから立ち上がる: ふわっと浮くのではなく、脚で押し上げる重さを出す
+		//   1. 上半身を前へ倒して重心を足の上へ乗せ、押し上げる(standUpLeanTime の間に、前へ倒して戻す)
+		//   2. 立ちきったら少し後ろへ揺り戻し、ひざで受け止めて沈んでから落ち着く(standUpSettleTime の間)
+		// 頭はその分を首で打ち消して、目線は前のまま
+		bool standUpMotion = true;
+		float standUpLeanDeg = 14.0f;     // 押し上げるときに前へ倒す角度
+		float standUpLeanTime = 0.3f;     // 前へ倒して戻すまでの時間(秒)
+		float standUpSettleDeg = 3.0f;    // 立ちきったときに後ろへ揺り戻す角度
+		float standUpSettleTime = 0.25f;  // 揺り戻して落ち着くまでの時間(秒)
+		float standUpDip = 3.0f;          // 立ちきったときにひざで受け止めて沈む深さ(cm)
+		float standUpHeadShare = 0.8f;    // 倒した分のうち、首と頭で打ち消す割合
+		float standUpFadeSeconds = 0.25f; // しゃがみのアニメーションから立つアニメーションへ切り替える時間
 		// 腰を落とす高さ(cm)。足は床に着けたまま、脚の IK でひざを深く曲げて、低く構える
 		float crouchHipDrop = 0.0f;         // しゃがんで止まっているとき(片ひざを床に着くので、下げるとひざが埋まる)
 		float crouchWalkHipDrop = 10.0f;    // しゃがんで歩くとき
@@ -290,6 +302,8 @@ private:
 	void TwistChain(SkinnedModel& model, const std::vector<int>& nodes, float yaw, float pitch, float roll = 0.0f) const;
 	// 歩き・走りの姿勢: 前へ傾ける・動き出しと止まりで傾ける・曲がるとき内側へ傾ける
 	void ApplyPosture(SkinnedModel& model, const Player& player, bool caught, float deltaTime);
+	// しゃがみから立ち上がる動きを進め、今の「前へ倒す角度(ラジアン、+ = 前)」と「腰を沈める深さ(cm)」を返す
+	void UpdateStandUp(const Player& player, float deltaTime, float& lean, float& dip);
 	// 腰を drop(cm)だけ落とし、足首は元の位置・向きのまま、脚の IK でひざを深く曲げる
 	void LowerHips(SkinnedModel& model, float drop);
 	// しゃがみの左腕を、体の横へ引き寄せる(m_CrouchWeight の割合で)
@@ -422,6 +436,8 @@ private:
 	float m_HeadLift = 0.0f;     // 今、首と頭を起こしている角度(ラジアン)
 	float m_CrouchWeight = 0.0f; // しゃがんでいる度合い(左腕を引き寄せる。少しずつ変える)
 	float m_CrouchMove = 0.0f;   // しゃがんで歩いている度合い(0 = 止まっている、1 = しゃがみ歩きの速さ)
+	float m_StandUpTime = -1.0f; // しゃがみから立ち上がり始めてからの時間(秒。-1 = 立ち上がっていない)
+	bool m_WantedCrouch = false; // 前のフレームでしゃがみたかったか(立ち上がり始めを見つける)
 	// 脚の骨(しゃがみで腰を落とすとき、足を床に着けたままひざを曲げる)。[0] = 左、[1] = 右
 	struct LegNodes
 	{

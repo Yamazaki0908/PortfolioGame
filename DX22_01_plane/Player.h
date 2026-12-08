@@ -140,6 +140,8 @@ public:
 	bool IsCrouching() const;
 	// 立ち上がりたいのに、頭の上が塞がっていて立てない
 	bool IsStandBlocked() const { return m_StandBlocked; }
+	// しゃがみたいか(ボタンで切り替えた状態。高さはこれに向かって少しずつ変わる)
+	bool WantsCrouch() const { return m_WantsCrouch; }
 
 	// ---- 持っているもの(Q キー / 十字キーの上で持ち替え) ----
 	// ライトを持っているときは右手でライトを構え、銃を持っているときは銃を下げて持つ。

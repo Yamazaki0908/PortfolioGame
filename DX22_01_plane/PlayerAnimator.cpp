@@ -915,6 +915,8 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_HeadLift = 0.0f;
 	m_CrouchWeight = 0.0f;
 	m_CrouchMove = 0.0f;
+	m_StandUpTime = -1.0f;
+	m_WantedCrouch = false;
 	m_Accel = 0.0f;
 	m_HasLastMotion = false;
 	m_HasSwingCenter = false;
@@ -1033,6 +1035,11 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 		break;
 	default: // Idle と Fall
 		break;
+	}
+	// しゃがみから立ち上がっている間は、立つ形へゆっくり混ぜる(脚で押し上げる時間を見せる)
+	if (m_StandUpTime >= 0.0f && clip != m_CrouchIdle && clip != m_CrouchWalk)
+	{
+		fade = m_Settings.standUpFadeSeconds;
 	}
 
 	if (clip < 0)
@@ -1232,17 +1239,76 @@ void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, boo
 	{
 		return;
 	}
+	// しゃがみから立ち上がる動き(前へ倒して押し上げる角度・揺り戻し・ひざで受け止める深さ)
+	float standLean = 0.0f;
+	float standDip = 0.0f;
+	UpdateStandUp(player, deltaTime, standLean, standDip);
 	// しゃがみ: 腰を落として、ひざを深く曲げる(脚の向きを変えるので、背骨をひねる前に)
 	if (m_Settings.posture)
 	{
 		const float drop = m_Settings.crouchHipDrop + (m_Settings.crouchWalkHipDrop - m_Settings.crouchHipDrop) * m_CrouchMove;
-		LowerHips(model, drop * m_CrouchWeight);
+		LowerHips(model, drop * m_CrouchWeight + standDip);
 	}
 	// 構えている間は弱める(構えの切り替えに合わせて、なめらかに)
 	const float weight = 1.0f - m_AimWeight;
-	TwistChain(model, m_SpineNodes, 0.0f, -m_Lean * weight, m_Bank * weight);
+	TwistChain(model, m_SpineNodes, 0.0f, (-m_Lean - standLean) * weight, m_Bank * weight);
 	// 頭: 前へ傾けた分を起こし(しゃがみは顔を上げ)、横の傾きも少し戻す(目線は水平に近いまま)
-	TwistChain(model, m_HeadNodes, 0.0f, m_HeadLift * weight, -m_Bank * 0.5f * weight);
+	TwistChain(model, m_HeadNodes, 0.0f, (m_HeadLift + standLean * m_Settings.standUpHeadShare) * weight,
+		-m_Bank * 0.5f * weight);
+}
+
+// =============================================================================
+// しゃがみから立ち上がる
+//
+// アニメーションを切り替えるだけだと、しゃがみの形から立つ形へまっすぐ混ざるので、ふわっと浮いて見える。
+// 脚で床を押して立つ重さを、上半身と腰の動きで足す:
+//   1. 立ち上がり始め(しゃがみボタンで「立ちたい」になった瞬間)から standUpLeanTime の間、
+//      上半身を前へ倒して戻す(重心を足の上へ乗せ、そこから押し上げる)
+//   2. 続く standUpSettleTime の間、少し後ろへ揺り戻し、腰を沈めてひざで受け止めてから落ち着く
+// 角度はどれも sin の山 1 つで、始まりと終わりの速さが 0(急に動き出したり止まったりしない)。
+// =============================================================================
+void PlayerAnimator::UpdateStandUp(const Player& player, float deltaTime, float& lean, float& dip)
+{
+	lean = 0.0f;
+	dip = 0.0f;
+	const bool wantsCrouch = player.WantsCrouch();
+	// しゃがんでいる所から「立ちたい」に変わったら、立ち上がり始め
+	if (m_WantedCrouch && !wantsCrouch && m_CrouchWeight > 0.5f)
+	{
+		m_StandUpTime = 0.0f;
+	}
+	m_WantedCrouch = wantsCrouch;
+	// もう一度しゃがんだ・頭がつかえて立てない・その場で旋回し始めた・構えたときはやめる
+	if (wantsCrouch || player.IsStandBlocked() || player.IsTurning() || player.IsAiming() || !m_Settings.standUpMotion)
+	{
+		m_StandUpTime = -1.0f;
+	}
+	if (m_StandUpTime < 0.0f)
+	{
+		return;
+	}
+
+	const float leanTime = (std::max)(m_Settings.standUpLeanTime, 0.01f);
+	const float settleTime = (std::max)(m_Settings.standUpSettleTime, 0.01f);
+	const float t = m_StandUpTime;
+	constexpr float kPi = 3.14159265f;
+	if (t < leanTime)
+	{
+		// 1. 前へ倒して押し上げる
+		lean = m_Settings.standUpLeanDeg * kDegToRad * std::sin(kPi * t / leanTime);
+	}
+	else if (t < leanTime + settleTime)
+	{
+		// 2. 後ろへ揺り戻して、ひざで受け止める
+		const float shape = std::sin(kPi * (t - leanTime) / settleTime);
+		lean = -m_Settings.standUpSettleDeg * kDegToRad * shape;
+		dip = m_Settings.standUpDip * shape;
+	}
+	m_StandUpTime += deltaTime;
+	if (m_StandUpTime >= leanTime + settleTime)
+	{
+		m_StandUpTime = -1.0f;
+	}
 }
 
 // =============================================================================
