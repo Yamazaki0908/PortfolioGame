@@ -285,6 +285,7 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		if (ImGui::CollapsingHeader(u8"銃を持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			drawArm("GunRun", settings.gunRun, true);
+			ImGui::Checkbox(u8"走るときは片手で持つ(左手を離して振る)", &settings.gunRunOneHanded);
 		}
 		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
 		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える

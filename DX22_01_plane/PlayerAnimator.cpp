@@ -415,8 +415,10 @@ PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
 // =============================================================================
 void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
 {
-	// 構えている間は、構えのアニメーションの両手持ちのまま
-	const float weight = m_GunWeight * (1.0f - m_AimWeight);
+	// 構えている間は、構えのアニメーションの両手持ちのまま。
+	// 走るときは片手で下げて持つので、左手は離して走りのアニメーションのまま振る
+	const float run = m_Settings.gunRunOneHanded ? m_RunWeight : 0.0f;
+	const float weight = m_GunWeight * (1.0f - m_AimWeight) * (1.0f - run);
 	if (caught || !m_HasLeftGrip || !m_HasGrip || !m_Settings.grip || !m_Settings.gunTwoHanded || weight < 0.001f ||
 		m_LeftShoulder < 0 || m_LeftElbow < 0)
 	{
