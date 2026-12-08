@@ -56,6 +56,13 @@ public:
 	// ---- 読み込みの前(Init の前)に設定するもの ----
 	// このノード(とその子)のメッシュだけを使う。展示用の余分な部品が入ったモデルで使う。
 	void SetNodeFilter(const std::string& nodeName) { m_NodeFilter = nodeName; }
+	// この名前のマテリアルのメッシュだけを使う(include = true)、または使わない(false)。
+	// 1 つのモデルの部品(銃とマガジンなど)を、別々に動かして描くときに使う
+	void SetMaterialFilter(const std::string& materialName, bool include)
+	{
+		m_MaterialFilter = materialName;
+		m_MaterialFilterInclude = include;
+	}
 	// マテリアルにテクスチャの場所が書かれていないとき、名前でテクスチャを指定する
 	void SetTextureOverride(const std::string& materialName, const std::string& path)
 	{
@@ -76,6 +83,8 @@ public:
 private:
 	bool m_Visible = true;
 	std::string m_NodeFilter;
+	std::string m_MaterialFilter;
+	bool m_MaterialFilterInclude = true;
 	std::unordered_map<std::string, std::string> m_TextureOverrides;
 	bool m_UseWorldOverride = false;
 	DirectX::SimpleMath::Matrix m_WorldOverride;

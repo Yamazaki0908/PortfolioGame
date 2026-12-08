@@ -145,6 +145,8 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	};
 	m_SpineNodes = findNodes({ "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" });
 	m_HeadNodes = findNodes({ "mixamorig:Neck", "mixamorig:Head" });
+	m_ChestNode = skeleton.FindNode("mixamorig:Spine2");
+	m_HipsNode = skeleton.FindNode("mixamorig:Hips");
 	// 足音: 足首の骨が床に着いた瞬間を調べる
 	m_FootNodes[0] = skeleton.FindNode("mixamorig:LeftFoot");
 	m_FootNodes[1] = skeleton.FindNode("mixamorig:RightFoot");
@@ -269,6 +271,34 @@ void PlayerAnimator::LoadGrip(SkinnedModel& model, const std::string& path)
 		const Matrix gun = gunInHand * m_ReferenceHand;
 		m_LeftHandInGun = globals[m_LeftHand] * gun.Invert();
 		m_HasLeftGrip = true;
+
+		// 左手首の座標で見た、指の向き(手首 → 中指の付け根)・手のひらの向き・手のひらの中心。
+		// 左手は「小指 → 人差し指」の向き × 指の向き が手のひらの向き(右手とは逆の順)
+		const int leftMiddle = skeleton.FindNode("mixamorig:LeftHandMiddle1");
+		const int leftIndex = skeleton.FindNode("mixamorig:LeftHandIndex1");
+		const int leftPinky = skeleton.FindNode("mixamorig:LeftHandPinky1");
+		if (leftMiddle >= 0 && leftIndex >= 0 && leftPinky >= 0)
+		{
+			const Vector3 wrist = globals[m_LeftHand].Translation();
+			Vector3 finger = globals[leftMiddle].Translation() - wrist;
+			const Vector3 across = globals[leftIndex].Translation() - globals[leftPinky].Translation();
+			Vector3 palm = across.Cross(finger);
+			finger.Normalize();
+			palm.Normalize();
+			Vector3 scale, position;
+			Quaternion rotation;
+			Matrix(globals[m_LeftHand]).Decompose(scale, rotation, position);
+			Quaternion inverse;
+			rotation.Inverse(inverse);
+			m_LeftFingerLocal = Vector3::Transform(finger, inverse);
+			m_LeftPalmLocal = Vector3::Transform(palm, inverse);
+			m_LeftPalmCenterLocal = Vector3::Transform((globals[leftMiddle].Translation() - wrist) * 0.55f, inverse);
+			char line[200];
+			std::snprintf(line, sizeof(line), "  left hand (reference): palm faces (%.2f, %.2f, %.2f), fingers (%.2f, %.2f, %.2f)\n",
+				palm.x, palm.y, palm.z, finger.x, finger.y, finger.z);
+			OutputDebugStringA(line);
+			std::fputs(line, stdout);
+		}
 	}
 }
 
@@ -498,6 +528,278 @@ void PlayerAnimator::ApplyGunRecoil(SkinnedModel& model, float amount)
 	}
 }
 
+void PlayerAnimator::SetReload(bool active, float progress, bool fromEmpty)
+{
+	if (active && !m_ReloadActive)
+	{
+		m_ReloadDropped = false; // 新しいリロードが始まった
+	}
+	m_ReloadActive = active;
+	m_ReloadProgress = std::clamp(progress, 0.0f, 1.0f);
+	m_ReloadFromEmpty = fromEmpty;
+}
+
+bool PlayerAnimator::GetMagazineFrame(Matrix& frame) const
+{
+	frame = m_MagazineFrame;
+	return m_MagazineVisible;
+}
+
+bool PlayerAnimator::ConsumeMagazineDrop(Matrix& frame)
+{
+	if (!m_MagazineDropPending)
+	{
+		return false;
+	}
+	m_MagazineDropPending = false;
+	frame = m_MagazineDropFrame;
+	return true;
+}
+
+Matrix PlayerAnimator::LeftHandFrame(Vector3 finger, Vector3 palm, const Vector3& palmPoint) const
+{
+	// 目標の 3 本の軸(指・手のひら・その 2 つに直角な向き)と、手首の座標での同じ 3 本の軸。
+	// 手首の行列(回転)= 手首の座標の軸を、目標の軸へ移す回転 = (手首の座標の軸)の転置 × 目標の軸
+	finger.Normalize();
+	palm -= finger * palm.Dot(finger);
+	palm.Normalize();
+	const Vector3 third = finger.Cross(palm);
+	Vector3 localFinger = m_LeftFingerLocal;
+	localFinger.Normalize();
+	Vector3 localPalm = m_LeftPalmLocal - localFinger * m_LeftPalmLocal.Dot(localFinger);
+	localPalm.Normalize();
+	const Vector3 localThird = localFinger.Cross(localPalm);
+	const Matrix target(
+		finger.x, finger.y, finger.z, 0.0f,
+		palm.x, palm.y, palm.z, 0.0f,
+		third.x, third.y, third.z, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f);
+	const Matrix local(
+		localFinger.x, localFinger.y, localFinger.z, 0.0f,
+		localPalm.x, localPalm.y, localPalm.z, 0.0f,
+		localThird.x, localThird.y, localThird.z, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f);
+	Matrix frame = local.Transpose() * target;
+	// 手のひらの中心が palmPoint に来るように、手首の位置を決める
+	frame.Translation(palmPoint - Vector3::TransformNormal(m_LeftPalmCenterLocal, frame));
+	return frame;
+}
+
+void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
+{
+	// マガジンの見た目は、いつもは銃に差したまま
+	m_MagazineFrame = m_ItemFrame;
+	m_MagazineVisible = true;
+
+	const Settings& s = m_Settings;
+	const float weight = (m_ReloadActive && s.reloadMotion && !caught) ? m_GunWeight : 0.0f;
+	if (weight < 0.001f || !m_HasGrip || !s.grip || !m_HasLeftGrip ||
+		m_LeftShoulder < 0 || m_LeftElbow < 0 || m_LeftHand < 0)
+	{
+		return;
+	}
+	const Matrix* handNow = model.GetNodeGlobal(m_Hand);
+	const Matrix* shoulderNow = model.GetNodeGlobal(m_Shoulder);
+	const Matrix* elbowNow = model.GetNodeGlobal(m_Elbow);
+	const Matrix* leftNow = model.GetNodeGlobal(m_LeftHand);
+	const Matrix* leftShoulderNow = model.GetNodeGlobal(m_LeftShoulder);
+	const Matrix* leftElbowNow = model.GetNodeGlobal(m_LeftElbow);
+	if (handNow == nullptr || shoulderNow == nullptr || elbowNow == nullptr ||
+		leftNow == nullptr || leftShoulderNow == nullptr || leftElbowNow == nullptr)
+	{
+		return;
+	}
+
+	// ---- 時間割(進み 0〜1)----
+	const float p = m_ReloadProgress;
+	const bool empty = m_ReloadFromEmpty;
+	auto phase = [](float x, float from, float to)
+	{
+		if (to <= from)
+		{
+			return x >= to ? 1.0f : 0.0f;
+		}
+		const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
+		return t * t * (3.0f - 2.0f * t); // 始めと終わりをなめらかに
+	};
+	const float pouchStart = 0.05f;                  // 左手がポーチへ向かう
+	const float pouchArrive = s.reloadGrabAt - 0.03f; // ポーチに着く
+	const float pouchLeave = s.reloadGrabAt + 0.04f;  // マガジンを持って離れる
+	const float insertStart = s.reloadInsertAt - 0.05f; // 差し込み口の下に着いて、差し始める
+	const float slideArrive = s.reloadRackAt - 0.08f;   // (空から)スライドの上に着く
+	const float pullStart = s.reloadRackAt - 0.06f;     // (空から)スライドを引き始める
+	const float returnStart = empty ? s.reloadRackAt + 0.02f : s.reloadInsertAt + 0.01f; // 両手持ちへ戻り始める
+	const float returnEnd = empty ? s.reloadRackAt + 0.13f : s.reloadInsertAt + 0.17f;
+	const float gunOutStart = empty ? s.reloadRackAt + 0.05f : s.reloadInsertAt + 0.12f; // 銃が元の構えへ戻り始める
+
+	// 動かす前の左手(両手持ち。構えているならアニメーションの左手)を、銃から見た位置で覚えておく
+	const Matrix gunBefore = m_ItemFrame;
+	const Matrix gunInverse = gunBefore.Invert();
+	const Matrix leftGripInGun = (*leftNow) * gunInverse;
+	const Vector3 leftGripPole = leftElbowNow->Translation() - leftShoulderNow->Translation();
+
+	// ---- 1. 銃を胸の前へ引き寄せて傾ける(右腕の IK)----
+	const float poseWeight = weight * phase(p, 0.0f, 0.15f) * (1.0f - phase(p, gunOutStart, 1.0f));
+	const Matrix* chest = m_ChestNode >= 0 ? model.GetNodeGlobal(m_ChestNode) : nullptr;
+	if (poseWeight > 0.001f && chest != nullptr)
+	{
+		// 傾き(銃の座標で: 上を右へ倒す → 銃口を上へ → 銃口を内側へ)× キャラクターの向き
+		const Matrix tilt =
+			Matrix::CreateRotationZ(-s.reloadGunRollDeg * kDegToRad) *
+			Matrix::CreateRotationX(-s.reloadGunPitchDeg * kDegToRad) *
+			Matrix::CreateRotationY(s.reloadGunYawDeg * kDegToRad);
+		const Matrix character(
+			m_ModelRight.x, m_ModelRight.y, m_ModelRight.z, 0.0f,
+			0.0f, 1.0f, 0.0f, 0.0f,
+			m_ModelForward.x, m_ModelForward.y, m_ModelForward.z, 0.0f,
+			0.0f, 0.0f, 0.0f, 1.0f);
+		Matrix reloadGun = tilt * character;
+		reloadGun.Translation(chest->Translation() + ToModel(s.reloadGunOffset));
+
+		Vector3 scale, fromPosition, toPosition;
+		Quaternion fromRotation, toRotation;
+		Matrix(gunBefore).Decompose(scale, fromRotation, fromPosition);
+		reloadGun.Decompose(scale, toRotation, toPosition);
+		Matrix gunAfter = Matrix::CreateFromQuaternion(Quaternion::Slerp(fromRotation, toRotation, poseWeight));
+		gunAfter.Translation(Vector3::Lerp(fromPosition, toPosition, poseWeight));
+
+		// 右手は銃を握ったまま: 手首 = 銃から見た手首 × 動いた後の銃(ApplyGunRecoil と同じ)
+		const Matrix handInGun = (*handNow) * gunInverse;
+		const Vector3 pole = elbowNow->Translation() - shoulderNow->Translation();
+		Vector3 position;
+		Quaternion rotation;
+		Matrix(handInGun * gunAfter).Decompose(scale, rotation, position);
+		model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, position, pole);
+		model.OrientBone(m_Elbow, m_Hand, Matrix::CreateFromQuaternion(rotation), s.forearmTwistShare);
+		model.RefreshBones();
+		if (const Matrix* hand = model.GetNodeGlobal(m_Hand))
+		{
+			m_ItemFrame = handInGun.Invert() * (*hand);
+		}
+		// 頭は銃の方を見る(下へ、少し右へ)
+		TwistChain(model, m_HeadNodes, s.reloadHeadYawDeg * kDegToRad * poseWeight, -s.reloadHeadPitchDeg * kDegToRad * poseWeight);
+	}
+	const Matrix gun = m_ItemFrame;
+
+	// ---- 2. 左手の目標(位置・向き・ひじを向ける方向)----
+	struct Key
+	{
+		Vector3 position;
+		Quaternion rotation;
+		Vector3 pole;
+	};
+	auto keyOf = [](const Matrix& frame, const Vector3& pole)
+	{
+		Key key;
+		Vector3 scale;
+		Matrix(frame).Decompose(scale, key.rotation, key.position);
+		key.pole = pole;
+		return key;
+	};
+	auto mix = [](const Key& a, const Key& b, float t)
+	{
+		Key key;
+		key.position = Vector3::Lerp(a.position, b.position, t);
+		key.rotation = Quaternion::Slerp(a.rotation, b.rotation, t);
+		key.pole = Vector3::Lerp(a.pole, b.pole, t);
+		return key;
+	};
+	// 両手持ち: 銃から見た左手のまま、動いた銃についていく
+	const Key grip = keyOf(leftGripInGun * gun, leftGripPole);
+	// ポーチ: 左の腰の前。指を下へ、手のひらを体の方(後ろ・少し内側)へ向けてマガジンをつかむ
+	Key pouch = grip;
+	if (const Matrix* hips = m_HipsNode >= 0 ? model.GetNodeGlobal(m_HipsNode) : nullptr)
+	{
+		pouch = keyOf(LeftHandFrame(ToModel(Vector3(0.15f, -1.0f, 0.2f)), ToModel(Vector3(0.35f, 0.0f, -1.0f)),
+			hips->Translation() + ToModel(s.reloadPouch)), ToModel(Vector3(-0.8f, -0.3f, -0.6f)));
+	}
+	// 差し込み: お手本の左手(手のひらを上にしてマガジンの底を支える)を、マガジンを抜く向きへ distance ずらす
+	const float magTilt = s.reloadMagTiltDeg * kDegToRad;
+	const Vector3 magOut(0.0f, -std::cos(magTilt), -std::sin(magTilt)); // 銃の座標で、マガジンを抜く向き
+	auto insertKey = [&](float distance)
+	{
+		return keyOf(m_LeftHandInGun * Matrix::CreateTranslation(magOut * distance) * gun, ToModel(s.gunLeftPole));
+	};
+	// スライド: 手のひらを下にして上からつかむ(指は右へ)。distance だけ手前へ引く
+	auto slideKey = [&](float distance)
+	{
+		const Vector3 grab = s.reloadSlideGrab - Vector3(0.0f, 0.0f, distance);
+		return keyOf(LeftHandFrame(Vector3::TransformNormal(Vector3(1.0f, 0.0f, 0.3f), gun),
+			Vector3::TransformNormal(Vector3(0.0f, -1.0f, 0.0f), gun),
+			Vector3::Transform(grab, gun)), ToModel(Vector3(-0.8f, -0.4f, -0.4f)));
+	};
+
+	Key want = grip;
+	if (p < pouchStart)
+	{
+		want = grip;
+	}
+	else if (p < pouchArrive)
+	{
+		want = mix(grip, pouch, phase(p, pouchStart, pouchArrive));
+	}
+	else if (p < pouchLeave)
+	{
+		want = pouch;
+	}
+	else if (p < insertStart)
+	{
+		want = mix(pouch, insertKey(s.reloadInsertDistance), phase(p, pouchLeave, insertStart));
+	}
+	else if (p < s.reloadInsertAt)
+	{
+		// 差し込む: マガジンと手が、差し込み口へまっすぐ上がる
+		want = insertKey(s.reloadInsertDistance * (1.0f - phase(p, insertStart, s.reloadInsertAt)));
+	}
+	else if (!empty)
+	{
+		want = mix(insertKey(0.0f), grip, phase(p, returnStart, returnEnd));
+	}
+	else if (p < slideArrive)
+	{
+		want = mix(insertKey(0.0f), slideKey(0.0f), phase(p, s.reloadInsertAt + 0.02f, slideArrive));
+	}
+	else if (p < s.reloadRackAt)
+	{
+		want = slideKey(s.reloadRackDistance * phase(p, pullStart, s.reloadRackAt));
+	}
+	else
+	{
+		want = mix(slideKey(s.reloadRackDistance), grip, phase(p, returnStart, returnEnd));
+	}
+	want = mix(grip, want, weight); // 持ち替えの途中は弱める
+
+	// ---- 3. 左腕の IK と手首の向き ----
+	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, want.position, want.pole);
+	model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(want.rotation), s.forearmTwistShare);
+	model.RefreshBones();
+
+	// ---- 4. マガジン: 抜けたら落とし(Game へ知らせる)、つかんでから差さるまでは左手と一緒 ----
+	if (p >= s.reloadDropAt && !m_ReloadDropped)
+	{
+		m_ReloadDropped = true;
+		m_MagazineDropPending = true;
+		m_MagazineDropFrame = gun;
+	}
+	if (p >= s.reloadDropAt && p < s.reloadGrabAt)
+	{
+		m_MagazineVisible = false;
+	}
+	else if (p >= s.reloadGrabAt && p < s.reloadInsertAt)
+	{
+		if (const Matrix* left = model.GetNodeGlobal(m_LeftHand))
+		{
+			// 左手が差し込み終わりの形(お手本)のとき、マガジンがちょうど差さった位置に来る関係:
+			// マガジン = (銃から見たお手本の左手)の逆 × 今の左手
+			m_MagazineFrame = m_LeftHandInGun.Invert() * (*left);
+		}
+	}
+	else
+	{
+		m_MagazineFrame = gun;
+	}
+}
+
 PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(const ArmPose& base, float yaw, float pitch) const
 {
 	ArmPose pose = base;
@@ -613,6 +915,11 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_GunAimPitch = 0.0f;
 	m_Recoil.Reset();
 	m_RecoilSide = 0.0f;
+	m_ReloadActive = false;
+	m_ReloadProgress = 0.0f;
+	m_ReloadDropped = false;
+	m_MagazineDropPending = false;
+	m_MagazineVisible = true;
 	for (int foot = 0; foot < 2; ++foot)
 	{
 		m_FootLowest[foot] = 1000.0f;
@@ -1298,4 +1605,6 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	// ---- 撃ったときの銃の跳ね上がりと、銃に左手を添える(小物の座標が決まってから)----
 	ApplyGunRecoil(model, recoil);
 	SupportGunWithLeftHand(model, caught);
+	// ---- リロードの動き(左手を上書きするので、添えた後に)----
+	ApplyReload(model, caught);
 }

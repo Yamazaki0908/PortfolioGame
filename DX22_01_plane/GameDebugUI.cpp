@@ -378,6 +378,27 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"反動の速さ(1 秒に揺れる回数)", &settings.recoilFrequency, 1.0f, 10.0f);
 			ImGui::SliderFloat(u8"反動の収まりやすさ", &settings.recoilDamping, 0.05f, 0.95f);
 		}
+
+		// リロード(R / X)の動き。時刻はリロードの進み(0〜1)で、音もこの時刻に鳴る
+		if (ImGui::CollapsingHeader(u8"リロードの動き"))
+		{
+			ImGui::Checkbox(u8"リロードの動きを付ける", &settings.reloadMotion);
+			ImGui::DragFloat3(u8"胸から見た銃の位置(右・上・前)", &settings.reloadGunOffset.x, 0.5f, -60.0f, 60.0f);
+			ImGui::SliderFloat(u8"銃口を上へ(度)", &settings.reloadGunPitchDeg, -30.0f, 60.0f);
+			ImGui::SliderFloat(u8"銃の上を右へ倒す(度)", &settings.reloadGunRollDeg, -60.0f, 60.0f);
+			ImGui::SliderFloat(u8"銃口を左右へ(度、- = 内側)", &settings.reloadGunYawDeg, -45.0f, 45.0f);
+			ImGui::DragFloat3(u8"腰から見たマガジン入れの位置", &settings.reloadPouch.x, 0.5f, -40.0f, 40.0f);
+			ImGui::SliderFloat(u8"マガジンを差す向きの傾き(度)", &settings.reloadMagTiltDeg, -30.0f, 40.0f);
+			ImGui::SliderFloat(u8"差し込む前に構える距離(cm)", &settings.reloadInsertDistance, 0.0f, 20.0f);
+			ImGui::DragFloat3(u8"スライドをつかむ位置(銃の座標)", &settings.reloadSlideGrab.x, 0.2f, -20.0f, 20.0f);
+			ImGui::SliderFloat(u8"スライドを引く距離(cm)", &settings.reloadRackDistance, 0.0f, 12.0f);
+			ImGui::SliderFloat(u8"銃を見るために頭を下げる(度)", &settings.reloadHeadPitchDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃の方へ頭を向ける(度)", &settings.reloadHeadYawDeg, -30.0f, 30.0f);
+			ImGui::SliderFloat(u8"古いマガジンが落ちる時刻", &settings.reloadDropAt, 0.0f, 0.3f);
+			ImGui::SliderFloat(u8"新しいマガジンをつかむ時刻", &settings.reloadGrabAt, 0.2f, 0.6f);
+			ImGui::SliderFloat(u8"マガジンが差さる時刻", &settings.reloadInsertAt, 0.4f, 0.8f);
+			ImGui::SliderFloat(u8"スライドを引ききる時刻(空から)", &settings.reloadRackAt, 0.6f, 0.95f);
+		}
 		EndTab();
 	}
 }

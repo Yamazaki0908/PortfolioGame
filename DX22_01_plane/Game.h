@@ -98,7 +98,9 @@ private:
 	static constexpr const char* kGunTextureFolder =
 		"assets/model/gun/minebea-p9-japanese-licence-p220/textures/1k/";
 	static constexpr float kGunLength = 20.0f; // 拳銃の全長(cm)。読み込んだ大きさからこの長さに合わせる
-	StaticModel* m_GunProp = nullptr;
+	StaticModel* m_GunProp = nullptr;            // 拳銃の本体(マガジンは別に描く)
+	StaticModel* m_MagazineProp = nullptr;        // 拳銃のマガジン(リロードで抜いて、左手で差す)
+	StaticModel* m_DroppedMagazineProp = nullptr; // リロードで落とした古いマガジン
 	FlashlightProp* m_FlashlightProp = nullptr;
 
 	// 拳銃: 弾の数・撃つ間隔・リロード・狙いの絞り。弾がどこに当たるかは Game が調べる(UpdateGun)
@@ -127,6 +129,16 @@ private:
 	bool m_LastFlashlightOn = false; // 前のフレームの懐中電灯(変わったらスイッチの音)
 	float m_StepDistance = 0.0f;     // モデルがないとき: 前の足音から歩いた距離
 	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列
+	// リロードで落とした古いマガジン(重力で落ちながら少し回り、床で止まって、しばらくすると消える)
+	DirectX::SimpleMath::Matrix m_DroppedMagazineWorld;
+	DirectX::SimpleMath::Vector3 m_DroppedMagazineVelocity{ 0.0f, 0.0f, 0.0f };
+	DirectX::SimpleMath::Vector3 m_DroppedMagazineSpinAxis{ 1.0f, 0.0f, 0.0f };
+	float m_DroppedMagazineSpin = 0.0f;  // 回る速さ(ラジアン/秒)
+	float m_DroppedMagazineFloor = 0.0f; // 床の高さ(落としたときの足の高さ)
+	float m_DroppedMagazineTime = 0.0f;  // 落としてからの時間(秒)
+	bool m_DroppedMagazineActive = false;
+	bool m_DroppedMagazineLanded = false;
+	unsigned int m_DropSeed = 7919u;     // 落ち方のばらつき
 	DirectX::SimpleMath::Matrix m_ItemWorld; // 手に持つ小物の座標(ワールド)。デバッグ表示にも使う
 	bool m_ForwardRayHit = false;
 
@@ -144,6 +156,8 @@ private:
 	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
 	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
+	// 拳銃のマガジンを置く(リロードでは左手と一緒)。落としたマガジンを落とす・床で止める・消す
+	void UpdateMagazines(const DirectX::SimpleMath::Matrix& modelWorld, bool visible, bool holdingGun);
 	void UpdateGun();          // 撃つ・リロード(構えている間だけ撃てる)
 	void FireShot();           // 1 発撃つ: 弾の当たり判定、敵へのダメージ、銃声、反動
 	bool BeginReload();        // リロードを始める(マガジンを抜く音)。始められたら true

@@ -143,6 +143,30 @@ public:
 		float recoilFrequency = 3.5f;   // ばねの速さ(1 秒に揺れる回数。大きいほど速く跳ね上がり、速く戻る)
 		float recoilDamping = 0.55f;    // ばねの収まりやすさ(0〜1。小さいほど戻るときに行き過ぎる)
 
+		// ---- リロード(手続きで動かす。時刻はリロードの進み 0〜1)----
+		// 銃を胸の前へ引き寄せて傾ける → 古いマガジンが落ちる → 左手が腰のポーチから新しいマガジンを取る →
+		// 下から差し込む → 空からなら左手でスライドを上から引く → 両手持ちに戻る。頭は銃の方を見る
+		bool reloadMotion = true;
+		// 胸(Spine2)から見た、リロードするときの握る位置(右・上・前、cm)と、銃の傾き(度)
+		DirectX::SimpleMath::Vector3 reloadGunOffset{ 6.0f, -16.0f, 30.0f };
+		float reloadGunPitchDeg = 20.0f; // 銃口を上へ
+		float reloadGunRollDeg = 20.0f;  // 銃の上を右へ倒す(差し込み口が左手の方を向く)
+		float reloadGunYawDeg = -10.0f;  // 銃口を内側(左)へ
+		// 腰(Hips)から見た、マガジン入れ(ポーチ)の位置。左手の手のひらの中心がここへ来る(右・上・前、cm)
+		DirectX::SimpleMath::Vector3 reloadPouch{ -16.0f, 2.0f, 12.0f };
+		float reloadMagTiltDeg = 15.0f;    // マガジンを差す向きの傾き(グリップは下へ行くほど後ろへ傾いている)
+		float reloadInsertDistance = 9.0f; // 差し込む前に、差し込み口からどれだけ下で構えるか(cm)
+		// 銃の座標(握る所が原点、右・上・前、cm)で、スライドをつかむ左手の手のひらの中心
+		DirectX::SimpleMath::Vector3 reloadSlideGrab{ 0.0f, 7.0f, 2.0f };
+		float reloadRackDistance = 6.0f;   // スライドを手前へ引く距離(cm)
+		float reloadHeadPitchDeg = 18.0f;  // 銃を見るために頭を下げる角度
+		float reloadHeadYawDeg = 8.0f;     // 銃の方(右)へ向ける角度
+		// 時刻
+		float reloadDropAt = 0.08f;    // 古いマガジンが抜けて落ちる
+		float reloadGrabAt = 0.38f;    // ポーチで新しいマガジンをつかむ(このとき手に出る)
+		float reloadInsertAt = 0.62f;  // マガジンが差さりきる(差す音)
+		float reloadRackAt = 0.82f;    // 空からのとき、スライドを引ききって離す(スライドの音)
+
 		// ---- 歩き・走りの姿勢(重さと緊張感)----
 		// アニメーションの上から背骨を傾ける。構えているとき・その場で旋回しているときは使わない
 		bool posture = true;
@@ -188,6 +212,13 @@ public:
 	void ClearAimTarget() { m_HasAimTarget = false; }
 	// 撃った: 上半身を跳ね上げる(だんだん元の構えに戻る)
 	void Kick();
+	// リロードの様子。毎フレーム、ApplyArm の前に Game が渡す(progress = 0〜1、fromEmpty = 弾が 0 からのリロード)
+	void SetReload(bool active, float progress, bool fromEmpty);
+	// マガジンの座標(GetItemFrame と同じ「小物の座標」。銃のモデルのマガジンの部品をこの座標で描く)。
+	// 差してある間は銃と一緒、リロードで手に持っている間は左手と一緒。抜いてから取り出すまでは false(見せない)
+	bool GetMagazineFrame(DirectX::SimpleMath::Matrix& frame) const;
+	// リロードで古いマガジンが抜けた瞬間に 1 回だけ true を返し、そのときのマガジンの座標を渡す(Game が落とす)
+	bool ConsumeMagazineDrop(DirectX::SimpleMath::Matrix& frame);
 	// 毎フレーム、ApplyArm の後: 足首の高さから、足が床に着いた瞬間(足音)を見つける
 	void DetectFootsteps(const SkinnedModel& model, bool caught, float deltaTime);
 	// 前に呼んでから足が床に着いた回数(呼ぶと 0 に戻る)
@@ -250,6 +281,12 @@ private:
 	// 撃ったときの反動で、銃を握る所を中心に跳ね上げて手前へ押し戻す(amount = 0〜1 くらい)。
 	// 両腕を IK で動かして両手は銃を握ったまま。小物の座標(m_ItemFrame)が決まった後に呼ぶ
 	void ApplyGunRecoil(SkinnedModel& model, float amount);
+	// リロードの動き(銃を胸の前へ、左手でマガジンを替える・スライドを引く、頭は銃を見る)。
+	// ApplyArm の最後、左手を銃に添えた後に呼ぶ(左手を上書きする)。マガジンの座標もここで決める
+	void ApplyReload(SkinnedModel& model, bool caught);
+	// 左手の手のひらの中心を palmPoint に置き、指を finger、手のひらを palm の向きへ向けた手首の行列(モデル空間)
+	DirectX::SimpleMath::Matrix LeftHandFrame(DirectX::SimpleMath::Vector3 finger, DirectX::SimpleMath::Vector3 palm,
+		const DirectX::SimpleMath::Vector3& palmPoint) const;
 	// up が決まっていない形に、aim から決めた up を入れる
 	ArmPose WithUp(ArmPose pose) const;
 	// aim と up(キャラクターから見た向き)から、小物の向き(回転だけの行列)を作る
@@ -330,6 +367,22 @@ private:
 	std::vector<int> m_LeftFingerNodes;                         // 左手の指の骨
 	std::vector<DirectX::SimpleMath::Quaternion> m_LeftFingerRotations; // お手本での左手の指のローカルな回転
 	DirectX::SimpleMath::Matrix m_LeftHandInGun;                // 銃から見た左手: 左手 = これ × 銃
+	// 左手首の座標で見た、指の向き・手のひらの向き・手のひらの中心(お手本の指の付け根から求める)
+	DirectX::SimpleMath::Vector3 m_LeftFingerLocal{ 0.0f, 1.0f, 0.0f };
+	DirectX::SimpleMath::Vector3 m_LeftPalmLocal{ 0.0f, 0.0f, 1.0f };
+	DirectX::SimpleMath::Vector3 m_LeftPalmCenterLocal{ 0.0f, 5.0f, 0.0f };
+
+	// リロード
+	bool m_ReloadActive = false;
+	float m_ReloadProgress = 0.0f;
+	bool m_ReloadFromEmpty = false;
+	bool m_ReloadDropped = false;      // このリロードで、もう古いマガジンを落としたか
+	bool m_MagazineDropPending = false; // 落とした座標を、まだ Game が受け取っていない
+	DirectX::SimpleMath::Matrix m_MagazineDropFrame;
+	DirectX::SimpleMath::Matrix m_MagazineFrame; // 今のマガジンの座標(小物の座標)
+	bool m_MagazineVisible = true;
+	int m_ChestNode = -1; // Spine2(リロードで銃を引き寄せる胸)
+	int m_HipsNode = -1;  // Hips(マガジン入れの位置の基準)
 	float m_GunWeight = 0.0f; // 0 = ライトの握り方、1 = 銃の握り方(持ち替えのとき少しずつ変える)
 	DirectX::SimpleMath::Matrix m_ItemInHand;         // 今の握り方: 小物 = これ × 手首
 	DirectX::SimpleMath::Matrix m_HandInItemRotation; // 今の握り方の逆向き(小物から見た手首の向き、回転だけ)
