@@ -290,6 +290,9 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす(止まっているとき)", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
 		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす(歩くとき)", &settings.gunCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);
 		ImGui::DragFloat3(u8"しゃがむとき左ひじを向ける方向", &settings.gunCrouchLeftPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがんで歩くとき左ひじを向ける方向", &settings.gunCrouchWalkLeftPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(銃)", &settings.gunCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(ライト)", &settings.flashlightCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(止まっているとき)", &settings.flashlightCrouchOffset.x, 0.5f, -40.0f, 40.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(歩くとき)", &settings.flashlightCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);
 		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える
@@ -732,12 +735,23 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(止まっているとき、度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(歩くとき、度)", &animation.crouchWalkHeadUpDeg, 0.0f, 40.0f);
-			ImGui::SliderFloat(u8"腰を落とす(止まっているとき、cm)", &animation.crouchHipDrop, 0.0f, 25.0f);
+			ImGui::SliderFloat(u8"腰を落とす(止まっているとき、cm。- で上げる)", &animation.crouchHipDrop, -30.0f, 25.0f);
 			ImGui::SliderFloat(u8"腰を落とす(歩くとき、cm)", &animation.crouchWalkHipDrop, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
 			ImGui::DragFloat3(u8"左の手首の位置(肩から、止まっているとき)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左の手首の位置(肩から、歩くとき)", &animation.crouchWalkLeftHand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SeparatorText(u8"しゃがんで止まっているときの脚");
+			ImGui::SliderFloat(u8"ひざを正面へ向ける割合", &animation.crouchKneeForward, 0.0f, 1.0f);
+			ImGui::DragFloat3(u8"左の足首を動かす(cm)", &animation.crouchFootOffset[0].x, 0.5f, -40.0f, 40.0f);
+			ImGui::DragFloat3(u8"右の足首を動かす(cm)", &animation.crouchFootOffset[1].x, 0.5f, -40.0f, 40.0f);
+			ImGui::SliderFloat(u8"左のつま先を下げる(度)", &animation.crouchFootPitchDeg[0], -30.0f, 80.0f);
+			ImGui::SliderFloat(u8"右のつま先を下げる(度)", &animation.crouchFootPitchDeg[1], -30.0f, 80.0f);
+			ImGui::SeparatorText(u8"しゃがむ動き");
+			ImGui::Checkbox(u8"しゃがむアニメーションを流す", &animation.crouchDownMotion);
+			ImGui::SliderFloat(u8"しゃがむ速さ", &animation.crouchDownRate, 0.5f, 2.5f);
+			ImGui::SliderFloat(u8"しゃがむアニメーションへ混ぜる時間(秒)", &animation.crouchDownFadeIn, 0.0f, 0.5f);
+			ImGui::SliderFloat(u8"しゃがみの待機へ混ぜる時間(秒)", &animation.crouchDownFadeOut, 0.05f, 1.0f);
 			ImGui::SeparatorText(u8"立ち上がり");
 			ImGui::Checkbox(u8"立ち上がる動きを足す", &animation.standUpMotion);
 			ImGui::SliderFloat(u8"前へ倒す(度)", &animation.standUpLeanDeg, 0.0f, 40.0f);

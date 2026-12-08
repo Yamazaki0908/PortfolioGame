@@ -81,6 +81,7 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_Run = model.AddClip(folder + "Slow Run.fbx");
 	m_CrouchIdle = model.AddClip(folder + "Crouching Idle.fbx");
 	m_CrouchWalk = model.AddClip(folder + "Crouched Walking.fbx");
+	m_StandToCrouch = model.AddClip(folder + "Standing To Crouched.fbx");
 	m_Dying = model.AddClip(folder + "Dying.fbx");
 	// その場で向きを変えるアニメーション(腰の回転は取り除き、プレイヤーの向きの方を回す)
 	m_TurnLeft = model.AddTurnClip(folder + "Left Turn.fbx");
@@ -397,6 +398,7 @@ PlayerAnimator::ArmPose PlayerAnimator::FlashlightBase() const
 	ArmPose pose = LerpArm(WithUp(m_Settings.flashlight), WithUp(m_Settings.flashlightRun), m_RunWeight);
 	// しゃがんでいるときは手を上げて前へ(止まっているとき・歩くときを、歩いている度合いで混ぜる)
 	pose.hand += Vector3::Lerp(m_Settings.flashlightCrouchOffset, m_Settings.flashlightCrouchWalkOffset, m_CrouchMove) * m_CrouchWeight;
+	pose.pole = Vector3::Lerp(pose.pole, m_Settings.flashlightCrouchWalkPole, m_CrouchWeight * m_CrouchMove); // 歩くときはひじを張り出す
 	return NaturalLightPose(pose);
 }
 
@@ -405,6 +407,7 @@ PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
 	ArmPose pose = LerpArm(WithUp(m_Settings.gun), WithUp(m_Settings.gunRun), m_RunWeight);
 	// しゃがんでいるときは銃を上げる(止まっているとき・歩くときを、歩いている度合いで混ぜる)
 	pose.hand += Vector3::Lerp(m_Settings.gunCrouchOffset, m_Settings.gunCrouchWalkOffset, m_CrouchMove) * m_CrouchWeight;
+	pose.pole = Vector3::Lerp(pose.pole, m_Settings.gunCrouchWalkPole, m_CrouchWeight * m_CrouchMove); // 歩くときはひじを張り出す
 	return pose;
 }
 
@@ -453,7 +456,8 @@ void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
 
 	// ---- 2. 左腕の IK と手首の向き ----
 	// 左ひじの向き(しゃがんでいるときは、腕を体から離す向きへ)
-	const Vector3 leftPole = Vector3::Lerp(m_Settings.gunLeftPole, m_Settings.gunCrouchLeftPole, m_CrouchWeight);
+	const Vector3 leftPole = Vector3::Lerp(m_Settings.gunLeftPole,
+		Vector3::Lerp(m_Settings.gunCrouchLeftPole, m_Settings.gunCrouchWalkLeftPole, m_CrouchMove), m_CrouchWeight);
 	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, ToModel(leftPole));
 	model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
 
@@ -917,6 +921,8 @@ void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 	m_CrouchMove = 0.0f;
 	m_StandUpTime = -1.0f;
 	m_WantedCrouch = false;
+	m_CrouchingDown = false;
+	m_WasCrouchState = false;
 	m_Accel = 0.0f;
 	m_HasLastMotion = false;
 	m_HasSwingCenter = false;
@@ -983,6 +989,15 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	// その場で向きを変えている間は、旋回のアニメーション。
 	// 新しい旋回が始まったら最初から流し、プレイヤーと同じ速さで再生する
 	// (プレイヤーの向きはこのアニメーションの腰の回転どおりに回るので、足の動きと合う)
+	const Player::MoveState state = player.GetMoveState();
+	const bool crouchState = state == Player::MoveState::Crouch || state == Player::MoveState::CrouchWalk;
+	const bool enteredCrouch = !m_WasCrouchState && state == Player::MoveState::Crouch;
+	m_WasCrouchState = crouchState;
+	if (player.IsTurning() || player.IsAiming())
+	{
+		m_CrouchingDown = false; // 旋回・構えに切り替わったら、しゃがむアニメーションはやめる
+	}
+
 	const Player::TurnState& turn = player.GetTurn();
 	if (player.IsTurning())
 	{
@@ -1040,6 +1055,24 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	if (m_StandUpTime >= 0.0f && clip != m_CrouchIdle && clip != m_CrouchWalk)
 	{
 		fade = m_Settings.standUpFadeSeconds;
+	}
+
+	// 立った所からしゃがむとき(止まったまま)は、しゃがむアニメーションを 1 回流してから、しゃがみの待機へ。
+	// しゃがみ歩きへ移ったり、立ち上がったりしたら、そこでやめて普通に切り替える
+	if (m_Settings.crouchDownMotion && m_StandToCrouch >= 0 && enteredCrouch)
+	{
+		m_CrouchingDown = true;
+		model.Play(m_StandToCrouch, m_Settings.crouchDownFadeIn, false, true);
+	}
+	if (m_CrouchingDown)
+	{
+		if (state == Player::MoveState::Crouch && !model.IsFinished())
+		{
+			model.SetPlaybackRate(m_Settings.crouchDownRate);
+			return;
+		}
+		m_CrouchingDown = false;
+		fade = m_Settings.crouchDownFadeOut;
 	}
 
 	if (clip < 0)
@@ -1246,8 +1279,14 @@ void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, boo
 	// しゃがみ: 腰を落として、ひざを深く曲げる(脚の向きを変えるので、背骨をひねる前に)
 	if (m_Settings.posture)
 	{
+		// 腰の高さは止まっているとき・歩くときを混ぜる。足の位置・ひざの向きは止まっているときだけ
+		// (しゃがみ歩きはアニメーションの足の運びのまま)
 		const float drop = m_Settings.crouchHipDrop + (m_Settings.crouchWalkHipDrop - m_Settings.crouchHipDrop) * m_CrouchMove;
-		LowerHips(model, drop * m_CrouchWeight + standDip);
+		const float still = m_CrouchWeight * (1.0f - m_CrouchMove);
+		const Vector3 footOffset[2] = { m_Settings.crouchFootOffset[0] * still, m_Settings.crouchFootOffset[1] * still };
+		const float footPitch[2] = {
+			m_Settings.crouchFootPitchDeg[0] * kDegToRad * still, m_Settings.crouchFootPitchDeg[1] * kDegToRad * still };
+		ShapeLegs(model, drop * m_CrouchWeight + standDip, footOffset, footPitch, m_Settings.crouchKneeForward * still);
 	}
 	// 構えている間は弱める(構えの切り替えに合わせて、なめらかに)
 	const float weight = 1.0f - m_AimWeight;
@@ -1322,7 +1361,18 @@ void PlayerAnimator::UpdateStandUp(const Player& player, float deltaTime, float&
 // =============================================================================
 void PlayerAnimator::LowerHips(SkinnedModel& model, float drop)
 {
-	if (drop < 0.05f || m_HipsNode < 0)
+	const Vector3 noOffset[2] = { Vector3::Zero, Vector3::Zero };
+	const float noPitch[2] = { 0.0f, 0.0f };
+	ShapeLegs(model, drop, noOffset, noPitch, 0.0f);
+}
+
+// 腰を落とすのと同じ手順で、足首の位置・つま先の向き・ひざの向きも変える
+// (覚えた足首の位置と向きに、ずらす分を足してから、脚を IK で伸ばし直す)
+void PlayerAnimator::ShapeLegs(SkinnedModel& model, float drop, const Vector3 footOffset[2], const float footPitch[2], float kneeForward)
+{
+	const bool moveFeet = footOffset[0].LengthSquared() + footOffset[1].LengthSquared() > 0.01f ||
+		std::fabs(footPitch[0]) + std::fabs(footPitch[1]) > 0.001f;
+	if ((std::fabs(drop) < 0.05f && !moveFeet && kneeForward < 0.001f) || m_HipsNode < 0)
 	{
 		return;
 	}
@@ -1345,13 +1395,25 @@ void PlayerAnimator::LowerHips(SkinnedModel& model, float drop)
 		Quaternion rotation;
 		Matrix(*foot).Decompose(scale, rotation, footPosition[side]);
 		footRotation[side] = Matrix::CreateFromQuaternion(rotation);
-		// ひざを曲げる向き = 今のひざの向き。脚がほぼまっすぐでも決まるよう、前を少し足す
-		kneePole[side] = (knee->Translation() - hip->Translation()) + m_ModelForward * 10.0f;
+		// ひざを曲げる向き = 今のひざの向き。脚がほぼまっすぐでも決まるよう、前を少し足す。
+		// kneeForward の割合だけ、真正面(開いたひざを閉じる)へ寄せる
+		Vector3 current = (knee->Translation() - hip->Translation()) + m_ModelForward * 10.0f;
+		const float length = current.Length();
+		kneePole[side] = Vector3::Lerp(current, m_ModelForward * length, std::clamp(kneeForward, 0.0f, 1.0f));
+		// 足首をずらし、つま先を下げる(キャラクターの右を軸に回す)
+		footPosition[side] += ToModel(footOffset[side]);
+		if (std::fabs(footPitch[side]) > 0.0001f)
+		{
+			footRotation[side] *= Matrix::CreateFromAxisAngle(m_ModelRight, footPitch[side]);
+		}
 		valid[side] = true;
 	}
 	// ---- 2. 腰を下げる ----
-	model.MoveNodeInModel(m_HipsNode, ToModel(Vector3(0.0f, -drop, 0.0f)));
-	// ---- 3. 足首を元の位置・向きへ ----
+	if (std::fabs(drop) >= 0.05f)
+	{
+		model.MoveNodeInModel(m_HipsNode, ToModel(Vector3(0.0f, -drop, 0.0f)));
+	}
+	// ---- 3. 足首を元の位置・向きへ(ずらす分を足して)----
 	for (int side = 0; side < 2; ++side)
 	{
 		if (!valid[side])

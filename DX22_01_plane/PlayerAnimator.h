@@ -89,16 +89,21 @@ public:
 		// そのままだと銃が床の近くまで下がる。上げて体に引き寄せる
 		DirectX::SimpleMath::Vector3 gunCrouchOffset{ 0.0f, 26.0f, 8.0f };
 		// しゃがんで歩くとき。上半身を前へ倒すので、前へも出さないと手と前腕がベストに埋まる
-		DirectX::SimpleMath::Vector3 gunCrouchWalkOffset{ 0.0f, 8.0f, 20.0f };
+		DirectX::SimpleMath::Vector3 gunCrouchWalkOffset{ 7.0f, 10.0f, 24.0f };
 		// ライトも同じ(しゃがむと肩が低く、太ももが上がってくるので、手を上げて前へ)
 		DirectX::SimpleMath::Vector3 flashlightCrouchOffset{ 0.0f, 16.0f, 8.0f };
-		DirectX::SimpleMath::Vector3 flashlightCrouchWalkOffset{ 0.0f, 18.0f, 12.0f };
+		DirectX::SimpleMath::Vector3 flashlightCrouchWalkOffset{ 7.0f, 18.0f, 16.0f };
 		// 構えていないときも、左手を銃に添える(お手本の両手持ちの左手を、銃に対して同じ所に置く)
 		bool gunTwoHanded = true;
 		DirectX::SimpleMath::Vector3 gunLeftPole{ -0.7f, -0.6f, -0.3f }; // 左ひじを向ける方向(外・下・少し後ろ)
 		// しゃがんでいるときの左ひじの向き。上半身が前へ倒れているので、下・後ろへ向けると
 		// 左の前腕が胸の前を横切ってベストに付く。外へ張り出して、腕を体から離す
 		DirectX::SimpleMath::Vector3 gunCrouchLeftPole{ -1.0f, -0.3f, 0.2f };
+		// しゃがんで歩くときのひじの向き(銃の左ひじ、銃・ライトの右ひじ)。しゃがみ歩きは上半身が大きく前へ倒れるので、
+		// 下へ向けたままだと上腕が脇に沿って、後ろから見ると腕がベストに埋まる。外・上へ張り出して、脇をあける
+		DirectX::SimpleMath::Vector3 gunCrouchWalkLeftPole{ -1.0f, 0.3f, 0.4f };
+		DirectX::SimpleMath::Vector3 gunCrouchWalkPole{ 1.0f, 0.5f, 0.4f };
+		DirectX::SimpleMath::Vector3 flashlightCrouchWalkPole{ 1.0f, 0.4f, 0.3f };
 		// お手本の左手は、銃の左横から手のひらを銃へ向けて、右手を包む持ち方。ただし銃から 12cm ほど離れている。
 		// 銃身の軸のまわりに少し回して(- = 手を上へ回す。回しすぎると手のひらが銃の上にかぶさる)、
 		// 右へ寄せて、右手の指に左手のひらを重ね、親指を銃口の方へ伸ばす持ち方にする
@@ -192,7 +197,7 @@ public:
 		float postureRate = 6.0f;      // 傾きが目標へ近づく速さ
 		// しゃがみ: Mixamo のしゃがみは背中が大きく丸まり、下を向いている。
 		// 背中を起こし、顔を上げて、低い姿勢のまま前を見て身構える形にする
-		float crouchUprightDeg = 40.0f;     // しゃがんで止まっているとき、背中を起こす角度(背筋を立てて、銃・ライトを胸の前で構える)
+		float crouchUprightDeg = 25.0f;     // しゃがんで止まっているとき、背中を起こす角度(背筋を立てて、銃・ライトを胸の前で構える)
 		// しゃがんで歩くとき。起こしすぎると背筋が立って浅いしゃがみに見えるので、少しだけにして、
 		// 上半身をやや前へ倒したまま(重心を前に)、顔を上げて前を見て、そっと進む
 		float crouchWalkUprightDeg = 10.0f;
@@ -210,9 +215,22 @@ public:
 		float standUpDip = 3.0f;          // 立ちきったときにひざで受け止めて沈む深さ(cm)
 		float standUpHeadShare = 0.8f;    // 倒した分のうち、首と頭で打ち消す割合
 		float standUpFadeSeconds = 0.25f; // しゃがみのアニメーションから立つアニメーションへ切り替える時間
+		// 止まったまましゃがむとき: しゃがむアニメーション(Standing To Crouched)を 1 回流してから、しゃがみの待機へ
+		bool crouchDownMotion = true;
+		float crouchDownRate = 1.0f;      // しゃがむアニメーションの再生の速さ
+		float crouchDownFadeIn = 0.1f;    // 立つ形からしゃがむアニメーションへ切り替える時間(秒)
+		float crouchDownFadeOut = 0.3f;   // しゃがむアニメーションから、しゃがみの待機へ切り替える時間(秒)
 		// 腰を落とす高さ(cm)。足は床に着けたまま、脚の IK でひざを深く曲げて、低く構える
-		float crouchHipDrop = 0.0f;         // しゃがんで止まっているとき(片ひざを床に着くので、下げるとひざが埋まる)
+		float crouchHipDrop = -18.0f;       // しゃがんで止まっているとき(- で腰を上げる。かかとの上に座り込まない)
 		float crouchWalkHipDrop = 10.0f;    // しゃがんで歩くとき
+		// しゃがんで止まっているときの脚の形。Mixamo のしゃがみはかかとの上に腰を下ろし、ひざを左右へ開くので、
+		// 横から見るとカエルのように見える。腰を少し浮かせ、左足を前・右ひざを後ろへ下げて前後に開き、
+		// ひざを前へ向けて閉じる(いつでも動ける、身構えたしゃがみ)
+		float crouchKneeForward = 0.7f;     // ひざの曲がる向きを、正面へ寄せる割合(0 = アニメーションのまま、1 = 真正面)
+		// 足首を動かす量(cm。キャラクターから見た向き、x = 右、y = 上、z = 前)と、つま先を下げる角度(度)。[0] = 左足、[1] = 右足
+		// 左足は前へ踏み出し、右足は後ろへ引いてかかとを上げ、つま先を立てる(右ひざが床に近づく)
+		DirectX::SimpleMath::Vector3 crouchFootOffset[2] = { { -2.0f, 0.0f, 14.0f }, { 2.0f, 8.0f, -18.0f } };
+		float crouchFootPitchDeg[2] = { 0.0f, 50.0f };
 		// しゃがみの左腕: アニメーションは左腕を前へ垂らして大きく振るので、体の横へ引き寄せる
 		// (肩から見た手首の位置とひじの向き。x はキャラクターの右なので、左腕は外 = -x)
 		ArmPose crouchLeftArm{ { -2.0f, -24.0f, 20.0f }, { -1.0f, -0.2f, -0.6f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
@@ -306,6 +324,11 @@ private:
 	void UpdateStandUp(const Player& player, float deltaTime, float& lean, float& dip);
 	// 腰を drop(cm)だけ落とし、足首は元の位置・向きのまま、脚の IK でひざを深く曲げる
 	void LowerHips(SkinnedModel& model, float drop);
+	// 脚の形を変える: 腰を drop(cm)だけ落とし(- で上げる)、足首を footOffset(キャラクターから見た向き、cm)だけ動かして
+	// つま先を footPitch(ラジアン、+ = 下げる)だけ下げ、ひざの曲がる向きを kneeForward の割合だけ正面へ寄せる。
+	// [0] = 左足、[1] = 右足
+	void ShapeLegs(SkinnedModel& model, float drop, const DirectX::SimpleMath::Vector3 footOffset[2],
+		const float footPitch[2], float kneeForward);
 	// しゃがみの左腕を、体の横へ引き寄せる(m_CrouchWeight の割合で)
 	void TuckLeftArm(SkinnedModel& model, bool caught);
 	// アニメーションの右腕の振り(手首の、いつもの位置からのずれ。キャラクターから見た向き、cm)
@@ -338,6 +361,9 @@ private:
 	int m_Run = -1;
 	int m_CrouchIdle = -1;
 	int m_CrouchWalk = -1;
+	int m_StandToCrouch = -1;      // 立った所からしゃがむ(1 回だけ流す)
+	bool m_CrouchingDown = false;  // しゃがむアニメーションを流している間
+	bool m_WasCrouchState = false; // 前のフレームでしゃがみ(止まっている・歩いている)だったか
 	int m_Dying = -1;
 	int m_TurnLeft = -1;   // その場で左へ向きを変える
 	int m_TurnRight = -1;  // その場で右へ向きを変える
