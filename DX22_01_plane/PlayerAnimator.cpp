@@ -407,8 +407,8 @@ PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
 // お手本(Pistol Idle)は両手で銃を握っている。そのときの「銃から見た左手の座標」を、
 // 今の銃の座標に掛けると、今の左手の置き場所と向きになる:
 //   1. 左手の目標 = 銃から見た左手 × 持ち方の調整 × 銃(m_ItemFrame)。
-//      お手本は右手の下に手のひらを上にして添える持ち方なので、銃身の軸のまわりに回して、
-//      右手を横から包む持ち方にする(銃口を下げて持つと、下から添える形は離れて見える)
+//      お手本は銃の左横から右手を包む持ち方だが、銃から離れているので、少し回して右へ寄せる
+//      (左手のひらを右手の指に重ね、親指は銃口の方へ)
 //   2. 左腕を 2 本の骨の IK で目標へ伸ばし(ひじは外・下へ)、手首の向きを目標に合わせる
 //   3. 左手の指をお手本の形にする(銃を包む形)
 // 持ち替えの途中・構えの切り替えの途中は、アニメーションの左腕と混ぜる。
@@ -433,7 +433,7 @@ void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
 	}
 
 	// ---- 1. 左手の目標 ----
-	// お手本の左手を、銃身の軸(銃の正面 = z)のまわりに回し、位置を少し動かしてから、今の銃の座標に掛ける
+	// お手本の左手を、銃身の軸(銃の正面 = z)のまわりに回し、銃へ寄せてから、今の銃の座標に掛ける
 	const Matrix adjust = Matrix::CreateRotationZ(m_Settings.gunLeftHandTurnDeg * kDegToRad) *
 		Matrix::CreateTranslation(m_Settings.gunLeftHandOffset);
 	const Matrix target = m_LeftHandInGun * adjust * m_ItemFrame;

@@ -89,10 +89,11 @@ public:
 		// 構えていないときも、左手を銃に添える(お手本の両手持ちの左手を、銃に対して同じ所に置く)
 		bool gunTwoHanded = true;
 		DirectX::SimpleMath::Vector3 gunLeftPole{ -0.7f, -0.6f, -0.3f }; // 左ひじを向ける方向(外・下・少し後ろ)
-		// お手本の左手は、右手の下に手のひらを上にして添える持ち方(ティーカップ持ち)。
-		// 銃身の軸のまわりに回して、右手を横から包む持ち方にする(- = 銃の左側へ回す)
-		float gunLeftHandTurnDeg = -75.0f;
-		DirectX::SimpleMath::Vector3 gunLeftHandOffset{ 0.0f, 0.0f, 0.0f }; // 左手の位置の微調整(銃の右・上・前、cm)
+		// お手本の左手は、銃の左横から手のひらを銃へ向けて、右手を包む持ち方。ただし銃から 12cm ほど離れている。
+		// 銃身の軸のまわりに少し回して(- = 手を上へ回す。回しすぎると手のひらが銃の上にかぶさる)、
+		// 右へ寄せて、右手の指に左手のひらを重ね、親指を銃口の方へ伸ばす持ち方にする
+		float gunLeftHandTurnDeg = -15.0f;
+		DirectX::SimpleMath::Vector3 gunLeftHandOffset{ 5.0f, 0.0f, 0.0f }; // 左手の位置の微調整(銃の右・上・前、cm)
 		// アニメーションの右腕の振りを、銃を持つ手にどれだけ残すか(両手で握るので、ライトより小さく)
 		float gunSwingWalk = 0.1f;
 		float gunSwingRun = 0.25f;
