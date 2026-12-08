@@ -407,7 +407,15 @@ PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
 	ArmPose pose = LerpArm(WithUp(m_Settings.gun), WithUp(m_Settings.gunRun), m_RunWeight);
 	// しゃがんでいるときは銃を上げる(止まっているとき・歩くときを、歩いている度合いで混ぜる)
 	pose.hand += Vector3::Lerp(m_Settings.gunCrouchOffset, m_Settings.gunCrouchWalkOffset, m_CrouchMove) * m_CrouchWeight;
-	pose.pole = Vector3::Lerp(pose.pole, m_Settings.gunCrouchWalkPole, m_CrouchWeight * m_CrouchMove); // 歩くときはひじを張り出す
+	const float walk = m_CrouchWeight * m_CrouchMove;
+	pose.pole = Vector3::Lerp(pose.pole, m_Settings.gunCrouchWalkPole, walk); // 歩くときはひじを張り出す
+	// しゃがみ歩きの銃口の向き(向きを変えたら、上の向きも決め直す)
+	if (walk > 0.001f)
+	{
+		pose.aim = Vector3::Lerp(pose.aim, m_Settings.gunCrouchWalkAim, walk);
+		pose.up = Vector3::Zero;
+		pose = WithUp(pose);
+	}
 	return pose;
 }
 

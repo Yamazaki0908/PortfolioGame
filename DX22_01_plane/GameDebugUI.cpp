@@ -292,6 +292,7 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		ImGui::DragFloat3(u8"しゃがむとき左ひじを向ける方向", &settings.gunCrouchLeftPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがんで歩くとき左ひじを向ける方向", &settings.gunCrouchWalkLeftPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(銃)", &settings.gunCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがんで歩くときの銃口の向き", &settings.gunCrouchWalkAim.x, 0.02f, -1.0f, 1.0f);
 		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(ライト)", &settings.flashlightCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(止まっているとき)", &settings.flashlightCrouchOffset.x, 0.5f, -40.0f, 40.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(歩くとき)", &settings.flashlightCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);

@@ -88,8 +88,9 @@ public:
 		// しゃがんでいるときに、銃を持つ手をずらす量(肩から見て、cm)。しゃがみは肩が低いので、
 		// そのままだと銃が床の近くまで下がる。上げて体に引き寄せる
 		DirectX::SimpleMath::Vector3 gunCrouchOffset{ 0.0f, 26.0f, 8.0f };
-		// しゃがんで歩くとき。上半身を前へ倒すので、前へも出さないと手と前腕がベストに埋まる
-		DirectX::SimpleMath::Vector3 gunCrouchWalkOffset{ 7.0f, 10.0f, 24.0f };
+		// しゃがんで歩くとき: 両手を体の真ん中、みぞおちの下あたりに寄せて、銃を体の近くに構える
+		// (腕を伸ばして前へ突き出さない。身構えて、そっと進む)
+		DirectX::SimpleMath::Vector3 gunCrouchWalkOffset{ 4.0f, 10.0f, 12.0f };
 		// ライトも同じ(しゃがむと肩が低く、太ももが上がってくるので、手を上げて前へ)
 		DirectX::SimpleMath::Vector3 flashlightCrouchOffset{ 0.0f, 16.0f, 8.0f };
 		DirectX::SimpleMath::Vector3 flashlightCrouchWalkOffset{ 7.0f, 18.0f, 16.0f };
@@ -101,9 +102,11 @@ public:
 		DirectX::SimpleMath::Vector3 gunCrouchLeftPole{ -1.0f, -0.3f, 0.2f };
 		// しゃがんで歩くときのひじの向き(銃の左ひじ、銃・ライトの右ひじ)。しゃがみ歩きは上半身が大きく前へ倒れるので、
 		// 下へ向けたままだと上腕が脇に沿って、後ろから見ると腕がベストに埋まる。外・上へ張り出して、脇をあける
-		DirectX::SimpleMath::Vector3 gunCrouchWalkLeftPole{ -1.0f, 0.3f, 0.4f };
-		DirectX::SimpleMath::Vector3 gunCrouchWalkPole{ 1.0f, 0.5f, 0.4f };
+		DirectX::SimpleMath::Vector3 gunCrouchWalkLeftPole{ -1.0f, 0.0f, 0.1f };
+		DirectX::SimpleMath::Vector3 gunCrouchWalkPole{ 1.0f, 0.0f, -0.2f };
 		DirectX::SimpleMath::Vector3 flashlightCrouchWalkPole{ 1.0f, 0.4f, 0.3f };
+		// しゃがんで歩くときの銃口の向き(キャラクターから見た向き)。斜め 45 度下の前、少し体の内側へ
+		DirectX::SimpleMath::Vector3 gunCrouchWalkAim{ -0.1f, -0.7f, 0.7f };
 		// お手本の左手は、銃の左横から手のひらを銃へ向けて、右手を包む持ち方。ただし銃から 12cm ほど離れている。
 		// 銃身の軸のまわりに少し回して(- = 手を上へ回す。回しすぎると手のひらが銃の上にかぶさる)、
 		// 右へ寄せて、右手の指に左手のひらを重ね、親指を銃口の方へ伸ばす持ち方にする
@@ -200,7 +203,7 @@ public:
 		float crouchUprightDeg = 25.0f;     // しゃがんで止まっているとき、背中を起こす角度(背筋を立てて、銃・ライトを胸の前で構える)
 		// しゃがんで歩くとき。起こしすぎると背筋が立って浅いしゃがみに見えるので、少しだけにして、
 		// 上半身をやや前へ倒したまま(重心を前に)、顔を上げて前を見て、そっと進む
-		float crouchWalkUprightDeg = 10.0f;
+		float crouchWalkUprightDeg = 14.0f;
 		float crouchHeadUpDeg = 0.0f;       // さらに顔を上げる角度(止まっているとき。背中を十分起こすので、そのままで前を向く)
 		float crouchWalkHeadUpDeg = 20.0f;  // しゃがんで歩くとき(前へ倒した分も起こして、目線は前)
 		// しゃがみから立ち上がる: ふわっと浮くのではなく、脚で押し上げる重さを出す
