@@ -231,6 +231,15 @@ public:
 		// 左足は前へ踏み出し、右足は後ろへ引いてかかとを上げ、つま先を立てる(右ひざが床に近づく)
 		DirectX::SimpleMath::Vector3 crouchFootOffset[2] = { { -2.0f, 0.0f, 14.0f }, { 2.0f, 8.0f, -18.0f } };
 		float crouchFootPitchDeg[2] = { 0.0f, 50.0f };
+		// しゃがみ歩きの足運び。Mixamo のしゃがみ歩きは、1 歩ごとに腰が 11cm も上下し、歩幅が 70cm と大きく、
+		// ひざが左右へずれて体が斜めを向く(大股でぴょこぴょこ進む)。腰の高さを保ったまま、小さな歩幅で
+		// 足を体の下へ運び、ひざを前へ向けて、静かに滑るように進む形にする
+		float crouchWalkBobKeep = 0.3f;     // 腰の上下の揺れを残す割合(0 = 揺れない、1 = アニメーションのまま)
+		float crouchWalkBobRate = 2.0f;     // 腰の高さの平均を求める速さ(小さいほど長い時間で平均する)
+		float crouchWalkStride = 0.75f;     // 歩幅の割合(1 = アニメーションのまま。小さくすると、その分だけ速く足を運ぶ)
+		float crouchWalkKneeForward = 0.5f; // ひざの曲がる向きを、正面へ寄せる割合
+		// 足首を動かす量(cm、キャラクターから見た向き)。[0] = 左足、[1] = 右足。右へ寄っている足を体の下へ戻す
+		DirectX::SimpleMath::Vector3 crouchWalkFootOffset[2] = { { -3.0f, 0.0f, 0.0f }, { -5.0f, 0.0f, 0.0f } };
 		// しゃがみの左腕: アニメーションは左腕を前へ垂らして大きく振るので、体の横へ引き寄せる
 		// (肩から見た手首の位置とひじの向き。x はキャラクターの右なので、左腕は外 = -x)
 		ArmPose crouchLeftArm{ { -2.0f, -24.0f, 20.0f }, { -1.0f, -0.2f, -0.6f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
@@ -327,8 +336,9 @@ private:
 	// 脚の形を変える: 腰を drop(cm)だけ落とし(- で上げる)、足首を footOffset(キャラクターから見た向き、cm)だけ動かして
 	// つま先を footPitch(ラジアン、+ = 下げる)だけ下げ、ひざの曲がる向きを kneeForward の割合だけ正面へ寄せる。
 	// [0] = 左足、[1] = 右足
+	// strideScale: 足首の前後の位置(腰から見た)を、この割合に縮める(歩幅を小さくする)
 	void ShapeLegs(SkinnedModel& model, float drop, const DirectX::SimpleMath::Vector3 footOffset[2],
-		const float footPitch[2], float kneeForward);
+		const float footPitch[2], float kneeForward, float strideScale = 1.0f);
 	// しゃがみの左腕を、体の横へ引き寄せる(m_CrouchWeight の割合で)
 	void TuckLeftArm(SkinnedModel& model, bool caught);
 	// アニメーションの右腕の振り(手首の、いつもの位置からのずれ。キャラクターから見た向き、cm)
@@ -464,6 +474,7 @@ private:
 	float m_CrouchMove = 0.0f;   // しゃがんで歩いている度合い(0 = 止まっている、1 = しゃがみ歩きの速さ)
 	float m_StandUpTime = -1.0f; // しゃがみから立ち上がり始めてからの時間(秒。-1 = 立ち上がっていない)
 	bool m_WantedCrouch = false; // 前のフレームでしゃがみたかったか(立ち上がり始めを見つける)
+	float m_HipMean = 0.0f;      // しゃがみ歩きの腰の高さの平均(キャラクターから見た上向き、cm)。上下の揺れを抑える基準
 	// 脚の骨(しゃがみで腰を落とすとき、足を床に着けたままひざを曲げる)。[0] = 左、[1] = 右
 	struct LegNodes
 	{

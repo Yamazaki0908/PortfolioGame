@@ -747,6 +747,13 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::DragFloat3(u8"右の足首を動かす(cm)", &animation.crouchFootOffset[1].x, 0.5f, -40.0f, 40.0f);
 			ImGui::SliderFloat(u8"左のつま先を下げる(度)", &animation.crouchFootPitchDeg[0], -30.0f, 80.0f);
 			ImGui::SliderFloat(u8"右のつま先を下げる(度)", &animation.crouchFootPitchDeg[1], -30.0f, 80.0f);
+			ImGui::SeparatorText(u8"しゃがみ歩きの足運び");
+			ImGui::SliderFloat(u8"腰の上下の揺れを残す割合", &animation.crouchWalkBobKeep, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"腰の高さを平均する速さ", &animation.crouchWalkBobRate, 0.5f, 8.0f);
+			ImGui::SliderFloat(u8"歩幅の割合", &animation.crouchWalkStride, 0.4f, 1.2f);
+			ImGui::SliderFloat(u8"ひざを正面へ向ける割合(歩くとき)", &animation.crouchWalkKneeForward, 0.0f, 1.0f);
+			ImGui::DragFloat3(u8"左の足首を動かす(歩くとき、cm)", &animation.crouchWalkFootOffset[0].x, 0.5f, -30.0f, 30.0f);
+			ImGui::DragFloat3(u8"右の足首を動かす(歩くとき、cm)", &animation.crouchWalkFootOffset[1].x, 0.5f, -30.0f, 30.0f);
 			ImGui::SeparatorText(u8"しゃがむ動き");
 			ImGui::Checkbox(u8"しゃがむアニメーションを流す", &animation.crouchDownMotion);
 			ImGui::SliderFloat(u8"しゃがむ速さ", &animation.crouchDownRate, 0.5f, 2.5f);

@@ -1045,7 +1045,8 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 		break;
 	case Player::MoveState::CrouchWalk:
 		clip = m_CrouchWalk;
-		rate = RateFor(model, clip, speed);
+		// 歩幅を縮めた分だけ速く足を運ぶ(同じ速さで進んでも、足が床を滑らない)
+		rate = RateFor(model, clip, speed) / std::clamp(m_Settings.crouchWalkStride, 0.3f, 1.5f);
 		fade = kCrouchFadeSeconds;
 		break;
 	default: // Idle と Fall
@@ -1283,10 +1284,30 @@ void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, boo
 		// (しゃがみ歩きはアニメーションの足の運びのまま)
 		const float drop = m_Settings.crouchHipDrop + (m_Settings.crouchWalkHipDrop - m_Settings.crouchHipDrop) * m_CrouchMove;
 		const float still = m_CrouchWeight * (1.0f - m_CrouchMove);
-		const Vector3 footOffset[2] = { m_Settings.crouchFootOffset[0] * still, m_Settings.crouchFootOffset[1] * still };
+		const float walk = m_CrouchWeight * m_CrouchMove;
+		const Vector3 footOffset[2] = {
+			m_Settings.crouchFootOffset[0] * still + m_Settings.crouchWalkFootOffset[0] * walk,
+			m_Settings.crouchFootOffset[1] * still + m_Settings.crouchWalkFootOffset[1] * walk };
 		const float footPitch[2] = {
 			m_Settings.crouchFootPitchDeg[0] * kDegToRad * still, m_Settings.crouchFootPitchDeg[1] * kDegToRad * still };
-		ShapeLegs(model, drop * m_CrouchWeight + standDip, footOffset, footPitch, m_Settings.crouchKneeForward * still);
+		// しゃがみ歩きの腰の上下: 平均の高さより上なら下げ、下なら上げて、揺れを crouchWalkBobKeep の割合に抑える
+		float bobDrop = 0.0f;
+		if (const Matrix* hips = model.GetNodeGlobal(m_HipsNode))
+		{
+			const float height = ToCharacter(hips->Translation()).y;
+			if (walk < 0.01f)
+			{
+				m_HipMean = height; // 歩いていない間は、今の高さから平均を取り直す
+			}
+			else
+			{
+				m_HipMean += (height - m_HipMean) * SmoothFactor(m_Settings.crouchWalkBobRate, deltaTime);
+			}
+			bobDrop = (height - m_HipMean) * (1.0f - m_Settings.crouchWalkBobKeep) * walk;
+		}
+		const float kneeForward = m_Settings.crouchKneeForward * still + m_Settings.crouchWalkKneeForward * walk;
+		const float stride = 1.0f + (m_Settings.crouchWalkStride - 1.0f) * walk;
+		ShapeLegs(model, drop * m_CrouchWeight + standDip + bobDrop, footOffset, footPitch, kneeForward, stride);
 	}
 	// 構えている間は弱める(構えの切り替えに合わせて、なめらかに)
 	const float weight = 1.0f - m_AimWeight;
@@ -1368,10 +1389,12 @@ void PlayerAnimator::LowerHips(SkinnedModel& model, float drop)
 
 // 腰を落とすのと同じ手順で、足首の位置・つま先の向き・ひざの向きも変える
 // (覚えた足首の位置と向きに、ずらす分を足してから、脚を IK で伸ばし直す)
-void PlayerAnimator::ShapeLegs(SkinnedModel& model, float drop, const Vector3 footOffset[2], const float footPitch[2], float kneeForward)
+void PlayerAnimator::ShapeLegs(SkinnedModel& model, float drop, const Vector3 footOffset[2], const float footPitch[2], float kneeForward, float strideScale)
 {
 	const bool moveFeet = footOffset[0].LengthSquared() + footOffset[1].LengthSquared() > 0.01f ||
-		std::fabs(footPitch[0]) + std::fabs(footPitch[1]) > 0.001f;
+		std::fabs(footPitch[0]) + std::fabs(footPitch[1]) > 0.001f || std::fabs(strideScale - 1.0f) > 0.001f;
+	const Matrix* hips = model.GetNodeGlobal(m_HipsNode);
+	const Vector3 hipsPosition = hips != nullptr ? hips->Translation() : Vector3::Zero;
 	if ((std::fabs(drop) < 0.05f && !moveFeet && kneeForward < 0.001f) || m_HipsNode < 0)
 	{
 		return;
@@ -1400,6 +1423,9 @@ void PlayerAnimator::ShapeLegs(SkinnedModel& model, float drop, const Vector3 fo
 		Vector3 current = (knee->Translation() - hip->Translation()) + m_ModelForward * 10.0f;
 		const float length = current.Length();
 		kneePole[side] = Vector3::Lerp(current, m_ModelForward * length, std::clamp(kneeForward, 0.0f, 1.0f));
+		// 歩幅を縮める: 腰から見た足首の前後の位置を strideScale 倍に
+		const float along = (footPosition[side] - hipsPosition).Dot(m_ModelForward);
+		footPosition[side] += m_ModelForward * (along * (strideScale - 1.0f));
 		// 足首をずらし、つま先を下げる(キャラクターの右を軸に回す)
 		footPosition[side] += ToModel(footOffset[side]);
 		if (std::fabs(footPitch[side]) > 0.0001f)
