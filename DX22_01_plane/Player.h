@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <SimpleMath.h>
+#include <vector>
 
 #include "Collision.h"
 #include "GameObject.h"
@@ -15,7 +16,11 @@ class DebugDraw;
 //
 // 毎フレームの流れ(Update):
 //   入力を読む → しゃがみ・懐中電灯の切り替え → 高さを変える →
-//   速度を決める → 当たり判定つきで動く → 向きを変える → 動きの状態を決める
+//   旋回(その場で向き直る・クイックターン)を始める/進める →
+//   向きを変える → 速度を決める → 当たり判定つきで動く → 動きの状態を決める
+//
+// 動きの重さ: 体は入力の方向へ一瞬では向かず(1 秒に回れる角度に上限がある)、
+// 体の正面へ進む。止まっているときに大きく向きを変えると、足を踏み替えて向き直る。
 // =============================================================================
 class Player : public GameObject
 {
@@ -23,12 +28,56 @@ public:
 	// 調整用の数値。ImGui のプレイヤーウィンドウから変えられる。
 	struct Settings
 	{
-		float walkSpeed = 3.0f;      // 歩く速さ(1 秒に進む距離)
-		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を速めに再生して自然に見える範囲にしている
-		float runSpeed = 4.5f;
+		// 歩く速さ(1 秒に進む距離)。歩きのアニメーション(1 秒に約 1.66m 進む)とほぼ同じ速さにして、
+		// せかせかしない、一歩ずつ確かめるような歩きにする
+		float walkSpeed = 1.8f;
+		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を少し速めに再生して自然に見える範囲。
+		// 追いかけてくる敵(3.5)より少し速く、走れば振り切れる
+		float runSpeed = 4.0f;
 		float crouchSpeed = 1.5f;    // しゃがみ歩きの速さ
-		float acceleration = 14.0f;  // 大きいほど早く目標の速さになる(止まるときも同じ)
-		float turnSpeed = 12.0f;     // 大きいほど早く進む方向を向く
+		// ---- 動きの重さ ----
+		// 歩き出しは少しためて、止まるのはそれより早く(体の重さを感じさせる)
+		float acceleration = 6.0f;   // 大きいほど早く目標の速さになる(動き出すとき)
+		float deceleration = 10.0f;  // 大きいほど早く止まる
+		float turnSpeed = 10.0f;     // 大きいほど早く進む方向を向く
+		// 1 秒に向きを変えられる角度の上限(度)。走っているときは小回りが利かない
+		float maxTurnSpeedWalkDeg = 360.0f;
+		float maxTurnSpeedRunDeg = 220.0f;
+		// 体の正面へ進む(入力の方向へ横滑りしない)。入力が体の正面からずれているほど遅くなり、
+		// 大きく向きを変えるときは、弧を描くか、いったん足が止まってから向き直る
+		bool moveAlongFacing = true;
+
+		// ---- その場で向きを変える(足を踏み替える) ----
+		// 止まっているとき、入力が体の正面からこれ以上ずれていたら、旋回のアニメーションで向き直る
+		bool turnInPlace = true;
+		float turnInPlaceMinDeg = 60.0f;
+		float turnInPlaceRate = 2.4f;   // 旋回のアニメーションの再生速度(1 = そのまま。約 175 度に 1.6 秒 → 2.4 で約 0.7 秒)
+		float turnExitDeg = 35.0f;      // 残りがこの角度より小さく、移動の入力があれば、歩き出しへつなぐ
+
+		// ---- クイックターン(後ろへの入力 + 走るボタンを押す) ----
+		bool quickTurn = true;
+		float quickTurnMinDeg = 120.0f; // 入力が体の正面からこれ以上後ろなら「後ろへの入力」とみなす
+		float quickTurnRate = 1.5f;     // クイックターンのアニメーションの再生速度(1 = 0.67 秒で 180 度 → 1.5 で約 0.45 秒)
+		// 止まっているときに大きく向きを変える入力が来てから、旋回を始めるまでの猶予(秒)。
+		// この間に走るボタンを押せばクイックターンになる(「後ろ」と「走る」をほぼ同時に押したとき)
+		float turnInputBuffer = 0.1f;
+
+		// ---- 銃を構える(右クリック / LT を押している間)----
+		// 構えている間は体がカメラの向きを向き、入力の方向へそのまま歩く(後ろ歩き・横歩き)。走れない
+		// 構えたまま歩く速さ。前・横・後ろで変える(狙いながらなので、後ろへはゆっくり下がる)。
+		// 構えて歩くアニメーション(前 2.7、横 2.2〜2.5、後ろ 1.5 m/s)を 0.55〜0.6 倍くらいで再生する速さ
+		float aimWalkSpeed = 1.5f;      // 前へ
+		float aimWalkSpeedSide = 1.3f;  // 横へ
+		float aimWalkSpeedBack = 0.9f;  // 後ろへ
+		float aimTurnRate = 16.0f;      // 歩いているとき、体がカメラの向きへ向く速さ(大きいほど早い)
+		// 立ち止まって構えている間は、狙う向きが体の正面から aimHoldDeg に収まるうちは足を動かさず、
+		// 上半身のひねりだけで狙う。はみ出したら足を踏み替えて、体ごとカメラの方へ向き直る
+		bool aimPlantFeet = true;
+		float aimHoldDeg = 25.0f;
+		float aimStepTurnRate = 8.0f;        // 踏み替えて向き直る速さ(大きいほど早い)
+		float aimStepMaxTurnSpeedDeg = 450.0f; // そのとき 1 秒に回れる角度の上限
+		float aimStepDoneDeg = 3.0f;         // 残りがこの角度になったら、向き直りをやめる
+
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
 		float standHeight = 1.8f;    // 立っているときの身長
@@ -115,6 +164,55 @@ public:
 	}
 	void ClearHeldLight() { m_HasHeldLight = false; }
 
+	// ---- 向きを変える動き(その場で旋回・クイックターン) ----
+	// 旋回のアニメーションの「時間 → 回った角度」(ラジアン、+ = 右回り)。
+	// 体の向きをこの角度どおりに回すので、足の踏み替えと体の向きがずれない。
+	struct TurnCurve
+	{
+		float duration = 0.0f;       // アニメーションの長さ(秒、再生速度 1 のとき)
+		std::vector<float> yaw;      // 0 秒から duration 秒までを等間隔に区切った各点での角度
+		bool IsValid() const { return duration > 0.0f && yaw.size() >= 2; }
+		float Sample(float time) const;
+		float Total() const { return yaw.empty() ? 0.0f : yaw.back(); }
+	};
+	enum class TurnKind
+	{
+		None,
+		Left,  // その場で左へ
+		Right, // その場で右へ
+		Quick, // クイックターン
+	};
+	// 今の旋回の様子(アニメーションを合わせるのに使う)
+	struct TurnState
+	{
+		TurnKind kind = TurnKind::None;
+		float time = 0.0f;       // アニメーションの何秒目か
+		float rate = 1.0f;       // アニメーションの再生速度
+		int serial = 0;          // 旋回を始めるたびに 1 増える(新しい旋回が始まったかを見分ける)
+		float startYaw = 0.0f;   // 始めたときの向き
+		float angle = 0.0f;      // 回りたい角度(+ = 右回り)
+		// 移動の入力で始めた旋回か(false = 止まっているとき、カメラの向きへ体を向け直す旋回)。
+		// 入力で振り向いたときは、カメラも振り向いた先へ回り込む(回り込まないと、またカメラの方へ向き直ってしまう)
+		bool fromInput = false;
+	};
+	// 旋回のアニメーションを渡す(読み込んだ後に 1 回)。渡さなければ、旋回せずになめらかに向く
+	void SetTurnCurves(const TurnCurve& left, const TurnCurve& right, const TurnCurve& quick);
+	const TurnState& GetTurn() const { return m_Turn; }
+	bool IsTurning() const { return m_Turn.kind != TurnKind::None; }
+	// その場で angle(ラジアン、+ = 右回り)だけ向きを変える。止まっていて、旋回中でないときだけ。
+	// 始められたら true
+	bool RequestTurnInPlace(float angle);
+
+	// ---- 銃を構える ----
+	// 銃を持っていて、構えるボタンを押していて、立って地面にいる間だけ構える
+	bool IsAiming() const { return m_Aiming; }
+	// 構えたまま、体から見て direction(x = 右、y = 前、長さ 1)の向きへ歩くときの速さ
+	float AimWalkSpeedToward(const DirectX::SimpleMath::Vector2& direction) const;
+	// 構えたまま立ち止まって、足を踏み替えて向き直っている速さ(ラジアン/秒、+ = 右回り。ほかのときは 0)
+	float GetAimStepTurnSpeed() const { return m_AimStepTurnSpeed; }
+	// false にすると構えない(デバッグ画面でマウスカーソルを出している間など)
+	void SetAimAllowed(bool allowed) { m_AimAllowed = allowed; }
+
 	// 体のカプセル(動きの状態で色が変わる)と、向いている方向の線を描く
 	void AddDebugShapes(DebugDraw& debugDraw) const;
 
@@ -124,6 +222,8 @@ private:
 	{
 		DirectX::SimpleMath::Vector2 move{ 0.0f, 0.0f }; // x = 左右、y = 前後(長さ 1 以下)
 		bool run = false;              // 走るボタンを押している
+		bool runTrigger = false;       // 走るボタンを押した瞬間(クイックターン)
+		bool aim = false;              // 構えるボタンを押している
 		bool crouchToggle = false;     // しゃがむボタンを押した瞬間
 		bool flashlightToggle = false; // 懐中電灯のボタンを押した瞬間
 		bool equipmentToggle = false;  // 持ち替えのボタンを押した瞬間
@@ -134,6 +234,11 @@ private:
 	void UpdateHeight(float deltaTime);
 	// 速さや接地から、今の動きの状態(MoveState)を決める
 	void UpdateMoveState(bool runRequested);
+	// 旋回を始める(curve がなければ false)
+	bool StartTurn(TurnKind kind, float angle, bool fromInput);
+	// 旋回中の向きを進める。終わったら TurnKind::None に戻す
+	void UpdateTurn(float deltaTime);
+	const TurnCurve& CurveFor(TurnKind kind) const;
 
 	const CollisionWorld* m_World = nullptr;
 	Settings m_Settings;
@@ -152,4 +257,14 @@ private:
 	bool m_HasHeldLight = false;
 	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
 	MoveState m_MoveState = MoveState::Idle;
+
+	TurnCurve m_TurnLeftCurve;
+	TurnCurve m_TurnRightCurve;
+	TurnCurve m_QuickTurnCurve;
+	TurnState m_Turn;
+	float m_TurnInputTime = 0.0f; // 止まったまま、大きく向きを変える入力が続いている時間
+	bool m_Aiming = false;
+	bool m_AimAllowed = true;
+	bool m_AimStepping = false;     // 構えたまま、足を踏み替えて向き直っている途中
+	float m_AimStepTurnSpeed = 0.0f;
 };

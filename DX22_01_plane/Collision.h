@@ -74,6 +74,16 @@ namespace Collision
 		const AABB& box,
 		float& outDistance,
 		DirectX::SimpleMath::Vector3& outNormal);
+
+	// レイとカプセルが maxDistance 以内で当たれば true(弾と敵の体)。direction は長さ 1。
+	// 始点がカプセルの中にあるレイは当たらない扱いにする。
+	bool RayVsCapsule(
+		const DirectX::SimpleMath::Vector3& origin,
+		const DirectX::SimpleMath::Vector3& direction,
+		float maxDistance,
+		const Capsule& capsule,
+		float& outDistance,
+		DirectX::SimpleMath::Vector3& outNormal);
 }
 
 // ステージの動かない当たり判定(箱の集まり)。

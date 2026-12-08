@@ -49,11 +49,20 @@ public:
 
 	// アニメーションを読み込み、その番号を返す(失敗したら -1)。Init の後に呼ぶ。
 	int AddClip(const std::string& path, const std::string& rootNodeName = "mixamorig:Hips");
+	// その場で向きを変えるアニメーションを読み込む。腰の左右の回転を取り除き、
+	// 回った角度は GetClip(番号)->SampleRootYaw で読める(プレイヤーの向きの方を回すため)
+	int AddTurnClip(const std::string& path, const std::string& rootNodeName = "mixamorig:Hips");
 	const AnimationClip* GetClip(int index) const;
 
 	// clip を再生する。今と同じ clip なら何もしない(restart が true なら最初から)。
 	// fadeSeconds: 前のアニメーションから混ぜながら切り替える時間。loop: 繰り返すか
 	void Play(int clip, float fadeSeconds, bool loop = true, bool restart = false);
+	// 複数のアニメーションを割合で混ぜて再生する(構えたまま前・後ろ・左右へ歩くときなど)。
+	// blendId: 混ぜ方の番号。今と同じ blendId なら続きから再生し、割合と速さだけを変える。
+	// clips[i] を weights[i] の割合で混ぜ、rates[i] の速さで進める。どのアニメーションも
+	// 「1 周の何割か」をそろえて再生するので、長さが違っても足を出すタイミングが合う。
+	static constexpr int kMaxBlendClips = 6;
+	void PlayBlend(int blendId, const int* clips, const float* weights, const float* rates, int count, float fadeSeconds);
 	void SetPlaybackRate(float rate) { m_Rate = rate; }
 	int GetCurrentClip() const { return m_Current.clip; }
 	// 繰り返さないアニメーションが最後まで再生されたか
@@ -73,6 +82,8 @@ public:
 	void OrientBone(int lower, int end, const DirectX::SimpleMath::Matrix& rotation, float forearmShare);
 	// ノードのローカルな回転を上書きする(指を握る形にするときなど)。終わったら RefreshBones を呼ぶ。
 	void SetLocalRotation(int node, const DirectX::SimpleMath::Quaternion& rotation);
+	// ノードの今のローカルな回転(IK で書き換える前の形を覚えておき、後で混ぜるときなど)
+	DirectX::SimpleMath::Quaternion GetLocalRotation(int node) const;
 	// ノードを、その位置を中心にモデル空間で rotation だけ回す(先の骨も一緒に回る)。
 	// 骨の行列もすぐ計算し直すので、続けて別の骨を回してよい
 	void RotateNodeInModel(int node, const DirectX::SimpleMath::Quaternion& rotation);
@@ -97,11 +108,19 @@ private:
 	struct Playback
 	{
 		int clip = -1;
-		float time = 0.0f; // 秒
+		float time = 0.0f; // 秒(混ぜて再生するときは、1 周の何割か 0〜1)
 		bool loop = true;
+		// 混ぜて再生するとき(PlayBlend)。blendCount が 0 なら clip を 1 つだけ再生する
+		int blendId = -1;
+		int blendCount = 0;
+		int blendClips[kMaxBlendClips] = {};
+		float blendWeights[kMaxBlendClips] = {};
+		float blendRates[kMaxBlendClips] = {};
 	};
 
 	void Advance(Playback& playback, float deltaTime) const;
+	// playback の今の姿勢を out に書く(アニメーションが動かさない骨はバインドポーズ)
+	void SamplePlayback(const Playback& playback, Pose& out);
 	bool CreateShaders();
 
 	std::string m_FilePath;
@@ -121,7 +140,7 @@ private:
 	float m_Rate = 1.0f;
 
 	// 計算用(毎フレーム使い回す)
-	Pose m_Bind, m_PoseA, m_PoseB, m_Pose;
+	Pose m_Bind, m_PoseA, m_PoseB, m_PoseC, m_Pose;
 	std::vector<DirectX::SimpleMath::Matrix> m_Globals;
 	std::vector<DirectX::SimpleMath::Matrix> m_SkinMatrices;
 

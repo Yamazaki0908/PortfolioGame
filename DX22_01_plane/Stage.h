@@ -13,29 +13,33 @@ class SceneLighting;
 class WaypointGraph;
 
 // =============================================================================
-// ステージ(5 部屋の館)
+// ステージ(9 部屋の館。天井の高さ 4.5m)
 //
 // 上から見た配置(上が北 = +z、右が東 = +x):
 //
-//   z=10  +-----------+----[出口]----+
-//         | 書斎 (R4) |  出口ホール  |
-//         |   鍵2     |    (R5)      |
-//   z=0   +--[扉:鍵1]-+--------[  ]--+
-//         |          廊下 (R3)       |
-//   z=-4  +--[  ]--+--------[  ]-----+
-//         | 玄関  [  ]   倉庫 (R2)    |
-//         | (R1)   |   しゃがみ奥に鍵1 |
-//   z=-12 +--------+------------------+
-//        x=-12   x=-2               x=12
+//   z=10  +-----------+----[出口]----+--------+----------+
+//         | 書斎 (R4) |  出口ホール  [  ] 寝室  |  礼拝堂   |
+//         | 礼拝堂の鍵 |    (R5)      |  (R8)  | (R9) 祭壇 |
+//         |           |              |        | 出口の鍵  |
+//   z=0   +--[扉:鍵1]-+--------[  ]--+-[  ]---+--[扉:鍵2]-+
+//         |                   廊下 (R3)                    |
+//   z=-4  +--[  ]--+--------[  ]-----+--------+------[  ]--+
+//         | 玄関  [  ]   倉庫 (R2)   [  ] 食堂 [  ] 台所   |
+//         | (R1)   |   しゃがみ奥に鍵1 |  (R6)  |  (R7)    |
+//   z=-12 +--------+------------------+--------+----------+
+//        x=-12   x=-2               x=12     x=20       x=26
+//   (寝室と礼拝堂の境目は x=19)
 //
 // 遊びの流れ: 玄関スタート → 倉庫の奥(しゃがまないと入れない)で「倉庫の鍵」
-//   → 廊下の書斎の扉を開ける → 書斎で「出口の鍵」 → 出口ホールの扉から脱出
+//   → 廊下の書斎の扉を開ける → 書斎で「礼拝堂の鍵」 → 廊下の東の奥の礼拝堂を開ける
+//   → 祭壇で「出口の鍵」 → 出口ホールの扉から脱出
+// 倉庫 → 食堂 → 台所 → 廊下 と、寝室 ↔ 出口ホール は回り道(敵をまくのに使う)。
 //
 // このクラスが受け持つもの:
 //   - 壁・床・家具の箱を作る(BoxObject = 見た目と当たり判定が同じ箱)
 //   - 鍵とドアの状態、プレイヤーが近くで調べたときの処理
 //   - 部屋ごとの固定カメラ(CameraShot)と、その部屋の範囲
-//   - 敵のウェイポイント、巡回ルート、スタート位置
+//   - 敵のウェイポイント、敵ごとのスタート位置と巡回ルート
 // =============================================================================
 
 // 部屋ごとの固定カメラ。プレイヤーが範囲(x と z)に入ると、このカメラに切り替わる。
@@ -62,8 +66,16 @@ public:
 	enum KeyId
 	{
 		KeyStorage = 0, // 倉庫の鍵: 書斎の扉を開ける
-		KeyExit = 1,    // 出口の鍵: 出口の扉を開ける(= クリア)
+		KeyChapel = 1,  // 礼拝堂の鍵: 礼拝堂の扉を開ける
+		KeyExit = 2,    // 出口の鍵: 出口の扉を開ける(= クリア)
 		KeyCount
+	};
+
+	// 敵 1 体ぶんのスタート位置と巡回ルート
+	struct EnemySpawn
+	{
+		DirectX::SimpleMath::Vector3 position{ 0.0f, 0.0f, 0.0f };
+		std::vector<DirectX::SimpleMath::Vector3> patrolRoute;
 	};
 
 	struct Door
@@ -122,8 +134,7 @@ public:
 	static const char* GetKeyName(int key);
 
 	DirectX::SimpleMath::Vector3 GetPlayerSpawn() const { return m_PlayerSpawn; }
-	DirectX::SimpleMath::Vector3 GetEnemySpawn() const { return m_EnemySpawn; }
-	const std::vector<DirectX::SimpleMath::Vector3>& GetPatrolRoute() const { return m_PatrolRoute; }
+	const std::vector<EnemySpawn>& GetEnemySpawns() const { return m_EnemySpawns; }
 	const std::vector<Door>& GetDoors() const { return m_Doors; }
 	const std::vector<KeyItem>& GetKeys() const { return m_Keys; }
 
@@ -166,6 +177,5 @@ private:
 	std::vector<KeyItem> m_Keys;
 	std::vector<CameraShot> m_Shots;
 	DirectX::SimpleMath::Vector3 m_PlayerSpawn{ 0.0f, 0.0f, 0.0f };
-	DirectX::SimpleMath::Vector3 m_EnemySpawn{ 0.0f, 0.0f, 0.0f };
-	std::vector<DirectX::SimpleMath::Vector3> m_PatrolRoute;
+	std::vector<EnemySpawn> m_EnemySpawns;
 };

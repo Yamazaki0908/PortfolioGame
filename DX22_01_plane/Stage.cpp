@@ -17,9 +17,10 @@ using DirectX::SimpleMath::Vector3;
 
 namespace
 {
-	constexpr float kWallHeight = 3.0f;    // 壁の高さ(天井はない。固定カメラが上から見るため)
+	constexpr float kWallHeight = 4.5f;    // 壁の高さ = 部屋の高さ(天井はない。固定カメラが上から見るため)
 	constexpr float kWallHalf = 0.2f;      // 壁の厚さの半分(厚さ 0.4)
-	constexpr float kDoorHeight = 2.4f;    // 出入口の高さ(上に「まぐさ」の壁が乗る)
+	constexpr float kDoorHeight = 2.8f;    // 出入口の高さ(上に「まぐさ」の壁が乗る)
+	constexpr float kCameraHeight = 7.0f;  // 部屋の固定カメラの高さ(壁より上から見下ろす)
 	constexpr float kCrouchOpening = 1.2f; // しゃがまないと通れない開口部の高さ
 	constexpr float kTakeKeyDistance = 1.4f;  // この距離まで近づくと鍵を拾える
 	constexpr float kUseDoorDistance = 1.8f;  // この距離まで近づくと扉を調べられる
@@ -187,28 +188,41 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	// ---- 床(部屋ごとに 1 枚。上の面が y = 0) ----
 	AddBox(Vector3(-12.0f, -0.2f, -12.0f), Vector3(-2.0f, 0.0f, -4.0f), kFloorColor, Material::Floor); // 玄関
 	AddBox(Vector3(-2.0f, -0.2f, -12.0f), Vector3(12.0f, 0.0f, -4.0f), kFloorColor, Material::Floor);  // 倉庫
-	AddBox(Vector3(-12.0f, -0.2f, -4.0f), Vector3(12.0f, 0.0f, 0.0f), kFloorColor, Material::Floor);   // 廊下
+	AddBox(Vector3(12.0f, -0.2f, -12.0f), Vector3(20.0f, 0.0f, -4.0f), kFloorColor, Material::Floor);  // 食堂
+	AddBox(Vector3(20.0f, -0.2f, -12.0f), Vector3(26.0f, 0.0f, -4.0f), kFloorColor, Material::Floor);  // 台所
+	AddBox(Vector3(-12.0f, -0.2f, -4.0f), Vector3(26.0f, 0.0f, 0.0f), kFloorColor, Material::Floor);   // 廊下
 	AddBox(Vector3(-12.0f, -0.2f, 0.0f), Vector3(0.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);    // 書斎
 	AddBox(Vector3(0.0f, -0.2f, 0.0f), Vector3(12.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);     // 出口ホール
+	AddBox(Vector3(12.0f, -0.2f, 0.0f), Vector3(19.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);    // 寝室
+	AddBox(Vector3(19.0f, -0.2f, 0.0f), Vector3(26.0f, 0.0f, 10.0f), kFloorColor, Material::Floor);    // 礼拝堂
 
 	// ---- 外周の壁 ----
-	AddWallX(-12.0f, -12.2f, 12.2f, {}, kDoorHeight);            // 南
-	AddWallX(10.0f, -12.2f, 12.2f, { { 5.0f, 7.0f } }, kDoorHeight); // 北(出口の扉の所を開ける)
-	AddWallZ(-12.0f, -12.0f, 10.0f, {}, kDoorHeight);            // 西
-	AddWallZ(12.0f, -12.0f, 10.0f, {}, kDoorHeight);             // 東
+	AddWallX(-12.0f, -12.2f, 26.2f, {}, kDoorHeight);                // 南
+	AddWallX(10.0f, -12.2f, 26.2f, { { 5.0f, 7.0f } }, kDoorHeight); // 北(出口の扉の所を開ける)
+	AddWallZ(-12.0f, -12.0f, 10.0f, {}, kDoorHeight);                // 西
+	AddWallZ(26.0f, -12.0f, 10.0f, {}, kDoorHeight);                 // 東
 
 	// ---- 部屋の間の壁(開口部 = 出入口) ----
-	// 玄関・倉庫 と 廊下 の間: 玄関側と倉庫側に 1 つずつ
-	AddWallX(-4.0f, -12.0f, 12.0f, { { -9.0f, -7.0f }, { 6.0f, 8.0f } }, kDoorHeight);
-	// 廊下 と 書斎・出口ホール の間: 書斎の扉(鍵つき)と、出口ホールへの出入口
-	AddWallX(0.0f, -12.0f, 12.0f, { { -5.0f, -3.0f }, { 8.0f, 10.0f } }, kDoorHeight);
+	// 南の部屋(玄関・倉庫・食堂・台所)と廊下の間: 玄関・倉庫・台所に 1 つずつ(食堂は廊下に出られない)
+	AddWallX(-4.0f, -12.0f, 26.0f, { { -9.0f, -7.0f }, { 6.0f, 8.0f }, { 23.0f, 25.0f } }, kDoorHeight);
+	// 廊下と北の部屋の間: 書斎の扉(鍵つき)、出口ホール、寝室、礼拝堂の扉(鍵つき)
+	AddWallX(0.0f, -12.0f, 26.0f, { { -5.0f, -3.0f }, { 8.0f, 10.0f }, { 13.0f, 15.0f }, { 22.0f, 24.0f } }, kDoorHeight);
 	// 玄関 と 倉庫 の間
 	AddWallZ(-2.0f, -12.0f, -4.0f, { { -9.0f, -7.0f } }, kDoorHeight);
+	// 倉庫 と 食堂 の間
+	AddWallZ(12.0f, -12.0f, -4.0f, { { -7.0f, -5.0f } }, kDoorHeight);
+	// 食堂 と 台所 の間
+	AddWallZ(20.0f, -12.0f, -4.0f, { { -9.0f, -7.0f } }, kDoorHeight);
 	// 書斎 と 出口ホール の間(つながっていない)
 	AddWallZ(0.0f, 0.0f, 10.0f, {}, kDoorHeight);
+	// 出口ホール と 寝室 の間
+	AddWallZ(12.0f, 0.0f, 10.0f, { { 6.5f, 8.5f } }, kDoorHeight);
+	// 寝室 と 礼拝堂 の間(つながっていない)
+	AddWallZ(19.0f, 0.0f, 10.0f, {}, kDoorHeight);
 
-	// ---- 扉 ----
+	// ---- 扉(この順番が m_Doors の番号。GetObjective で使う) ----
 	AddDoor(u8"書斎の扉", -5.0f, -3.0f, 0.0f, KeyStorage, false, kDoorColor);
+	AddDoor(u8"礼拝堂の扉", 22.0f, 24.0f, 0.0f, KeyChapel, false, kDoorColor);
 	AddDoor(u8"出口の扉", 5.0f, 7.0f, 10.0f, KeyExit, true, kExitDoorColor);
 
 	// ---- 玄関(R1): スタート地点。低い戸棚の裏にしゃがんで隠れられる ----
@@ -216,8 +230,8 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	AddBox(Vector3(-5.5f, 0.0f, -11.6f), Vector3(-3.5f, 0.8f, -10.6f), kWoodColor, Material::Wood); // テーブル
 
 	// ---- 倉庫(R2): 棚と木箱。南東の奥は、しゃがまないと入れない小部屋 ----
-	AddBox(Vector3(1.0f, 0.0f, -11.8f), Vector3(5.0f, 2.2f, -11.2f), kShelfColor, Material::Wood);  // 南の壁ぎわの棚
-	AddBox(Vector3(1.0f, 0.0f, -6.2f), Vector3(5.0f, 2.2f, -5.6f), kShelfColor, Material::Wood);    // 北側の棚
+	AddBox(Vector3(1.0f, 0.0f, -11.8f), Vector3(5.0f, 2.6f, -11.2f), kShelfColor, Material::Wood);  // 南の壁ぎわの棚
+	AddBox(Vector3(1.0f, 0.0f, -6.2f), Vector3(5.0f, 2.6f, -5.6f), kShelfColor, Material::Wood);    // 北側の棚
 	AddBox(Vector3(8.0f, 0.0f, -7.2f), Vector3(9.0f, 0.9f, -6.2f), kWoodColor, Material::Wood);     // 木箱
 	AddBox(Vector3(-1.6f, 0.0f, -11.8f), Vector3(-0.6f, 0.9f, -10.8f), kWoodColor, Material::Wood); // 木箱(玄関の出入口のそば)
 	// 奥の小部屋: 西側の仕切りと、北側の仕切り(真ん中が高さ 1.2 の低い開口部)
@@ -225,30 +239,61 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	AddWallX(-9.5f, 9.3f, 12.0f, { { 10.2f, 11.4f } }, kCrouchOpening);
 	AddKey(KeyStorage, Vector3(10.9f, 0.0f, -10.9f));
 
-	// ---- 廊下(R3): 敵がよく通る。低い木箱が 1 つ ----
+	// ---- 廊下(R3): 敵がよく通る。東西に長い。低い木箱とベンチ ----
 	AddBox(Vector3(-1.0f, 0.0f, -3.8f), Vector3(0.0f, 0.9f, -3.1f), kWoodColor, Material::Wood);
+	AddBox(Vector3(17.0f, 0.0f, -3.8f), Vector3(18.5f, 0.5f, -3.3f), kWoodColor, Material::Wood);   // ベンチ
 
-	// ---- 書斎(R4): 本棚・机・柱。机の上に出口の鍵 ----
-	AddBox(Vector3(-11.8f, 0.0f, 2.0f), Vector3(-11.2f, 2.4f, 8.0f), kShelfColor, Material::Wood); // 本棚
+	// ---- 書斎(R4): 本棚・机・柱。机の上に礼拝堂の鍵 ----
+	AddBox(Vector3(-11.8f, 0.0f, 2.0f), Vector3(-11.2f, 3.2f, 8.0f), kShelfColor, Material::Wood); // 本棚
 	AddBox(Vector3(-7.0f, 0.0f, 6.0f), Vector3(-5.0f, 0.8f, 7.0f), kWoodColor, Material::Wood);    // 机
 	AddBox(Vector3(-3.0f, 0.0f, 4.0f), Vector3(-2.0f, kWallHeight, 5.0f), kWallColor, Material::Wall); // 柱
-	AddKey(KeyExit, Vector3(-6.0f, 0.8f, 6.5f));
+	AddKey(KeyChapel, Vector3(-6.0f, 0.8f, 6.5f));
 
-	// ---- 出口ホール(R5): 柱が 2 本。北の赤い扉が出口 ----
+	// ---- 出口ホール(R5): 柱が 2 本。北の赤い扉が出口。東は寝室へ抜けられる ----
 	AddBox(Vector3(3.0f, 0.0f, 3.0f), Vector3(4.0f, kWallHeight, 4.0f), kWallColor, Material::Wall);
 	AddBox(Vector3(8.0f, 0.0f, 6.0f), Vector3(9.0f, kWallHeight, 7.0f), kWallColor, Material::Wall);
 
+	// ---- 食堂(R6): 長いテーブルのまわりを回って敵をまける。倉庫と台所につながる ----
+	AddBox(Vector3(14.0f, 0.0f, -9.6f), Vector3(18.0f, 0.8f, -8.6f), kWoodColor, Material::Wood);   // 長いテーブル
+	AddBox(Vector3(12.4f, 0.0f, -11.8f), Vector3(13.2f, 2.4f, -11.0f), kShelfColor, Material::Wood); // 食器棚
+
+	// ---- 台所(R7): 調理台の島と、東の壁ぎわの流し台。北から廊下へ出られる ----
+	AddBox(Vector3(22.0f, 0.0f, -10.4f), Vector3(23.5f, 0.9f, -9.0f), kWoodColor, Material::Wood);  // 調理台(島)
+	AddBox(Vector3(25.2f, 0.0f, -11.6f), Vector3(25.8f, 0.9f, -7.0f), kWoodColor, Material::Wood);  // 流し台
+	AddBox(Vector3(25.2f, 0.0f, -6.0f), Vector3(25.8f, 2.4f, -4.4f), kShelfColor, Material::Wood);  // 背の高い戸棚
+
+	// ---- 寝室(R8): ベッドの陰にしゃがんで隠れられる。西は出口ホールへ抜けられる ----
+	AddBox(Vector3(16.0f, 0.0f, 6.0f), Vector3(18.6f, 0.6f, 9.6f), kWoodColor, Material::Wood);    // ベッド
+	AddBox(Vector3(18.0f, 0.0f, 0.6f), Vector3(18.75f, 2.4f, 2.6f), kShelfColor, Material::Wood);  // 洋服だんす
+	AddBox(Vector3(13.0f, 0.0f, 9.2f), Vector3(14.5f, 1.0f, 9.8f), kWoodColor, Material::Wood);    // 化粧台
+
+	// ---- 礼拝堂(R9): 鍵のかかった奥の部屋。並んだ長椅子の先、祭壇の上に出口の鍵 ----
+	AddBox(Vector3(21.5f, 0.0f, 8.6f), Vector3(23.5f, 1.0f, 9.6f), kWoodColor, Material::Wood);    // 祭壇
+	for (float z : { 2.6f, 4.4f, 6.2f })
+	{
+		AddBox(Vector3(20.6f, 0.0f, z), Vector3(21.8f, 0.5f, z + 0.5f), kWoodColor, Material::Wood); // 長椅子(西)
+		AddBox(Vector3(24.2f, 0.0f, z), Vector3(25.2f, 0.5f, z + 0.5f), kWoodColor, Material::Wood); // 長椅子(東)
+	}
+	AddKey(KeyExit, Vector3(22.5f, 1.0f, 9.1f));
+
 	// ---- 部屋ごとの固定カメラ ----
-	// 部屋の角の高い所から、部屋の中心あたりを見下ろす。廊下は東西で 2 つに分ける。
+	// 部屋の角の高い所から、部屋の中心あたりを見下ろす。廊下は長いので 3 つに分ける。
+	// (並び順 = デバッグ用ワープの番号)
+	const float h = kCameraHeight;
 	m_Shots =
 	{
 		//          名前              minX    maxX    minZ    maxZ      位置                           見る点                     追う割合
-		{ u8"玄関",       -12.0f, -2.0f, -12.0f, -4.0f, Vector3(-2.6f, 6.0f, -4.6f), Vector3(-8.0f, 0.0f, -9.0f), 0.3f },
-		{ u8"倉庫",        -2.0f, 12.0f, -12.0f, -4.0f, Vector3(-1.4f, 6.0f, -4.6f), Vector3(6.5f, 0.0f, -9.0f), 0.4f },
-		{ u8"廊下(西)",  -12.0f,  0.0f,  -4.0f,  0.0f, Vector3(-0.5f, 5.0f, -0.6f), Vector3(-8.0f, 0.0f, -2.6f), 0.2f },
-		{ u8"廊下(東)",    0.0f, 12.0f,  -4.0f,  0.0f, Vector3(0.5f, 5.0f, -0.6f), Vector3(8.0f, 0.0f, -2.6f), 0.2f },
-		{ u8"書斎",       -12.0f,  0.0f,   0.0f, 10.0f, Vector3(-0.8f, 6.0f, 0.8f), Vector3(-7.0f, 0.0f, 6.0f), 0.3f },
-		{ u8"出口ホール",   0.0f, 12.0f,   0.0f, 10.0f, Vector3(11.2f, 6.0f, 0.8f), Vector3(5.0f, 0.0f, 6.0f), 0.3f },
+		{ u8"玄関",       -12.0f, -2.0f, -12.0f, -4.0f, Vector3(-2.6f, h, -4.6f), Vector3(-8.0f, 0.0f, -9.0f), 0.3f },
+		{ u8"倉庫",        -2.0f, 12.0f, -12.0f, -4.0f, Vector3(-1.4f, h, -4.6f), Vector3(6.5f, 0.0f, -9.0f), 0.4f },
+		{ u8"廊下(西)",  -12.0f,  0.0f,  -4.0f,  0.0f, Vector3(-0.5f, h - 1.0f, -0.6f), Vector3(-8.0f, 0.0f, -2.6f), 0.2f },
+		{ u8"廊下(中)",    0.0f, 12.0f,  -4.0f,  0.0f, Vector3(0.5f, h - 1.0f, -0.6f), Vector3(8.0f, 0.0f, -2.6f), 0.2f },
+		{ u8"廊下(東)",   12.0f, 26.0f,  -4.0f,  0.0f, Vector3(12.5f, h - 1.0f, -0.6f), Vector3(20.0f, 0.0f, -2.6f), 0.2f },
+		{ u8"書斎",       -12.0f,  0.0f,   0.0f, 10.0f, Vector3(-0.8f, h, 0.8f), Vector3(-7.0f, 0.0f, 6.0f), 0.3f },
+		{ u8"出口ホール",   0.0f, 12.0f,   0.0f, 10.0f, Vector3(11.2f, h, 0.8f), Vector3(5.0f, 0.0f, 6.0f), 0.3f },
+		{ u8"食堂",        12.0f, 20.0f, -12.0f, -4.0f, Vector3(12.6f, h, -4.6f), Vector3(16.5f, 0.0f, -8.5f), 0.3f },
+		{ u8"台所",        20.0f, 26.0f, -12.0f, -4.0f, Vector3(20.6f, h, -4.6f), Vector3(23.5f, 0.0f, -8.5f), 0.3f },
+		{ u8"寝室",        12.0f, 19.0f,   0.0f, 10.0f, Vector3(12.6f, h, 0.6f), Vector3(16.0f, 0.0f, 6.0f), 0.3f },
+		{ u8"礼拝堂",      19.0f, 26.0f,   0.0f, 10.0f, Vector3(25.4f, h, 0.6f), Vector3(22.0f, 0.0f, 6.0f), 0.3f },
 	};
 
 	// ---- 敵のウェイポイント(出入口の両側に 1 つずつ置くのがコツ) ----
@@ -258,14 +303,28 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 		{ -8.0f, 0.0f, -5.3f }, { -7.0f, 0.0f, -8.0f }, { -3.2f, 0.0f, -8.0f },
 		// 倉庫
 		{ -0.8f, 0.0f, -8.0f }, { 3.0f, 0.0f, -8.5f }, { 6.5f, 0.0f, -8.5f },
-		{ 7.0f, 0.0f, -5.2f }, { 10.7f, 0.0f, -8.5f },
+		{ 7.0f, 0.0f, -5.2f }, { 10.7f, 0.0f, -8.5f }, { 10.0f, 0.0f, -5.0f },
 		// 廊下
 		{ -10.5f, 0.0f, -2.0f }, { -8.0f, 0.0f, -2.0f }, { -4.0f, 0.0f, -2.0f }, { 0.0f, 0.0f, -2.0f },
 		{ 4.0f, 0.0f, -2.0f }, { 7.0f, 0.0f, -2.0f }, { 9.0f, 0.0f, -2.0f }, { 10.5f, 0.0f, -2.0f },
+		{ 12.0f, 0.0f, -2.0f }, { 14.0f, 0.0f, -2.0f }, { 17.0f, 0.0f, -2.0f }, { 20.0f, 0.0f, -2.0f },
+		{ 23.0f, 0.0f, -2.0f }, { 24.5f, 0.0f, -2.0f },
 		// 書斎(扉が開くまではつながらない)
 		{ -4.0f, 0.0f, 1.6f }, { -4.0f, 0.0f, 4.8f }, { -8.0f, 0.0f, 4.0f }, { -9.0f, 0.0f, 8.5f }, { -3.0f, 0.0f, 8.5f },
 		// 出口ホール
 		{ 9.0f, 0.0f, 1.6f }, { 9.0f, 0.0f, 4.5f }, { 5.0f, 0.0f, 5.5f }, { 2.0f, 0.0f, 8.5f }, { 6.0f, 0.0f, 8.5f },
+		{ 10.6f, 0.0f, 7.5f },
+		// 食堂(テーブルのまわりを 1 周できる)
+		{ 13.4f, 0.0f, -6.0f }, { 16.0f, 0.0f, -6.5f }, { 19.0f, 0.0f, -6.0f }, { 19.0f, 0.0f, -8.0f },
+		{ 19.0f, 0.0f, -10.6f }, { 14.2f, 0.0f, -10.6f },
+		// 台所
+		{ 21.0f, 0.0f, -8.0f }, { 21.5f, 0.0f, -6.0f }, { 24.0f, 0.0f, -5.4f }, { 24.5f, 0.0f, -7.5f },
+		{ 24.0f, 0.0f, -11.2f }, { 21.0f, 0.0f, -11.2f },
+		// 寝室
+		{ 14.0f, 0.0f, 1.6f }, { 14.0f, 0.0f, 5.0f }, { 13.4f, 0.0f, 7.5f }, { 17.0f, 0.0f, 4.5f }, { 15.0f, 0.0f, 8.5f },
+		// 礼拝堂(扉が開くまでは廊下とつながらない)
+		{ 23.0f, 0.0f, 1.6f }, { 23.0f, 0.0f, 4.2f }, { 23.0f, 0.0f, 6.2f }, { 23.0f, 0.0f, 8.0f },
+		{ 20.0f, 0.0f, 7.9f }, { 20.0f, 0.0f, 1.6f },
 	};
 	for (const Vector3& point : points)
 	{
@@ -275,15 +334,47 @@ void Stage::Build(Scene& scene, SceneLighting* lighting,
 	// ---- スタート位置と巡回ルート ----
 	// 玄関の真ん中あたり(後ろに三人称カメラが入る余裕を空けておく)
 	m_PlayerSpawn = Vector3(-7.0f, 0.0f, -7.5f);
-	m_EnemySpawn = Vector3(2.0f, 0.0f, -2.0f);    // 廊下の真ん中
-	// 廊下の西端 → 東端 → 出口ホール → 倉庫 をぐるぐる回る
-	m_PatrolRoute =
+	m_EnemySpawns.clear();
 	{
-		Vector3(-10.5f, 0.0f, -2.0f),
-		Vector3(10.5f, 0.0f, -2.0f),
-		Vector3(5.0f, 0.0f, 5.5f),
-		Vector3(3.0f, 0.0f, -8.5f),
-	};
+		// 1 体目: 廊下の真ん中から。廊下の西端 → 東寄り → 出口ホール → 倉庫 をぐるぐる回る
+		EnemySpawn enemy;
+		enemy.position = Vector3(2.0f, 0.0f, -2.0f);
+		enemy.patrolRoute =
+		{
+			Vector3(-10.5f, 0.0f, -2.0f),
+			Vector3(10.5f, 0.0f, -2.0f),
+			Vector3(5.0f, 0.0f, 5.5f),
+			Vector3(3.0f, 0.0f, -8.5f),
+		};
+		m_EnemySpawns.push_back(enemy);
+	}
+	{
+		// 2 体目: 東側を回る。食堂 → 台所 → 廊下の東端 → 寝室 → 廊下
+		EnemySpawn enemy;
+		enemy.position = Vector3(16.0f, 0.0f, -6.5f);
+		enemy.patrolRoute =
+		{
+			Vector3(14.2f, 0.0f, -10.6f),
+			Vector3(24.0f, 0.0f, -11.2f),
+			Vector3(24.5f, 0.0f, -2.0f),
+			Vector3(17.0f, 0.0f, 4.5f),
+			Vector3(14.0f, 0.0f, -2.0f),
+		};
+		m_EnemySpawns.push_back(enemy);
+	}
+	{
+		// 3 体目: 鍵のかかった礼拝堂の中で、出口の鍵を守っている(扉を開けると出てくる)
+		EnemySpawn enemy;
+		enemy.position = Vector3(23.0f, 0.0f, 6.2f);
+		enemy.patrolRoute =
+		{
+			Vector3(23.0f, 0.0f, 8.0f),
+			Vector3(20.0f, 0.0f, 7.9f),
+			Vector3(20.0f, 0.0f, 1.6f),
+			Vector3(23.0f, 0.0f, 4.2f),
+		};
+		m_EnemySpawns.push_back(enemy);
+	}
 
 	m_Scene = nullptr;
 	m_Lighting = nullptr;
@@ -412,16 +503,27 @@ int Stage::FindShot(const Vector3& position, int current) const
 const char* Stage::GetObjective(unsigned int keys) const
 {
 	const bool hasStorageKey = (keys & (1u << KeyStorage)) != 0;
+	const bool hasChapelKey = (keys & (1u << KeyChapel)) != 0;
 	const bool hasExitKey = (keys & (1u << KeyExit)) != 0;
-	const bool studyOpen = !m_Doors.empty() && m_Doors[0].open;
+	// 扉の番号は Build で追加した順(0 = 書斎、1 = 礼拝堂、2 = 出口)
+	const bool studyOpen = m_Doors.size() > 0 && m_Doors[0].open;
+	const bool chapelOpen = m_Doors.size() > 1 && m_Doors[1].open;
 
 	if (hasExitKey)
 	{
-		return u8"出口の扉から脱出する";
+		return u8"出口ホールの赤い扉から脱出する";
+	}
+	if (chapelOpen)
+	{
+		return u8"礼拝堂の祭壇で出口の鍵を探す";
+	}
+	if (hasChapelKey)
+	{
+		return u8"廊下の東の奥にある礼拝堂の扉を開ける";
 	}
 	if (studyOpen)
 	{
-		return u8"書斎で出口の鍵を探す";
+		return u8"書斎で鍵を探す";
 	}
 	if (hasStorageKey)
 	{
@@ -435,6 +537,7 @@ const char* Stage::GetKeyName(int key)
 	switch (key)
 	{
 	case KeyStorage: return u8"倉庫の鍵";
+	case KeyChapel: return u8"礼拝堂の鍵";
 	case KeyExit: return u8"出口の鍵";
 	default: return "?";
 	}

@@ -97,6 +97,15 @@ public:
 	// 取り除いた移動の向き(モデル空間、水平、長さ 1)。前へ歩くアニメなら、これがモデルの正面
 	const DirectX::SimpleMath::Vector3& GetRootMotionDirection() const { return m_RootMotionDirection; }
 
+	// 腰の左右の回転を取り除いて、体の向きが変わらないアニメーションにする(その場で向きを変える
+	// アニメーション用)。取り除いた回転は SampleRootYaw で読めるので、プレイヤーの向きの方を
+	// この回転どおりに回すと、足の踏み替えと体の向きがぴったり合う。LoadFromFile の後に呼ぶ。
+	bool ExtractRootYaw(const Skeleton& skeleton);
+	bool HasRootYaw() const { return !m_RootYaw.empty(); }
+	// 0 秒から time 秒までに回った角度(ラジアン、+ = 右回り。プレイヤーの向きと同じ向き)
+	float SampleRootYaw(float time) const;
+	float GetRootYawTotal() const { return m_RootYaw.empty() ? 0.0f : m_RootYaw.back().value; }
+
 private:
 	template <typename T>
 	struct Key
@@ -118,6 +127,8 @@ private:
 	float m_Duration = 0.0f;
 	float m_RootMotionSpeed = 0.0f;
 	DirectX::SimpleMath::Vector3 m_RootMotionDirection{ 0.0f, 0.0f, 1.0f };
+	int m_RootTrack = -1;              // 腰のトラックの番号(m_Tracks の中)
+	std::vector<Key<float>> m_RootYaw; // 取り除いた腰の回転(最初のキーからの角度)
 };
 
 // a と b を t(0 = a だけ、1 = b だけ)の割合で混ぜる

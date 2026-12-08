@@ -175,6 +175,9 @@
     <ClCompile Include="Enemy.cpp" />
     <ClCompile Include="DataDirectory.cpp" />
     <ClCompile Include="FlashlightProp.cpp" />
+    <ClCompile Include="Gun.cpp" />
+    <ClCompile Include="SoundEffects.cpp" />
+    <ClCompile Include="SoundSynth.cpp" />
     <ClCompile Include="GameHUD.cpp" />
     <ClCompile Include="LookInput.cpp" />
     <ClCompile Include="ModelTexture.cpp" />
@@ -232,6 +235,10 @@
     <ClInclude Include="Enemy.h" />
     <ClInclude Include="DataDirectory.h" />
     <ClInclude Include="FlashlightProp.h" />
+    <ClInclude Include="Gun.h" />
+    <ClInclude Include="RecoilSpring.h" />
+    <ClInclude Include="SoundEffects.h" />
+    <ClInclude Include="SoundSynth.h" />
     <ClInclude Include="GameHUD.h" />
     <ClInclude Include="LookInput.h" />
     <ClInclude Include="ModelTexture.h" />

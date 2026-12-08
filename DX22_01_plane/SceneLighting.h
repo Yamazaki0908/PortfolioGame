@@ -32,6 +32,11 @@ public:
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
 
+	// ---- 一瞬だけ光る点の光(銃口の光)----
+	// position から全方向へ、range(m)まで届く光。影は付けない。color が 0 なら消えている
+	void SetPointLight(const DirectX::SimpleMath::Vector3& position,
+		const DirectX::SimpleMath::Vector3& color, float range);
+
 	// ---- 懐中電灯の影 ----
 	// viewProjection: ライトから見たビュー × プロジェクション(影の画像を描いたときと同じもの)
 	// normalOffset: 調べる点を面の外側へずらす距離(m)。ずらさないと光の当たる面に、しま模様の影が出る
@@ -76,6 +81,9 @@ private:
 		DirectX::XMFLOAT4X4 flashViewProjection{};
 		// x = 影を使うか(1 / 0)、y = 面の外側へずらす距離(m)、z = 影の画像の 1 ピクセルの大きさ(1 / 大きさ)
 		DirectX::XMFLOAT4 shadowParams{ 0.0f, 0.03f, 1.0f / 2048.0f, 0.0f };
+		// 点の光(銃口の光): xyz = 位置、w = 届く距離。色が 0 のときは光っていない
+		DirectX::XMFLOAT4 pointPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
+		DirectX::XMFLOAT4 pointColor{ 0.0f, 0.0f, 0.0f, 0.0f };
 	};
 
 	static_assert(sizeof(LightData) % 16 == 0,

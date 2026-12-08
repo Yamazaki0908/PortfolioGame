@@ -57,6 +57,15 @@ namespace
 		const float span = keys[b].time - keys[a].time;
 		t = span > 0.0f ? (time - keys[a].time) / span : 0.0f;
 	}
+
+	// 角度を -π〜π にそろえる
+	float WrapAngle(float angle)
+	{
+		constexpr float kPi = 3.14159265359f;
+		while (angle > kPi) { angle -= 2.0f * kPi; }
+		while (angle < -kPi) { angle += 2.0f * kPi; }
+		return angle;
+	}
 }
 
 unsigned int GetSkeletalImportFlags()
@@ -173,6 +182,8 @@ bool AnimationClip::LoadFromFile(const std::string& path, const Skeleton& skelet
 	m_Name = path;
 	m_Duration = 0.0f;
 	m_RootMotionSpeed = 0.0f;
+	m_RootTrack = -1;
+	m_RootYaw.clear();
 
 	Assimp::Importer importer;
 	// FBX のピボット用の補助ノードを作らせない(アニメーションのノード名と骨の名前をそろえるため)
@@ -228,6 +239,7 @@ bool AnimationClip::LoadFromFile(const std::string& path, const Skeleton& skelet
 		}
 		m_Tracks.push_back(track);
 	}
+	m_RootTrack = rootTrack;
 
 	// ---- 腰の水平の移動を取り除く(In Place にする) ----
 	if (rootTrack >= 0 && m_Tracks[rootTrack].positions.size() >= 2 && m_Duration > 0.0f)
@@ -268,6 +280,79 @@ bool AnimationClip::LoadFromFile(const std::string& path, const Skeleton& skelet
 		<< m_RootMotionSpeed << ")\n";
 	if (log != nullptr) { *log += out.str(); }
 	return !m_Tracks.empty();
+}
+
+bool AnimationClip::ExtractRootYaw(const Skeleton& skeleton)
+{
+	m_RootYaw.clear();
+	if (m_RootTrack < 0 || m_Tracks[m_RootTrack].rotations.size() < 2)
+	{
+		return false;
+	}
+	Track& root = m_Tracks[m_RootTrack];
+
+	// 腰の親の向き(モデル空間、回転だけ)。腰の回転 × 親の回転 = 腰のモデル空間での回転
+	Pose bind;
+	skeleton.GetBindPose(bind);
+	std::vector<Matrix> globals;
+	skeleton.ComputeGlobals(bind, globals);
+	const int parent = skeleton.GetNodes()[root.node].parent;
+	Matrix parentRotation;
+	if (parent >= 0)
+	{
+		parentRotation = Matrix::CreateFromQuaternion(Decompose(globals[parent]).rotation);
+	}
+	const Matrix parentInverse = parentRotation.Transpose(); // 回転だけの行列の逆 = 転置
+	auto modelRotation = [&parentRotation](const Quaternion& local)
+	{
+		return Matrix::CreateFromQuaternion(local) * parentRotation;
+	};
+
+	// 最初のキーでモデルの正面(+Z)を向いている、腰から見た向き。
+	// これが各キーでどちらを向いているかで、腰が左右に何度回ったかを測る
+	const Matrix first = modelRotation(root.rotations.front().value);
+	const Vector3 probe = Vector3::TransformNormal(Vector3(0.0f, 0.0f, 1.0f), first.Transpose());
+
+	float previousYaw = 0.0f;
+	float turned = 0.0f; // 一周を超えても続けて数える(-π〜π で折り返さない)
+	Quaternion previous;
+	for (std::size_t i = 0; i < root.rotations.size(); ++i)
+	{
+		auto& key = root.rotations[i];
+		const Matrix rotation = modelRotation(key.value);
+		const Vector3 heading = Vector3::TransformNormal(probe, rotation);
+		const float yaw = std::atan2(heading.x, heading.z);
+		if (i > 0)
+		{
+			turned += WrapAngle(yaw - previousYaw);
+		}
+		previousYaw = yaw;
+		m_RootYaw.push_back({ key.time, turned });
+
+		// 回った分を逆に回して、腰がいつも最初の向きを向くようにする
+		// (CreateRotationY(a) は +Z を +X の方へ a 回す = atan2(x, z) が a 増える)
+		Quaternion fixed = Quaternion::CreateFromRotationMatrix(rotation * Matrix::CreateRotationY(-turned) * parentInverse);
+		fixed.Normalize();
+		if (i > 0 && fixed.Dot(previous) < 0.0f)
+		{
+			fixed = -fixed; // 隣のキーと同じ側にそろえる(Slerp が遠回りしないように)
+		}
+		key.value = fixed;
+		previous = fixed;
+	}
+	return true;
+}
+
+float AnimationClip::SampleRootYaw(float time) const
+{
+	if (m_RootYaw.empty())
+	{
+		return 0.0f;
+	}
+	std::size_t a, b;
+	float t;
+	FindKeys(m_RootYaw, std::clamp(time, 0.0f, m_Duration), a, b, t);
+	return m_RootYaw[a].value + (m_RootYaw[b].value - m_RootYaw[a].value) * t;
 }
 
 void AnimationClip::Sample(float time, Pose& pose) const

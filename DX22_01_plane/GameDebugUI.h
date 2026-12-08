@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <SimpleMath.h>
+#include <vector>
 
 #include "PlayerAnimator.h"
 #include "ThirdPersonCamera.h"
@@ -8,7 +9,9 @@
 #include "VolumetricLight.h"
 
 class Enemy;
+class Gun;
 class Player;
+class SoundEffects;
 class Stage;
 class WaypointGraph;
 struct RaycastHit;
@@ -84,6 +87,7 @@ public:
 		bool showWaypoints = true;
 		bool showPath = true;
 		bool showVision = true; // 視界コーン、体へのレイ、警戒度のバー
+		bool selectedOnly = false; // 経路と視界の線を、敵タブで選んだ敵だけ描く
 	};
 
 	// ImGui に日本語フォントを読み込む。ImGui::CreateContext の後、最初のフレームの前に呼ぶ。
@@ -99,8 +103,10 @@ public:
 	void Draw();
 	// 毎フレーム、ImGui のフレームの中で呼ぶ
 	// forwardHit: プレイヤーの正面のレイが何にも当たらなかったときは null
-	void DrawPlayer(Player& player, const RaycastHit* forwardHit);
-	void DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints);
+	void DrawPlayer(Player& player, const RaycastHit* forwardHit, PlayerAnimator::Settings& animation);
+	// 「敵」タブ。敵が何体いても、タブの上で選んだ 1 体の様子と調整を出す
+	void DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGraph& waypoints);
+	int GetSelectedEnemy() const { return m_SelectedEnemy; }
 
 	// 「ステージ」タブに出す、ゲームの今の様子
 	struct StageInfo
@@ -114,8 +120,11 @@ public:
 	// 「ステージ」タブ。ワープのボタンが押されたら、その部屋の番号を返す(なければ -1)
 	// camera: 三人称カメラの調整用の数値(スライダーで変える)
 	int DrawStage(const Stage& stage, const StageInfo& info, ThirdPersonCamera::Settings& camera);
-	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する
-	void DrawHeldItems(PlayerAnimator::Settings& settings);
+	// 「持ち物」タブ: ライトと銃を持つ腕の形・小物の位置をスライダーで調整する。
+	// gun: 弾の数・撃つ間隔・狙いの絞り・銃声などの数値
+	void DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun);
+	// 「音」タブ: 音量・足音の調整と、1 つずつ鳴らして確かめるボタン
+	void DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation);
 	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
 	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
 
@@ -138,4 +147,5 @@ private:
 	CameraSettings m_CameraSettings;
 	PlayerViewSettings m_PlayerView;
 	EnemyViewSettings m_EnemyView;
+	int m_SelectedEnemy = 0; // 「敵」タブで見ている敵の番号
 };

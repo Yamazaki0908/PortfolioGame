@@ -20,6 +20,9 @@ namespace
 	constexpr float kStickDeadZone = 0.24f;
 	// これより遅ければ「止まっている」とみなす
 	constexpr float kMovingSpeed = 0.1f;
+	// これより遅ければ、その場で向きを変えられる(旋回のアニメーションを使う)
+	constexpr float kTurnInPlaceSpeed = 0.3f;
+	constexpr float kDegToRad = kPi / 180.0f;
 	// 落ちる速さの上限
 	constexpr float kMaxFallSpeed = 30.0f;
 	// ここより下に落ちたら、最初の位置に戻す(床の外に落ちたときの保険)
@@ -74,6 +77,11 @@ void Player::Respawn()
 	m_FlashlightOn = true;
 	m_Equipment = Equipment::Flashlight;
 	m_MoveState = MoveState::Idle;
+	m_Turn.kind = TurnKind::None;
+	m_TurnInputTime = 0.0f;
+	m_Aiming = false;
+	m_AimStepping = false;
+	m_AimStepTurnSpeed = 0.0f;
 }
 
 void Player::SetMoveBasis(const Vector3& forward)
@@ -126,6 +134,10 @@ Player::InputState Player::ReadInput() const
 	// Press は押している間ずっと、Trigger は押した瞬間だけ true
 	input.run = Input::GetKeyPress(VK_SHIFT) ||
 		Input::GetButtonPress(XINPUT_LEFT_THUMB);
+	input.runTrigger = Input::GetKeyTrigger(VK_SHIFT) ||
+		Input::GetButtonTrigger(XINPUT_LEFT_THUMB);
+	// 右クリック(キーボードの状態にマウスのボタンも入っている)か、LT を半分以上
+	input.aim = Input::GetKeyPress(VK_RBUTTON) || Input::GetLeftTrigger() > 0.5f;
 	input.crouchToggle = Input::GetKeyTrigger(VK_C) ||
 		Input::GetButtonTrigger(XINPUT_B);
 	input.flashlightToggle = Input::GetKeyTrigger(VK_F) ||
@@ -161,27 +173,160 @@ void Player::Update()
 	}
 	UpdateHeight(kDeltaTime);
 
-	// ---- 速度を決める ----
 	// 入力を「カメラから見た前後左右」に直す。right は前方向を 90 度回したもの。
 	const Vector3 right(m_MoveForward.z, 0.0f, -m_MoveForward.x);
 	const Vector3 wish = m_MoveForward * input.move.y + right * input.move.x;
+	const float wishLength = wish.Length(); // 0〜1(スティックを倒した量)
+	const float wishYaw = std::atan2(wish.x, wish.z);
+	float& yaw = m_Transform.rotation.y;
 
 	// しゃがみ > 走る > 歩く の順で、今の最高速度を決める
 	float maxSpeed = m_Settings.walkSpeed;
+	const bool running = input.run && !IsCrouching();
 	if (IsCrouching())
 	{
 		maxSpeed = m_Settings.crouchSpeed;
 	}
-	else if (input.run)
+	else if (running)
 	{
 		maxSpeed = m_Settings.runSpeed;
 	}
 
-	// 水平の速度は、目標の速度へなめらかに近づける(急に止まったり急に最高速にならない)
-	const Vector3 targetVelocity = wish * maxSpeed;
+	// ---- 銃を構える(旋回の途中なら、終わってから構える)----
+	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun &&
+		m_Grounded && !IsCrouching() && !IsTurning();
+	if (m_Aiming)
+	{
+		// 構えたままは走れない。入力の向き(体はカメラの方を向いている)で前・横・後ろの速さを変える
+		const float inputLength = input.move.Length();
+		maxSpeed = inputLength > 0.01f
+			? AimWalkSpeedToward(input.move / inputLength)
+			: m_Settings.aimWalkSpeed;
+	}
+
+	// ---- 旋回(その場で向き直る・クイックターン)を始める ----
+	// 止まっていて大きく向きを変える入力が来たら、少しだけ待つ(waitingToTurn)。
+	// その間に走るボタンが押されればクイックターン、押されなければその場の旋回
+	bool waitingToTurn = false;
+	if (!m_Aiming && !IsTurning() && m_HasMoveInput && m_Grounded && !IsCrouching())
+	{
+		const float difference = WrapAngle(wishYaw - yaw);
+		const bool wantsTurnInPlace = m_Settings.turnInPlace && GetHorizontalSpeed() < kTurnInPlaceSpeed &&
+			std::fabs(difference) >= m_Settings.turnInPlaceMinDeg * kDegToRad;
+		m_TurnInputTime = wantsTurnInPlace ? m_TurnInputTime + kDeltaTime : 0.0f;
+		if (m_Settings.quickTurn && input.runTrigger &&
+			std::fabs(difference) >= m_Settings.quickTurnMinDeg * kDegToRad &&
+			StartTurn(TurnKind::Quick, std::copysign(kPi, m_QuickTurnCurve.Total()), true))
+		{
+			// 振り向く向きはアニメーションの向きに合わせる(どちら回りでも 180 度)
+		}
+		else if (wantsTurnInPlace)
+		{
+			// 旋回のアニメーションがないときは、待たずに普通に向きを変える
+			const TurnKind kind = difference > 0.0f ? TurnKind::Right : TurnKind::Left;
+			if (CurveFor(kind).IsValid())
+			{
+				// 待っている間は、向きも速さも変えない
+				waitingToTurn = m_TurnInputTime < m_Settings.turnInputBuffer;
+				if (!waitingToTurn)
+				{
+					StartTurn(kind, difference, true);
+				}
+			}
+		}
+	}
+	else
+	{
+		m_TurnInputTime = 0.0f;
+	}
+	if (IsTurning())
+	{
+		UpdateTurn(kDeltaTime);
+	}
+
+	// ---- 向き: 入力の方向へ向く。1 秒に回れる角度には上限がある ----
+	const bool steering = m_Settings.moveAlongFacing
+		? m_HasMoveInput
+		: GetHorizontalSpeed() > kMovingSpeed;
+	m_AimStepTurnSpeed = 0.0f;
+	if (!m_Aiming)
+	{
+		m_AimStepping = false;
+	}
+	if (m_Aiming)
+	{
+		// 構えている間は、カメラの向いている方へ体を向ける(狙う方向 = カメラの向き)
+		const float cameraYaw = std::atan2(m_MoveForward.x, m_MoveForward.z);
+		const float difference = WrapAngle(cameraYaw - yaw);
+		const bool moving = m_HasMoveInput || GetHorizontalSpeed() > kMovingSpeed;
+		if (moving || !m_Settings.aimPlantFeet)
+		{
+			// 歩いている間は、いつもカメラの方へ(横歩き・後ろ歩きの向きがずれないように)
+			m_AimStepping = false;
+			yaw = WrapAngle(yaw + difference * SmoothFactor(m_Settings.aimTurnRate, kDeltaTime));
+		}
+		else
+		{
+			// 立ち止まっている間は足を床に着けたまま、上半身のひねりで狙う。
+			// 狙う向きが体の正面から aimHoldDeg をはみ出したら、足を踏み替えて向き直る
+			if (!m_AimStepping && std::fabs(difference) > m_Settings.aimHoldDeg * kDegToRad)
+			{
+				m_AimStepping = true;
+			}
+			if (m_AimStepping)
+			{
+				const float maxStep = m_Settings.aimStepMaxTurnSpeedDeg * kDegToRad * kDeltaTime;
+				const float step = std::clamp(difference * SmoothFactor(m_Settings.aimStepTurnRate, kDeltaTime), -maxStep, maxStep);
+				yaw = WrapAngle(yaw + step);
+				m_AimStepTurnSpeed = step / kDeltaTime;
+				if (std::fabs(difference - step) < m_Settings.aimStepDoneDeg * kDegToRad)
+				{
+					m_AimStepping = false;
+				}
+			}
+		}
+	}
+	else if (!IsTurning() && !waitingToTurn && steering)
+	{
+		// moveAlongFacing のときは入力の方向、そうでなければ進んでいる方向へ向く
+		const float targetYaw = m_Settings.moveAlongFacing
+			? wishYaw
+			: std::atan2(m_Velocity.x, m_Velocity.z);
+		const float difference = WrapAngle(targetYaw - yaw);
+		const float maxStep = (running ? m_Settings.maxTurnSpeedRunDeg : m_Settings.maxTurnSpeedWalkDeg) *
+			kDegToRad * kDeltaTime;
+		const float step = std::clamp(difference * SmoothFactor(m_Settings.turnSpeed, kDeltaTime), -maxStep, maxStep);
+		yaw = WrapAngle(yaw + step);
+	}
+
+	// ---- 速度を決める ----
 	Vector3 horizontal(m_Velocity.x, 0.0f, m_Velocity.z);
-	horizontal = Vector3::Lerp(horizontal, targetVelocity,
-		SmoothFactor(m_Settings.acceleration, kDeltaTime));
+	if (m_Settings.moveAlongFacing && !m_Aiming)
+	{
+		// 体の正面へ進む。入力が体の正面からずれているほど遅く(真横より後ろなら 0)。
+		// 旋回中は足を止める
+		const Vector3 facing = GetFacing();
+		float target = 0.0f;
+		if (m_HasMoveInput && !IsTurning() && !waitingToTurn)
+		{
+			const float alignment = (std::max)(std::cos(WrapAngle(wishYaw - yaw)), 0.0f);
+			target = maxSpeed * wishLength * alignment;
+		}
+		// 今の速さは、前のフレームで実際に動けた速度の正面の成分(壁に当たって止まれば 0)
+		float speed = (std::max)(horizontal.Dot(facing), 0.0f);
+		const float rate = target > speed ? m_Settings.acceleration : m_Settings.deceleration;
+		speed += (target - speed) * SmoothFactor(rate, kDeltaTime);
+		horizontal = facing * speed;
+	}
+	else
+	{
+		// 入力の方向へそのまま進む(構えているときは後ろ歩き・横歩き)。目標の速度へなめらかに近づける
+		const Vector3 targetVelocity = (IsTurning() ? Vector3::Zero : wish) * maxSpeed;
+		const float rate = targetVelocity.LengthSquared() > horizontal.LengthSquared()
+			? m_Settings.acceleration
+			: m_Settings.deceleration;
+		horizontal = Vector3::Lerp(horizontal, targetVelocity, SmoothFactor(rate, kDeltaTime));
+	}
 
 	m_Velocity.x = horizontal.x;
 	m_Velocity.z = horizontal.z;
@@ -210,16 +355,6 @@ void Player::Update()
 	if (result.hitCeiling && m_Velocity.y > 0.0f)
 	{
 		m_Velocity.y = 0.0f;
-	}
-
-	// ---- 向き: 進んでいる方向へなめらかに向く ----
-	if (GetHorizontalSpeed() > kMovingSpeed)
-	{
-		// atan2(x, z) で、+z を 0 度とした向きの角度になる
-		const float targetYaw = std::atan2(m_Velocity.x, m_Velocity.z);
-		const float difference = WrapAngle(targetYaw - m_Transform.rotation.y);
-		m_Transform.rotation.y = WrapAngle(m_Transform.rotation.y +
-			difference * SmoothFactor(m_Settings.turnSpeed, kDeltaTime));
 	}
 
 	if (m_Transform.position.y < kRespawnHeight)
@@ -288,6 +423,96 @@ void Player::UpdateMoveState(bool runRequested)
 	}
 }
 
+// =============================================================================
+// 旋回(その場で向き直る・クイックターン)
+// =============================================================================
+
+float Player::TurnCurve::Sample(float time) const
+{
+	if (!IsValid())
+	{
+		return 0.0f;
+	}
+	// 等間隔に並んだ点の間を直線でつなぐ
+	const float position = std::clamp(time / duration, 0.0f, 1.0f) * static_cast<float>(yaw.size() - 1);
+	const std::size_t a = (std::min)(static_cast<std::size_t>(position), yaw.size() - 2);
+	const float t = position - static_cast<float>(a);
+	return yaw[a] + (yaw[a + 1] - yaw[a]) * t;
+}
+
+void Player::SetTurnCurves(const TurnCurve& left, const TurnCurve& right, const TurnCurve& quick)
+{
+	m_TurnLeftCurve = left;
+	m_TurnRightCurve = right;
+	m_QuickTurnCurve = quick;
+}
+
+const Player::TurnCurve& Player::CurveFor(TurnKind kind) const
+{
+	switch (kind)
+	{
+	case TurnKind::Left: return m_TurnLeftCurve;
+	case TurnKind::Right: return m_TurnRightCurve;
+	default: return m_QuickTurnCurve;
+	}
+}
+
+bool Player::RequestTurnInPlace(float angle)
+{
+	if (IsTurning() || !m_Settings.turnInPlace || !m_Grounded || IsCrouching() ||
+		GetHorizontalSpeed() >= kTurnInPlaceSpeed)
+	{
+		return false;
+	}
+	return StartTurn(angle > 0.0f ? TurnKind::Right : TurnKind::Left, angle, false);
+}
+
+bool Player::StartTurn(TurnKind kind, float angle, bool fromInput)
+{
+	const TurnCurve& curve = CurveFor(kind);
+	// アニメーションがない、または逆回りのアニメーションしかないときは旋回しない(なめらかに向く)
+	if (!curve.IsValid() || curve.Total() * angle <= 0.0f)
+	{
+		return false;
+	}
+	m_Turn.kind = kind;
+	m_Turn.time = 0.0f;
+	m_Turn.rate = kind == TurnKind::Quick ? m_Settings.quickTurnRate : m_Settings.turnInPlaceRate;
+	m_Turn.serial += 1;
+	m_Turn.startYaw = m_Transform.rotation.y;
+	m_Turn.angle = angle;
+	m_Turn.fromInput = fromInput;
+	return true;
+}
+
+void Player::UpdateTurn(float deltaTime)
+{
+	const TurnCurve& curve = CurveFor(m_Turn.kind);
+	m_Turn.time += deltaTime * m_Turn.rate;
+
+	// アニメーションで回った角度だけ回す。回りたい角度に届いたらそこで止める
+	// (旋回のアニメーションは約 175 度回るので、90 度なら途中まで使う)
+	const float wanted = std::fabs(m_Turn.angle);
+	const float turned = (std::min)(std::fabs(curve.Sample(m_Turn.time)), wanted);
+	m_Transform.rotation.y = WrapAngle(m_Turn.startYaw + std::copysign(turned, m_Turn.angle));
+
+	const bool reached = turned >= wanted - 0.001f;
+	const bool clipEnded = m_Turn.time >= curve.duration;
+	// その場の旋回は、残りが少なく移動の入力があれば、歩き出しへつなぐ(残りは普通に向きを変える)
+	const bool exitToWalk = m_Turn.kind != TurnKind::Quick && m_HasMoveInput &&
+		wanted - turned < m_Settings.turnExitDeg * kDegToRad;
+	if (reached || clipEnded)
+	{
+		// アニメーションが回りたい角度より少し手前で終わったときは、残りをそろえる
+		m_Transform.rotation.y = WrapAngle(m_Turn.startYaw + m_Turn.angle);
+		m_Turn.kind = TurnKind::None;
+	}
+	else if (exitToWalk)
+	{
+		m_Turn.kind = TurnKind::None;
+	}
+}
+
 bool Player::IsCrouching() const
 {
 	// しゃがみボタンを押している間に加えて、立ち上がる途中(まだ低い)もしゃがみ扱い
@@ -341,6 +566,17 @@ Vector3 Player::GetFlashlightDirection() const
 float Player::GetHorizontalSpeed() const
 {
 	return Vector2(m_Velocity.x, m_Velocity.z).Length();
+}
+
+float Player::AimWalkSpeedToward(const Vector2& direction) const
+{
+	// 前後の速さと横の速さを楕円でつなぐ(斜めはその間の速さ)
+	const float forward = (std::max)(direction.y >= 0.0f ? m_Settings.aimWalkSpeed : m_Settings.aimWalkSpeedBack, 0.05f);
+	const float side = (std::max)(m_Settings.aimWalkSpeedSide, 0.05f);
+	const float a = direction.y / forward;
+	const float b = direction.x / side;
+	const float length = std::sqrt(a * a + b * b);
+	return length > 0.0001f ? 1.0f / length : forward;
 }
 
 const char* Player::GetMoveStateName(MoveState state)

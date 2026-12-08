@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "Player.h"
 #include "SkinnedModel.h"
@@ -16,6 +17,8 @@ namespace
 {
 	constexpr float kFadeSeconds = 0.2f;       // 普通の切り替えにかける時間
 	constexpr float kCrouchFadeSeconds = 0.3f; // 立つ・しゃがむの切り替えは少しゆっくり
+	constexpr float kTurnFadeSeconds = 0.15f;      // その場の旋回へ切り替える時間
+	constexpr float kQuickTurnFadeSeconds = 0.08f; // クイックターンはすぐに振り向き始める
 	constexpr float kMinRate = 0.5f;           // 再生速度の下限と上限(極端に遅い・速いと不自然)
 	constexpr float kMaxRate = 2.0f;
 
@@ -25,6 +28,15 @@ namespace
 	}
 
 	constexpr float kDegToRad = 3.14159265f / 180.0f;
+	constexpr int kAimBlendId = 1; // 構えたまま歩くときの混ぜ方の番号(SkinnedModel::PlayBlend)
+
+	float WrapAngle(float angle)
+	{
+		constexpr float kPi = 3.14159265f;
+		while (angle > kPi) { angle -= 2.0f * kPi; }
+		while (angle < -kPi) { angle += 2.0f * kPi; }
+		return angle;
+	}
 
 	// キャラクターから見た向き(x = 右、y = 上、z = 前)の、左右の角度(+ = 右)と上下の角度(+ = 上)
 	void YawPitchOf(Vector3 v, float& yaw, float& pitch)
@@ -70,6 +82,10 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_CrouchIdle = model.AddClip(folder + "Crouching Idle.fbx");
 	m_CrouchWalk = model.AddClip(folder + "Crouched Walking.fbx");
 	m_Dying = model.AddClip(folder + "Dying.fbx");
+	// その場で向きを変えるアニメーション(腰の回転は取り除き、プレイヤーの向きの方を回す)
+	m_TurnLeft = model.AddTurnClip(folder + "Left Turn.fbx");
+	m_TurnRight = model.AddTurnClip(folder + "Right Turn.fbx");
+	m_QuickTurn = model.AddTurnClip(folder + "Running Turn 180.fbx");
 
 	// モデルの正面の向きを、前へ歩くアニメーションが進む向きから求める。
 	// (Mixamo のモデルは -Z を向いているので、プレイヤーの向き(+Z が 0)に合わせるには 180 度回す)
@@ -82,10 +98,38 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_ModelRight = Vector3(0.0f, 1.0f, 0.0f).Cross(m_ModelForward);
 	m_ModelRight.Normalize();
 
+	// 銃を構えたまま立つ・歩くアニメーション。歩きは、取り除いた移動の向きから
+	// 「どちらへ進むアニメーションか」を決める(左右の横歩きのファイル名に頼らない)
+	m_AimIdle = model.AddClip(folder + "Pistol Idle.fbx");
+	m_AimWalks.clear();
+	for (const char* name : { "Pistol Walk.fbx", "Pistol Walk Backward.fbx", "Pistol Strafe.fbx", "Pistol Strafe (1).fbx" })
+	{
+		const int clip = model.AddClip(folder + name);
+		const AnimationClip* animation = model.GetClip(clip);
+		if (animation == nullptr || animation->GetRootMotionSpeed() <= 1.0f)
+		{
+			continue; // 読めない、またはその場で足踏みするだけのアニメーションは使わない
+		}
+		const Vector3& travel = animation->GetRootMotionDirection();
+		AimWalk walk;
+		walk.clip = clip;
+		walk.direction = DirectX::SimpleMath::Vector2(travel.Dot(m_ModelRight), travel.Dot(m_ModelForward));
+		walk.direction.Normalize();
+		m_AimWalks.push_back(walk);
+		char line[256];
+		std::snprintf(line, sizeof(line), "  aim walk: %s goes right %.2f, forward %.2f at %.2f m/s\n", name,
+			walk.direction.x, walk.direction.y, animation->GetRootMotionSpeed() * kModelScale);
+		OutputDebugStringA(line);
+		std::fputs(line, stdout);
+	}
+
 	const Skeleton& skeleton = model.GetSkeleton();
 	m_Shoulder = skeleton.FindNode("mixamorig:RightArm");
 	m_Elbow = skeleton.FindNode("mixamorig:RightForeArm");
 	m_Hand = skeleton.FindNode("mixamorig:RightHand");
+	m_LeftShoulder = skeleton.FindNode("mixamorig:LeftArm");
+	m_LeftElbow = skeleton.FindNode("mixamorig:LeftForeArm");
+	m_LeftHand = skeleton.FindNode("mixamorig:LeftHand");
 	auto findNodes = [&skeleton](std::initializer_list<const char*> names)
 	{
 		std::vector<int> found;
@@ -101,6 +145,9 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	};
 	m_SpineNodes = findNodes({ "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" });
 	m_HeadNodes = findNodes({ "mixamorig:Neck", "mixamorig:Head" });
+	// 足音: 足首の骨が床に着いた瞬間を調べる
+	m_FootNodes[0] = skeleton.FindNode("mixamorig:LeftFoot");
+	m_FootNodes[1] = skeleton.FindNode("mixamorig:RightFoot");
 
 	// 握る形のお手本(銃を握って構えているアニメーション)
 	LoadGrip(model, folder + "Pistol Idle.fbx");
@@ -177,10 +224,52 @@ void PlayerAnimator::LoadGrip(SkinnedModel& model, const std::string& path)
 	m_ReferenceHand = globals[m_Hand];
 	m_ReferenceGrip = gripCenter;
 
+	// 手の指す向き = 手首 → 中指の付け根(手首をまっすぐにすると、前腕と同じ向きになる)。
+	// 手首から見た向き(回転だけ)で覚えておく
+	// (中指の骨がなければ、お手本の手は正面へ銃を向けているので、正面とする)
+	const int middle = skeleton.FindNode("mixamorig:RightHandMiddle1");
+	m_ReferenceHandPoint = middle >= 0 ? globals[middle].Translation() - m_ReferenceHand.Translation() : m_ModelForward;
+	m_ReferenceHandPoint.Normalize();
+	{
+		Vector3 scale, position;
+		Quaternion handRotation;
+		Matrix(m_ReferenceHand).Decompose(scale, handRotation, position);
+		Quaternion inverse;
+		handRotation.Inverse(inverse);
+		m_HandPointLocal = Vector3::Transform(m_ReferenceHandPoint, inverse);
+		m_HandPointLocal.Normalize();
+	}
+
 	// ---- 4. 銃の握り方 ----
 	// Pistol Idle は銃をまっすぐ前へ向けているので、銃口 = キャラクターの正面、銃の上 = 真上とする。
 	m_GunGrip = MakeGrip(m_ModelForward, Vector3(0.0f, 1.0f, 0.0f));
 	m_HasGrip = true;
+
+	// ---- 5. 両手持ちの左手: お手本は両手で銃を握っているので、銃から見た左手と、左手の指の形を覚える ----
+	m_HasLeftGrip = false;
+	m_LeftFingerNodes.clear();
+	m_LeftFingerRotations.clear();
+	if (m_LeftHand >= 0)
+	{
+		for (int node = 0; node < static_cast<int>(nodes.size()); ++node)
+		{
+			for (int parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent)
+			{
+				if (parent == m_LeftHand)
+				{
+					m_LeftFingerNodes.push_back(node);
+					m_LeftFingerRotations.push_back(pose[node].rotation);
+					break;
+				}
+			}
+		}
+		// お手本の銃の座標 = 手首から見た銃 × 手首。銃から見た左手 = 左手 × 銃の逆行列
+		Matrix gunInHand = Matrix::CreateFromQuaternion(m_GunGrip.rotation);
+		gunInHand.Translation(m_GunGrip.position);
+		const Matrix gun = gunInHand * m_ReferenceHand;
+		m_LeftHandInGun = globals[m_LeftHand] * gun.Invert();
+		m_HasLeftGrip = true;
+	}
 }
 
 PlayerAnimator::GripFrame PlayerAnimator::MakeGrip(Vector3 forward, Vector3 up) const
@@ -204,14 +293,27 @@ PlayerAnimator::GripFrame PlayerAnimator::MakeGrip(Vector3 forward, Vector3 up) 
 	return grip;
 }
 
+void PlayerAnimator::FlashlightAxes(Vector3& forward, Vector3& up) const
+{
+	// 光の向き = 握りこぶしの穴の向きを、指の向きの方へ flashlightGripTiltDeg だけ倒したもの。
+	// (ライトを手のひらに斜めに握る: お尻は手のひらの小指側の付け根、レンズは親指と人差し指の間から前へ)
+	// 上 = 手の指す向きの反対を、光の向きに直角にしたもの(ライトは丸いので、上はどちらでも見た目は変わらない)
+	Vector3 fist = m_ReferenceFistAxis - m_ReferenceHandPoint * m_ReferenceFistAxis.Dot(m_ReferenceHandPoint);
+	fist.Normalize();
+	const float tilt = m_Settings.flashlightGripTiltDeg * kDegToRad;
+	forward = fist * std::cos(tilt) + m_ReferenceHandPoint * std::sin(tilt);
+	forward.Normalize();
+	up = -m_ReferenceHandPoint;
+	up -= forward * up.Dot(forward);
+	up.Normalize();
+}
+
 PlayerAnimator::GripFrame PlayerAnimator::MakeFlashlightGrip() const
 {
-	// 光の向き = 握りこぶしの穴の向き。手首から先が下を向く形(上 = 手首から先の反対)を基準にして、
-	// ライトの軸のまわりに flashlightRoll だけ回す(ライトは丸いので、回しても見た目は変わらない)
-	const Vector3 handDown = -m_ModelForward; // お手本の手は正面を指しているので、その反対
-	const Matrix roll = Matrix::CreateFromAxisAngle(m_ReferenceFistAxis,
-		m_Settings.flashlightRoll * (3.14159265f / 180.0f));
-	return MakeGrip(m_ReferenceFistAxis, Vector3::TransformNormal(handDown, roll));
+	Vector3 forward;
+	Vector3 up;
+	FlashlightAxes(forward, up);
+	return MakeGrip(forward, up);
 }
 
 // =============================================================================
@@ -227,7 +329,7 @@ PlayerAnimator::GripFrame PlayerAnimator::MakeFlashlightGrip() const
 //      → 腕の形を保ったまま、肩を中心に腕ごとそちらへ向く。手首だけがねじれたりしない
 // できた形は ApplyArm で「次に近づく形」として使うので、カメラを速く回しても腕はなめらかについてくる。
 // =============================================================================
-bool PlayerAnimator::AimAngles(const SkinnedModel& model, float& yaw, float& pitch) const
+bool PlayerAnimator::AimAngles(const SkinnedModel& model, float yawLimit, float& yaw, float& pitch) const
 {
 	if (!m_Settings.lightFollowsCamera || !m_HasAimTarget)
 	{
@@ -252,14 +354,153 @@ bool PlayerAnimator::AimAngles(const SkinnedModel& model, float& yaw, float& pit
 	YawPitchOf(Vector3(toTarget.Dot(m_ModelRight), toTarget.y, toTarget.Dot(m_ModelForward)), yaw, pitch);
 
 	// ---- 3. 腕を向けられる範囲に収める ----
-	yaw = std::clamp(yaw, -m_Settings.aimYawLimitDeg * kDegToRad, m_Settings.aimYawLimitDeg * kDegToRad);
+	yaw = std::clamp(yaw, -yawLimit, yawLimit);
 	pitch = std::clamp(pitch, -m_Settings.aimDownLimitDeg * kDegToRad, m_Settings.aimUpLimitDeg * kDegToRad);
 	return true;
 }
 
-PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(float yaw, float pitch) const
+PlayerAnimator::ArmPose PlayerAnimator::FlashlightBase() const
 {
-	ArmPose pose = WithUp(m_Settings.flashlight);
+	return NaturalLightPose(LerpArm(WithUp(m_Settings.flashlight), WithUp(m_Settings.flashlightRun), m_RunWeight));
+}
+
+PlayerAnimator::ArmPose PlayerAnimator::GunBase() const
+{
+	ArmPose pose = LerpArm(WithUp(m_Settings.gun), WithUp(m_Settings.gunRun), m_RunWeight);
+	pose.hand += m_Settings.gunCrouchOffset * m_CrouchWeight; // しゃがんでいるときは銃を上げて引き寄せる
+	return pose;
+}
+
+// =============================================================================
+// 銃に左手を添える(構えていないときの両手持ち)
+//
+// お手本(Pistol Idle)は両手で銃を握っている。そのときの「銃から見た左手の座標」を、
+// 今の銃の座標に掛けると、今の左手の置き場所と向きになる:
+//   1. 左手の目標 = 銃から見た左手 × 持ち方の調整 × 銃(m_ItemFrame)。
+//      お手本は右手の下に手のひらを上にして添える持ち方なので、銃身の軸のまわりに回して、
+//      右手を横から包む持ち方にする(銃口を下げて持つと、下から添える形は離れて見える)
+//   2. 左腕を 2 本の骨の IK で目標へ伸ばし(ひじは外・下へ)、手首の向きを目標に合わせる
+//   3. 左手の指をお手本の形にする(銃を包む形)
+// 持ち替えの途中・構えの切り替えの途中は、アニメーションの左腕と混ぜる。
+// =============================================================================
+void PlayerAnimator::SupportGunWithLeftHand(SkinnedModel& model, bool caught)
+{
+	// 構えている間は、構えのアニメーションの両手持ちのまま
+	const float weight = m_GunWeight * (1.0f - m_AimWeight);
+	if (caught || !m_HasLeftGrip || !m_HasGrip || !m_Settings.grip || !m_Settings.gunTwoHanded || weight < 0.001f ||
+		m_LeftShoulder < 0 || m_LeftElbow < 0)
+	{
+		return;
+	}
+	// 混ぜるために、今の(アニメーションの)左腕と指の回転を覚えておく
+	std::vector<int> nodes = { m_LeftShoulder, m_LeftElbow, m_LeftHand };
+	nodes.insert(nodes.end(), m_LeftFingerNodes.begin(), m_LeftFingerNodes.end());
+	std::vector<Quaternion> animated;
+	animated.reserve(nodes.size());
+	for (const int node : nodes)
+	{
+		animated.push_back(model.GetLocalRotation(node));
+	}
+
+	// ---- 1. 左手の目標 ----
+	// お手本の左手を、銃身の軸(銃の正面 = z)のまわりに回し、位置を少し動かしてから、今の銃の座標に掛ける
+	const Matrix adjust = Matrix::CreateRotationZ(m_Settings.gunLeftHandTurnDeg * kDegToRad) *
+		Matrix::CreateTranslation(m_Settings.gunLeftHandOffset);
+	const Matrix target = m_LeftHandInGun * adjust * m_ItemFrame;
+	Vector3 scale;
+	Vector3 position;
+	Quaternion rotation;
+	Matrix(target).Decompose(scale, rotation, position);
+
+	// ---- 2. 左腕の IK と手首の向き ----
+	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, ToModel(m_Settings.gunLeftPole));
+	model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
+
+	// ---- 3. 左手の指 ----
+	for (std::size_t i = 0; i < m_LeftFingerNodes.size(); ++i)
+	{
+		model.SetLocalRotation(m_LeftFingerNodes[i], m_LeftFingerRotations[i]);
+	}
+
+	// 持ち替え・構えの切り替えの途中は、アニメーションの左腕と混ぜる
+	if (weight < 0.999f)
+	{
+		for (std::size_t i = 0; i < nodes.size(); ++i)
+		{
+			const Quaternion solved = model.GetLocalRotation(nodes[i]);
+			model.SetLocalRotation(nodes[i], Quaternion::Slerp(animated[i], solved, weight));
+		}
+	}
+	model.RefreshBones();
+}
+
+void PlayerAnimator::Kick()
+{
+	m_Recoil.Kick(1.0f, m_Settings.recoilFrequency, m_Settings.recoilDamping);
+	m_RecoilSide = RecoilSpring::RandomSigned(m_RecoilSeed);
+}
+
+void PlayerAnimator::ApplyGunRecoil(SkinnedModel& model, float amount)
+{
+	if (std::fabs(amount) < 0.0005f || !m_HasGrip || !m_Settings.grip)
+	{
+		return;
+	}
+	const Matrix* handNow = model.GetNodeGlobal(m_Hand);
+	const Matrix* shoulderNow = model.GetNodeGlobal(m_Shoulder);
+	const Matrix* elbowNow = model.GetNodeGlobal(m_Elbow);
+	if (handNow == nullptr || shoulderNow == nullptr || elbowNow == nullptr)
+	{
+		return;
+	}
+	// 跳ね上げる前の、銃から見た両手(両手とも、銃を握ったまま一緒に動かす)
+	const Matrix gunBefore = m_ItemFrame;
+	const Matrix gunInverse = gunBefore.Invert();
+	const Matrix handInGun = (*handNow) * gunInverse;
+	const Vector3 pole = elbowNow->Translation() - shoulderNow->Translation();
+	const Matrix* leftNow = m_LeftHand >= 0 ? model.GetNodeGlobal(m_LeftHand) : nullptr;
+	const Matrix* leftShoulderNow = m_LeftShoulder >= 0 ? model.GetNodeGlobal(m_LeftShoulder) : nullptr;
+	const Matrix* leftElbowNow = m_LeftElbow >= 0 ? model.GetNodeGlobal(m_LeftElbow) : nullptr;
+	const bool moveLeft = m_Settings.gunTwoHanded && leftNow != nullptr && leftShoulderNow != nullptr && leftElbowNow != nullptr;
+	const Matrix leftInGun = moveLeft ? (*leftNow) * gunInverse : Matrix::Identity;
+	const Vector3 leftPole = moveLeft ? leftElbowNow->Translation() - leftShoulderNow->Translation() : Vector3::Zero;
+
+	// ---- 1. 銃の動き(銃の座標で考える。握る所が原点、正面 = +z、上 = +y)----
+	//   左右へ少しぶれ(y 軸まわり)、銃口を上へ(x 軸まわりに -)、手前へ(-z)下がる。
+	//   行ベクトルなので、銃の中での動き × 今の銃の座標 = 動いた後の銃の座標
+	const Matrix motion =
+		Matrix::CreateRotationY(m_Settings.recoilSideDeg * kDegToRad * m_RecoilSide * amount) *
+		Matrix::CreateRotationX(-m_Settings.recoilGunFlipDeg * kDegToRad * amount) *
+		Matrix::CreateTranslation(0.0f, 0.0f, -m_Settings.recoilKickBack * amount);
+	const Matrix gunAfter = motion * gunBefore;
+
+	// ---- 2. 右手: 銃から見た手首はそのまま → 手首 = 銃から見た手首 × 動いた後の銃 ----
+	Vector3 scale;
+	Vector3 position;
+	Quaternion rotation;
+	Matrix(handInGun * gunAfter).Decompose(scale, rotation, position);
+	model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, position, pole);
+	model.OrientBone(m_Elbow, m_Hand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
+	model.RefreshBones();
+	// 銃は右手に付いているので、実際に動いた手首から置き直す(IK が届かなくても、手と銃がずれない)
+	if (const Matrix* hand = model.GetNodeGlobal(m_Hand))
+	{
+		m_ItemFrame = handInGun.Invert() * (*hand);
+	}
+
+	// ---- 3. 左手: 同じように、銃から見た左手のまま銃についていく ----
+	if (moveLeft)
+	{
+		Matrix(leftInGun * m_ItemFrame).Decompose(scale, rotation, position);
+		model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, position, leftPole);
+		model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(rotation), m_Settings.forearmTwistShare);
+		model.RefreshBones();
+	}
+}
+
+PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(const ArmPose& base, float yaw, float pitch) const
+{
+	ArmPose pose = base;
 	float baseYaw = 0.0f;
 	float basePitch = 0.0f;
 	YawPitchOf(pose.aim, baseYaw, basePitch);
@@ -273,16 +514,18 @@ PlayerAnimator::ArmPose PlayerAnimator::AimedFlashlightPose(float yaw, float pit
 	return pose;
 }
 
-void PlayerAnimator::TwistChain(SkinnedModel& model, const std::vector<int>& nodes, float yaw, float pitch) const
+void PlayerAnimator::TwistChain(SkinnedModel& model, const std::vector<int>& nodes, float yaw, float pitch, float roll) const
 {
 	if (nodes.empty())
 	{
 		return;
 	}
 	// 骨の数で等分して、根元から先へ少しずつ回す(1 本だけ大きく曲げると折れて見える)。
-	// 上下はキャラクターの右を軸に(前 → 上へ起こす)、左右は真上を軸に回す
+	// 上下はキャラクターの右を軸に(前 → 上へ起こす)、左右は真上を軸に回す。
+	// 横はキャラクターの前を軸に回す(上 → 右へ倒すには、前を軸に -roll 回す)
 	const float count = static_cast<float>(nodes.size());
 	const Quaternion step =
+		Quaternion::CreateFromAxisAngle(m_ModelForward, -roll / count) *
 		Quaternion::CreateFromAxisAngle(m_ModelRight, -pitch / count) *
 		Quaternion::CreateFromAxisAngle(Vector3(0.0f, 1.0f, 0.0f), yaw / count);
 	for (const int node : nodes)
@@ -324,21 +567,69 @@ Matrix PlayerAnimator::ItemRotation(const Vector3& aim, const Vector3& up) const
 		0.0f, 0.0f, 0.0f, 1.0f);
 }
 
+void PlayerAnimator::ProvideTurnCurves(const SkinnedModel& model, Player& player) const
+{
+	// アニメーションの「時間 → 回った角度」を、等間隔の点に直して渡す
+	auto makeCurve = [&model](int clip)
+	{
+		Player::TurnCurve curve;
+		const AnimationClip* animation = model.GetClip(clip);
+		if (animation == nullptr || !animation->HasRootYaw())
+		{
+			return curve;
+		}
+		constexpr int kSamples = 64;
+		curve.duration = animation->GetDuration();
+		curve.yaw.resize(kSamples + 1);
+		for (int i = 0; i <= kSamples; ++i)
+		{
+			curve.yaw[i] = animation->SampleRootYaw(curve.duration * static_cast<float>(i) / kSamples);
+		}
+		return curve;
+	};
+	player.SetTurnCurves(makeCurve(m_TurnLeft), makeCurve(m_TurnRight), makeCurve(m_QuickTurn));
+}
+
 void PlayerAnimator::Reset(SkinnedModel& model, const Player& player)
 {
 	model.SetPlaybackRate(1.0f);
 	model.Play(m_Idle, 0.0f, true, true);
+	m_TurnSerial = player.GetTurn().serial;
 	const bool gun = player.GetEquipment() == Player::Equipment::Gun;
-	m_CurrentArm = WithUp(gun ? m_Settings.gun : m_Settings.flashlight);
+	m_RunWeight = 0.0f;
+	m_Lean = 0.0f;
+	m_Bank = 0.0f;
+	m_HeadLift = 0.0f;
+	m_CrouchWeight = 0.0f;
+	m_Accel = 0.0f;
+	m_HasLastMotion = false;
+	m_HasSwingCenter = false;
+	m_CurrentArm = gun ? GunBase() : FlashlightBase();
 	m_GunWeight = gun ? 1.0f : 0.0f;
 	m_LookYaw = 0.0f;
 	m_LookPitch = 0.0f;
+	m_AimWeight = 0.0f;
+	m_GunAimYaw = 0.0f;
+	m_GunAimPitch = 0.0f;
+	m_Recoil.Reset();
+	m_RecoilSide = 0.0f;
+	for (int foot = 0; foot < 2; ++foot)
+	{
+		m_FootLowest[foot] = 1000.0f;
+		m_FootLifted[foot] = false;
+	}
+	m_PendingSteps = 0;
 	m_ArmInitialized = true;
 }
 
 Vector3 PlayerAnimator::ToModel(const Vector3& character) const
 {
 	return m_ModelRight * character.x + Vector3(0.0f, character.y, 0.0f) + m_ModelForward * character.z;
+}
+
+Vector3 PlayerAnimator::ToCharacter(const Vector3& model) const
+{
+	return Vector3(model.Dot(m_ModelRight), model.y, model.Dot(m_ModelForward));
 }
 
 float PlayerAnimator::RateFor(const SkinnedModel& model, int clip, float speed) const
@@ -365,6 +656,36 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	{
 		model.SetPlaybackRate(1.0f);
 		model.Play(m_Dying, 0.15f, false);
+		return;
+	}
+
+	// その場で向きを変えている間は、旋回のアニメーション。
+	// 新しい旋回が始まったら最初から流し、プレイヤーと同じ速さで再生する
+	// (プレイヤーの向きはこのアニメーションの腰の回転どおりに回るので、足の動きと合う)
+	const Player::TurnState& turn = player.GetTurn();
+	if (player.IsTurning())
+	{
+		const int clip = turn.kind == Player::TurnKind::Quick ? m_QuickTurn
+			: turn.kind == Player::TurnKind::Left ? m_TurnLeft
+			: m_TurnRight;
+		if (clip >= 0)
+		{
+			const bool started = turn.serial != m_TurnSerial;
+			m_TurnSerial = turn.serial;
+			if (started)
+			{
+				model.Play(clip, turn.kind == Player::TurnKind::Quick ? kQuickTurnFadeSeconds : kTurnFadeSeconds, false, true);
+			}
+			model.SetPlaybackRate(turn.rate);
+			return;
+		}
+	}
+	m_TurnSerial = turn.serial;
+
+	// 銃を構えている間は、構えたまま歩くアニメーションを混ぜて流す
+	if (player.IsAiming() && m_AimIdle >= 0)
+	{
+		PlayAimBlend(model, player);
 		return;
 	}
 
@@ -403,6 +724,370 @@ void PlayerAnimator::Update(SkinnedModel& model, const Player& player, bool caug
 	model.SetPlaybackRate(rate);
 }
 
+void PlayerAnimator::PlayAimBlend(SkinnedModel& model, const Player& player) const
+{
+	// 速度を、キャラクターから見た向き(x = 右、y = 前)に直す
+	const Vector3 velocity = player.GetVelocity();
+	const Vector3 facing = player.GetFacing();
+	const Vector3 right(facing.z, 0.0f, -facing.x);
+	DirectX::SimpleMath::Vector2 local(velocity.Dot(right), velocity.Dot(facing));
+	// 立ち止まって向き直っているときは、足を踏み替える: 回る向き(右回りなら右)へ横歩きしているものとして混ぜる
+	const float stepTurn = player.GetAimStepTurnSpeed();
+	if (std::fabs(stepTurn) > 0.01f && local.Length() < m_Settings.aimStepMinSpeed)
+	{
+		const float stepSpeed = (std::max)(std::fabs(stepTurn) * m_Settings.aimStepRadius, m_Settings.aimStepMinSpeed);
+		local = DirectX::SimpleMath::Vector2(std::copysign(stepSpeed, stepTurn), 0.0f);
+	}
+	const float speed = local.Length();
+	// 構えて立つ ⇔ 歩く の割合: その向きへ構えたまま歩く速さで 1
+	const float walkSpeed = speed > 0.01f
+		? (std::max)(player.AimWalkSpeedToward(local / speed), 0.1f)
+		: (std::max)(player.GetSettings().aimWalkSpeed, 0.1f);
+	float moving = std::clamp(speed / walkSpeed, 0.0f, 1.0f);
+
+	int clips[SkinnedModel::kMaxBlendClips];
+	float weights[SkinnedModel::kMaxBlendClips];
+	float rates[SkinnedModel::kMaxBlendClips];
+	int count = 0;
+
+	// 歩きは、進む向きに近いアニメーションほど多く混ぜる(斜め前なら、前と横を半分ずつ)
+	float total = 0.0f;
+	if (speed > 0.01f)
+	{
+		const DirectX::SimpleMath::Vector2 direction = local / speed;
+		for (const AimWalk& walk : m_AimWalks)
+		{
+			if (count >= SkinnedModel::kMaxBlendClips - 1)
+			{
+				break;
+			}
+			const float weight = (std::max)(direction.Dot(walk.direction), 0.0f);
+			clips[count] = walk.clip;
+			weights[count] = weight;
+			rates[count] = RateFor(model, walk.clip, speed); // 足が滑らない再生速度
+			total += weight;
+			++count;
+		}
+	}
+	if (total > 0.0001f)
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			weights[i] *= moving / total;
+		}
+	}
+	else
+	{
+		count = 0;
+		moving = 0.0f; // その向きへ進むアニメーションがなければ、立ったまま
+	}
+	clips[count] = m_AimIdle;
+	weights[count] = 1.0f - moving;
+	rates[count] = 1.0f;
+	++count;
+
+	model.PlayBlend(kAimBlendId, clips, weights, rates, count, kFadeSeconds);
+	model.SetPlaybackRate(1.0f);
+}
+
+void PlayerAnimator::DetectFootsteps(const SkinnedModel& model, bool caught, float deltaTime)
+{
+	// 足首の高さ(モデル空間、cm。床 = 0)を見て、上がった足が下りてきて床に着いた瞬間を 1 歩とする。
+	//   一番低かった高さ + footLiftHeight より上がったら「上げた」
+	//   そのあと 一番低かった高さ + footContactHeight より下がったら「着いた」= 1 歩
+	// 一番低い高さはアニメーションから覚える(少しずつ上へ戻して、しゃがみなどの変化にも合わせる)。
+	// 歩き・走り・その場の旋回・構えたままの横歩きなど、足を踏み替えるアニメーションなら何でも鳴る。
+	for (int foot = 0; foot < 2; ++foot)
+	{
+		const Matrix* global = m_FootNodes[foot] >= 0 ? model.GetNodeGlobal(m_FootNodes[foot]) : nullptr;
+		if (global == nullptr)
+		{
+			continue;
+		}
+		const float height = global->Translation().y;
+		m_FootLowest[foot] = (std::min)(m_FootLowest[foot] + m_Settings.footLowestRelax * deltaTime, height);
+		if (caught)
+		{
+			m_FootLifted[foot] = false; // 倒れるときは足音を出さない
+			continue;
+		}
+		if (height > m_FootLowest[foot] + m_Settings.footLiftHeight)
+		{
+			m_FootLifted[foot] = true;
+		}
+		else if (m_FootLifted[foot] && height < m_FootLowest[foot] + m_Settings.footContactHeight)
+		{
+			m_FootLifted[foot] = false;
+			++m_PendingSteps;
+		}
+	}
+}
+
+int PlayerAnimator::TakeFootsteps()
+{
+	const int steps = m_PendingSteps;
+	m_PendingSteps = 0;
+	return steps;
+}
+
+// =============================================================================
+// 歩き・走りの姿勢
+//
+// Mixamo の歩き・走りは背筋が伸びていて、のんびり見える。アニメーションの上から背骨を傾けて、
+// 身構えて歩く・重い体で走る感じを足す。
+//   1. 前傾: 歩くと少し、走るともっと前へ。首と頭は起こし直して、目線は前のまま
+//   2. 動き出し・止まり: 速さの変わり方(加速度)で、動き出しは前へ、止まるときは後ろへ傾く
+//      (体が遅れてついてくる = 重さ)
+//   3. 曲がるとき: 曲がる速さ × 進む速さ(横向きの加速度)で、内側へ傾く
+// 構えているときは構えの姿勢を崩さないよう、その分だけ弱める。
+// =============================================================================
+void PlayerAnimator::ApplyPosture(SkinnedModel& model, const Player& player, bool caught, float deltaTime)
+{
+	const float speed = player.GetHorizontalSpeed();
+	const float yaw = player.GetTransform().rotation.y;
+	// 姿勢を足す: 倒れていない・その場で旋回していない・構えていないとき
+	const bool active = !caught && !player.IsTurning() && !player.IsAiming();
+	const Player::MoveState state = player.GetMoveState();
+	const bool running = active && state == Player::MoveState::Run;
+	const float rate = SmoothFactor(m_Settings.postureRate, deltaTime);
+	m_RunWeight += ((running ? 1.0f : 0.0f) - m_RunWeight) * rate;
+	const bool crouching = active && (state == Player::MoveState::Crouch || state == Player::MoveState::CrouchWalk);
+	m_CrouchWeight += ((crouching ? 1.0f : 0.0f) - m_CrouchWeight) * rate;
+
+	// 加速度と曲がる速さ(前のフレームとの差から)
+	float yawRate = 0.0f;
+	if (m_HasLastMotion && deltaTime > 0.0f)
+	{
+		const float accel = (speed - m_LastSpeed) / deltaTime;
+		m_Accel += (accel - m_Accel) * SmoothFactor(10.0f, deltaTime);
+		yawRate = WrapAngle(yaw - m_LastYaw) / deltaTime;
+	}
+	m_LastSpeed = speed;
+	m_LastYaw = yaw;
+	m_HasLastMotion = true;
+
+	float lean = 0.0f;     // + = 前へ傾ける(しゃがみは - で背中を起こす)
+	float headLift = 0.0f; // + = 首と頭を起こす
+	float bank = 0.0f;
+	if (active && m_Settings.posture)
+	{
+		switch (state)
+		{
+		case Player::MoveState::Walk:
+			lean = m_Settings.walkLeanDeg;
+			headLift = lean * m_Settings.headLevelShare;
+			break;
+		case Player::MoveState::Run:
+			lean = m_Settings.runLeanDeg;
+			headLift = lean * m_Settings.headLevelShare;
+			break;
+		case Player::MoveState::Crouch:
+			lean = -m_Settings.crouchUprightDeg;
+			headLift = m_Settings.crouchHeadUpDeg;
+			break;
+		case Player::MoveState::CrouchWalk:
+			lean = -m_Settings.crouchWalkUprightDeg;
+			headLift = m_Settings.crouchHeadUpDeg;
+			break;
+		default:
+			break;
+		}
+		// 銃を下げて構えているときは、もう少し前かがみ(いつでも撃てる、身構えた姿勢)
+		if (state == Player::MoveState::Idle || state == Player::MoveState::Walk || state == Player::MoveState::Run)
+		{
+			const float gunLean = m_Settings.gunLeanDeg * m_GunWeight;
+			lean += gunLean;
+			headLift += gunLean * m_Settings.headLevelShare;
+		}
+		lean += std::clamp(m_Accel * m_Settings.accelLeanPerMps2, -m_Settings.accelLeanMaxDeg, m_Settings.accelLeanMaxDeg);
+		// 横向きの加速度 = 曲がる速さ(ラジアン/秒)× 速さ。右へ曲がる(yaw が増える)ときは右へ傾く
+		bank = std::clamp(yawRate * speed * m_Settings.turnBankPerMps2, -m_Settings.turnBankMaxDeg, m_Settings.turnBankMaxDeg);
+	}
+	m_Lean += (lean * kDegToRad - m_Lean) * rate;
+	m_HeadLift += (headLift * kDegToRad - m_HeadLift) * rate;
+	m_Bank += (bank * kDegToRad - m_Bank) * rate;
+	if (caught)
+	{
+		return;
+	}
+	// 構えている間は弱める(構えの切り替えに合わせて、なめらかに)
+	const float weight = 1.0f - m_AimWeight;
+	TwistChain(model, m_SpineNodes, 0.0f, -m_Lean * weight, m_Bank * weight);
+	// 頭: 前へ傾けた分を起こし(しゃがみは顔を上げ)、横の傾きも少し戻す(目線は水平に近いまま)
+	TwistChain(model, m_HeadNodes, 0.0f, m_HeadLift * weight, -m_Bank * 0.5f * weight);
+}
+
+void PlayerAnimator::TuckLeftArm(SkinnedModel& model, bool caught)
+{
+	// 構えている間は、構えのアニメーションの両手持ちのまま
+	const float weight = m_CrouchWeight * m_Settings.crouchLeftArmWeight * (1.0f - m_AimWeight);
+	if (caught || !m_Settings.posture || weight < 0.001f)
+	{
+		return;
+	}
+	const Matrix* shoulder = model.GetNodeGlobal(m_LeftShoulder);
+	const Matrix* elbow = model.GetNodeGlobal(m_LeftElbow);
+	const Matrix* hand = model.GetNodeGlobal(m_LeftHand);
+	if (shoulder == nullptr || elbow == nullptr || hand == nullptr)
+	{
+		return;
+	}
+	// アニメーションの手首の位置・ひじの向きと、引き寄せた形を weight で混ぜる
+	// (少しだけ混ぜるときも、ひじが急に別の向きへ曲がらないように)
+	const Vector3 from = shoulder->Translation();
+	const Vector3 target = Vector3::Lerp(hand->Translation(), from + ToModel(m_Settings.crouchLeftArm.hand), weight);
+	const Vector3 pole = Vector3::Lerp(elbow->Translation() - from, ToModel(m_Settings.crouchLeftArm.pole), weight);
+	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, target, pole);
+}
+
+Vector3 PlayerAnimator::MeasureArmSwing(const SkinnedModel& model, float deltaTime)
+{
+	// アニメーションのままの手首の位置(肩から、キャラクターから見た向き)
+	const Matrix* shoulder = model.GetNodeGlobal(m_Shoulder);
+	const Matrix* hand = model.GetNodeGlobal(m_Hand);
+	if (shoulder == nullptr || hand == nullptr)
+	{
+		return Vector3(0.0f, 0.0f, 0.0f);
+	}
+	const Vector3 offset = hand->Translation() - shoulder->Translation();
+	const Vector3 local(offset.Dot(m_ModelRight), offset.y, offset.Dot(m_ModelForward));
+	// ならした位置(1 歩より長い時間でならす)からのずれ = 腕の振り
+	if (!m_HasSwingCenter)
+	{
+		m_SwingCenter = local;
+		m_HasSwingCenter = true;
+	}
+	m_SwingCenter += (local - m_SwingCenter) * SmoothFactor(2.0f, deltaTime);
+	return local - m_SwingCenter;
+}
+
+// =============================================================================
+// ライトを持つ手首の自然な形から、光の向きを決める
+//
+// 棒を握って前へ向けるとき、人は「親指を上にして、手首を小指側へ少し曲げ、前腕を少し下げる」。
+// そこで、前腕に対する手の置き方(ひねり・曲げ)を先に決め、そのとき握ったライトがどちらを向くかを求める:
+//   1. 肩から見た手首の位置とひじの向きで、2 本の骨の IK と同じ計算をして、ひじの位置と前腕の向きを出す
+//   2. 前腕の先に、親指を上にした手を置く(右手なので手のひらは内側)。
+//      そこから、ひねり(手のひらを下へ)→ 小指側への曲げ → 手のひら側への曲げ の順に回す
+//   3. お手本の手の中でのライトの向きを、手の座標(手の指す向き・握りこぶしの穴・その 2 つに直角な向き)
+//      の成分で表し、その成分を 2 の手に当てはめる → 光の向きと上
+// 照らす向きへは、この形を肩を中心に腕ごと回す(AimedFlashlightPose)ので、どこを照らしても
+// 手首の形は変わらない。(光の向きを先に決めて手首を合わせると、手首が大きく曲がったり、
+// 手のひらが上を向いたりする)
+// =============================================================================
+PlayerAnimator::ArmPose PlayerAnimator::NaturalLightPose(ArmPose pose) const
+{
+	if (!m_HasGrip)
+	{
+		return pose;
+	}
+
+	// ---- 1. ひじの位置と前腕の向き(肩 = 原点、キャラクターから見た向き)----
+	const float upper = m_UpperArmLength;
+	const float lower = m_LowerArmLength;
+	float distance = pose.hand.Length();
+	if (distance < 0.001f)
+	{
+		return pose;
+	}
+	const Vector3 toHand = pose.hand / distance;
+	// 届かない・近すぎるときは、IK と同じく伸ばしきる・曲げきる
+	distance = std::clamp(distance, std::fabs(upper - lower) + 0.1f, upper + lower - 0.1f);
+	const float along = (upper * upper - lower * lower + distance * distance) / (2.0f * distance);
+	const float height = std::sqrt((std::max)(upper * upper - along * along, 0.0f));
+	Vector3 bend = pose.pole - toHand * pose.pole.Dot(toHand); // ひじを出す向き(肩 → 手首の線に直角)
+	if (bend.LengthSquared() < 0.000001f)
+	{
+		return pose;
+	}
+	bend.Normalize();
+	const Vector3 elbow = toHand * along + bend * height;
+	Vector3 forearm = toHand * distance - elbow;
+	forearm.Normalize();
+
+	// ---- 2. 前腕の先に手を置く ----
+	// 親指を上: 握りこぶしの穴(小指 → 人差し指)= 真上を前腕に直角にしたもの。
+	// 手のひら = 前腕 × 穴(前腕が前・穴が上なら、左 = 右手の内側)
+	Vector3 thumb = Vector3(0.0f, 1.0f, 0.0f) - forearm * forearm.y;
+	if (thumb.LengthSquared() < 0.000001f)
+	{
+		return pose; // 前腕が真上・真下を向いている
+	}
+	thumb.Normalize();
+	Vector3 palm = forearm.Cross(thumb);
+	const float roll = m_Settings.lightWristRollDeg * kDegToRad;
+	const float ulnar = m_Settings.lightWristUlnarDeg * kDegToRad;
+	const float flex = m_Settings.lightWristFlexDeg * kDegToRad;
+	// ひねり: 親指を手のひらの側へ倒す(90 度で手のひらが真下)
+	const Vector3 rolledThumb = thumb * std::cos(roll) + palm * std::sin(roll);
+	palm = palm * std::cos(roll) - thumb * std::sin(roll);
+	thumb = rolledThumb;
+	// 小指側へ曲げる: 手の指す向きを、親指と反対の側へ倒す
+	Vector3 point = forearm * std::cos(ulnar) - thumb * std::sin(ulnar);
+	thumb = thumb * std::cos(ulnar) + forearm * std::sin(ulnar);
+	// 手のひら側へ曲げる(穴の向きは変わらない)
+	point = point * std::cos(flex) + palm * std::sin(flex);
+	point.Normalize();
+	thumb -= point * thumb.Dot(point);
+	thumb.Normalize();
+
+	// ---- 3. お手本の手の中のライトの向きを、この手に当てはめる ----
+	Vector3 lightForward;
+	Vector3 lightUp;
+	FlashlightAxes(lightForward, lightUp);
+	const Vector3 referencePoint = ToCharacter(m_ReferenceHandPoint);
+	Vector3 referenceThumb = ToCharacter(m_ReferenceFistAxis);
+	referenceThumb -= referencePoint * referenceThumb.Dot(referencePoint);
+	referenceThumb.Normalize();
+	const Vector3 referenceThird = referencePoint.Cross(referenceThumb);
+	const Vector3 third = point.Cross(thumb);
+	auto carry = [&](const Vector3& modelDirection)
+	{
+		const Vector3 v = ToCharacter(modelDirection);
+		return point * v.Dot(referencePoint) + thumb * v.Dot(referenceThumb) + third * v.Dot(referenceThird);
+	};
+	pose.aim = carry(lightForward);
+	pose.up = carry(lightUp);
+	return pose;
+}
+
+bool PlayerAnimator::GunAimCorrection(const SkinnedModel& model, float& yaw, float& pitch) const
+{
+	yaw = 0.0f;
+	pitch = 0.0f;
+	if (!m_Settings.gunAimAtTarget || !m_HasAimTarget || !m_HasGrip)
+	{
+		return false;
+	}
+	const Matrix* hand = model.GetNodeGlobal(m_Hand);
+	if (hand == nullptr)
+	{
+		return false;
+	}
+	// 今(アニメーションのまま)の銃の座標 = 手首から見た銃 × 手首
+	Matrix gripMatrix = Matrix::CreateFromQuaternion(m_GunGrip.rotation);
+	gripMatrix.Translation(m_GunGrip.position);
+	const Matrix gun = gripMatrix * (*hand);
+	const Vector3 muzzle(gun._31, gun._32, gun._33); // 3 行目 = 銃の正面(銃口の向き)
+
+	const Vector3 targetModel = Vector3::Transform(m_AimTargetWorld, model.GetModelWorldMatrix().Invert());
+	const Vector3 toTarget = targetModel - gun.Translation();
+	if (toTarget.Length() < 30.0f)
+	{
+		return false; // 近すぎると向きが定まらない
+	}
+	// 銃口の向きと狙う向きを、キャラクターから見た左右・上下の角度にして、その差だけ回す
+	auto character = [this](const Vector3& v) { return Vector3(v.Dot(m_ModelRight), v.y, v.Dot(m_ModelForward)); };
+	float muzzleYaw, muzzlePitch, targetYaw, targetPitch;
+	YawPitchOf(character(muzzle), muzzleYaw, muzzlePitch);
+	YawPitchOf(character(toTarget), targetYaw, targetPitch);
+	yaw = std::clamp(WrapAngle(targetYaw - muzzleYaw),
+		-m_Settings.gunAimYawLimitDeg * kDegToRad, m_Settings.gunAimYawLimitDeg * kDegToRad);
+	pitch = std::clamp(targetPitch - muzzlePitch,
+		-m_Settings.gunAimDownLimitDeg * kDegToRad, m_Settings.gunAimUpLimitDeg * kDegToRad);
+	return true;
+}
+
 void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool caught, float deltaTime)
 {
 	if (!model.IsLoaded() || m_Shoulder < 0 || m_Elbow < 0 || m_Hand < 0)
@@ -410,16 +1095,37 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		return;
 	}
 
+	// アニメーションの右腕の振り(背骨や腕を動かす前に測る)
+	const Vector3 armSwing = MeasureArmSwing(model, deltaTime);
+	// 上腕と前腕の長さ(ライトを持つ腕の形を求めるのに使う)
+	{
+		const Matrix* shoulder = model.GetNodeGlobal(m_Shoulder);
+		const Matrix* elbow = model.GetNodeGlobal(m_Elbow);
+		const Matrix* hand = model.GetNodeGlobal(m_Hand);
+		if (shoulder != nullptr && elbow != nullptr && hand != nullptr)
+		{
+			m_UpperArmLength = (elbow->Translation() - shoulder->Translation()).Length();
+			m_LowerArmLength = (hand->Translation() - elbow->Translation()).Length();
+		}
+	}
+	// 歩き・走りの姿勢(背骨を傾ける。肩の位置が変わるので、腕の IK より先に)
+	ApplyPosture(model, player, caught, deltaTime);
+	TuckLeftArm(model, caught);
+
 	// ---- 腕の形: 持っているものの形へ、少しずつ近づける(持ち替えのとき腕が動いて見える)----
 	const bool holdingGun = player.GetEquipment() == Player::Equipment::Gun;
-	// ライトはカメラの見ている所を照らす形、銃はいつもの下げた形
+	// ライトはカメラの見ている所を照らす形(走るときは手を体に引きつけ、走る先を照らす)、
+	// 銃はいつもの下げた形
+	const ArmPose lightBase = FlashlightBase();
 	float baseYaw = 0.0f;
 	float basePitch = 0.0f;
-	YawPitchOf(m_Settings.flashlight.aim, baseYaw, basePitch);
+	YawPitchOf(lightBase.aim, baseYaw, basePitch);
 	float aimYaw = baseYaw;
 	float aimPitch = basePitch;
-	const bool aiming = !holdingGun && AimAngles(model, aimYaw, aimPitch);
-	const ArmPose wanted = holdingGun ? WithUp(m_Settings.gun) : AimedFlashlightPose(aimYaw, aimPitch);
+	const float yawLimit = (m_Settings.aimYawLimitDeg +
+		(m_Settings.runAimYawLimitDeg - m_Settings.aimYawLimitDeg) * m_RunWeight) * kDegToRad;
+	const bool aiming = !holdingGun && AimAngles(model, yawLimit, aimYaw, aimPitch);
+	const ArmPose wanted = holdingGun ? GunBase() : AimedFlashlightPose(lightBase, aimYaw, aimPitch);
 	if (!m_ArmInitialized)
 	{
 		m_CurrentArm = wanted;
@@ -429,6 +1135,54 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	const float blend = SmoothFactor(m_Settings.armBlendRate, deltaTime);
 	m_CurrentArm = LerpArm(m_CurrentArm, wanted, blend);
 	m_GunWeight += ((holdingGun ? 1.0f : 0.0f) - m_GunWeight) * blend;
+
+	// ---- 銃を構える: 腕はアニメーションの両手持ちへ、上半身は銃口が狙う所を向くようにひねる ----
+	// (ひねる量は、アニメーションのままの姿勢で測る。背骨や腕を動かす前に)
+	const bool gunAim = holdingGun && player.IsAiming() && !caught;
+	const float aimBlend = SmoothFactor(m_Settings.gunAimBlendRate, deltaTime);
+	m_AimWeight += ((gunAim ? 1.0f : 0.0f) - m_AimWeight) * aimBlend;
+	float correctionYaw = 0.0f;
+	float correctionPitch = 0.0f;
+	if (gunAim)
+	{
+		GunAimCorrection(model, correctionYaw, correctionPitch);
+	}
+	// 構えている間は速く合わせ続け、銃口を照準に吸い付かせる(下ろすときは構えと同じ速さで戻す)
+	const float track = gunAim ? SmoothFactor(m_Settings.gunAimTrackRate, deltaTime) : aimBlend;
+	m_GunAimYaw += (correctionYaw - m_GunAimYaw) * track;
+	m_GunAimPitch += (correctionPitch - m_GunAimPitch) * track;
+	if (!caught && m_AimWeight > 0.001f)
+	{
+		// 銃は両手で胸の前に持っているので、背骨だけで向ける(腕と銃は胸と一緒に回る)
+		TwistChain(model, m_SpineNodes, m_GunAimYaw * m_AimWeight, m_GunAimPitch * m_AimWeight);
+		// 残ったずれを、もう一度ひねって詰める(背骨は傾いているので、ひねった角度ほどは銃口が回らない。
+		// 歩きのアニメーションの揺れもここで消えるので、銃口が照準からずれない)
+		float restYaw = 0.0f;
+		float restPitch = 0.0f;
+		if (gunAim && GunAimCorrection(model, restYaw, restPitch))
+		{
+			// 2 回合わせても、ひねる角度の合計は上限まで(壁の近くでは狙う点が真横へずれるので)
+			const float firstYaw = m_GunAimYaw * m_AimWeight;
+			const float firstPitch = m_GunAimPitch * m_AimWeight;
+			const float yawLimit = m_Settings.gunAimYawLimitDeg * kDegToRad;
+			restYaw = std::clamp(restYaw * m_AimWeight, -yawLimit - firstYaw, yawLimit - firstYaw);
+			restPitch = std::clamp(restPitch * m_AimWeight,
+				-m_Settings.gunAimDownLimitDeg * kDegToRad - firstPitch, m_Settings.gunAimUpLimitDeg * kDegToRad - firstPitch);
+			TwistChain(model, m_SpineNodes, restYaw, restPitch);
+		}
+	}
+	// 撃ったときの反動(ばね)。上半身を少し反らせ、頭はその分を首で打ち消してあまり動かさない。
+	// 銃の跳ね上がりは、小物の座標が決まってから(ApplyGunRecoil)
+	m_Recoil.Update(deltaTime, m_Settings.recoilFrequency, m_Settings.recoilDamping);
+	const float recoil = caught ? 0.0f : m_Recoil.position * m_AimWeight;
+	if (std::fabs(recoil) > 0.0005f)
+	{
+		const float spine = m_Settings.recoilSpineDeg * kDegToRad * recoil;
+		TwistChain(model, m_SpineNodes, 0.0f, spine);
+		TwistChain(model, m_HeadNodes, 0.0f, -spine * m_Settings.recoilHeadSteady);
+	}
+	// 右腕の IK の効き具合(構えている間は 0 = アニメーションの腕のまま)
+	const float ikWeight = holdingGun ? 1.0f - m_AimWeight : 1.0f;
 
 	// ---- 体ごとそちらを向く: 向けた角度(いつもの向きとの差)を、上半身と頭にも分ける ----
 	//   上半身(背骨): 一部をひねる・反らす。肩ごとそちらを向くので、腕は残りの角度だけ回せばよい
@@ -460,15 +1214,38 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 	}
 	const Matrix itemRotation = ItemRotation(m_CurrentArm.aim, m_CurrentArm.up);
 
-	// ---- 右腕の IK と手首の向き(倒れるアニメーションのときは使わない)----
-	if (!caught)
+	// IK で書き換える前の(アニメーションの)腕と指の形を覚えておく。構えの切り替え中は
+	// IK の形とこの形を ikWeight で混ぜる
+	const bool useIK = !caught && ikWeight > 0.001f;
+	const bool mixIK = useIK && ikWeight < 0.999f;
+	std::vector<int> armNodes;
+	std::vector<Quaternion> animatedRotations;
+	if (mixIK)
+	{
+		armNodes = { m_Shoulder, m_Elbow, m_Hand };
+		armNodes.insert(armNodes.end(), m_FingerNodes.begin(), m_FingerNodes.end());
+		for (const int node : armNodes)
+		{
+			animatedRotations.push_back(model.GetLocalRotation(node));
+		}
+	}
+
+	// ---- 右腕の IK と手首の向き(倒れるアニメーションのときと、構えているときは使わない)----
+	if (useIK)
 	{
 		// 1. 手首の位置を IK で決める
 		const Matrix* shoulder = model.GetNodeGlobal(m_Shoulder);
 		if (shoulder != nullptr)
 		{
-			const Vector3 target = shoulder->Translation() + ToModel(m_CurrentArm.hand);
-			model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, target, ToModel(m_CurrentArm.pole));
+			// 手に持つ腕には、アニメーションの腕の振りを少し残す(銃は両手で握るので、ライトより小さく)
+			const float lightSwing = m_Settings.lightSwingWalk +
+				(m_Settings.lightSwingRun - m_Settings.lightSwingWalk) * m_RunWeight;
+			const float gunSwing = m_Settings.gunSwingWalk +
+				(m_Settings.gunSwingRun - m_Settings.gunSwingWalk) * m_RunWeight;
+			const float swingShare = lightSwing + (gunSwing - lightSwing) * m_GunWeight;
+			const Vector3 target = shoulder->Translation() + ToModel(m_CurrentArm.hand + armSwing * swingShare);
+			const Vector3 pole = ToModel(m_CurrentArm.pole);
+			model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, target, pole);
 		}
 		// 2. 手首の向き = 小物から見た手首の向き × 小物の向き
 		//    (お手本で「物をこう握っていた」手の向きを、今の小物の向きに合わせて回したもの)
@@ -478,12 +1255,21 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		}
 	}
 
-	// 3. 指をお手本の形にする(倒れるときも、物を握ったまま)
-	if (grip)
+	// 3. 指をお手本の形にする(倒れるときも、物を握ったまま。構えているときはアニメーションの指のまま)
+	if (grip && (caught || useIK))
 	{
 		for (std::size_t i = 0; i < m_FingerNodes.size(); ++i)
 		{
 			model.SetLocalRotation(m_FingerNodes[i], m_FingerRotations[i]);
+		}
+	}
+	// 4. 構えの切り替え中: アニメーションの腕と IK の腕を混ぜる
+	if (mixIK)
+	{
+		for (std::size_t i = 0; i < armNodes.size(); ++i)
+		{
+			const Quaternion solved = model.GetLocalRotation(armNodes[i]);
+			model.SetLocalRotation(armNodes[i], Quaternion::Slerp(animatedRotations[i], solved, ikWeight));
 		}
 	}
 	model.RefreshBones();
@@ -508,4 +1294,8 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 		frame.Translation(hand->Translation());
 		m_ItemFrame = offset * frame;
 	}
+
+	// ---- 撃ったときの銃の跳ね上がりと、銃に左手を添える(小物の座標が決まってから)----
+	ApplyGunRecoil(model, recoil);
+	SupportGunWithLeftHand(model, caught);
 }

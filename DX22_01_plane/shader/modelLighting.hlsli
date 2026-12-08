@@ -10,6 +10,9 @@ cbuffer LightBuffer : register(b0)
     // ---- 懐中電灯の影 ----
     matrix FlashViewProjection; // ワールド座標 → ライトから見た画面の座標
     float4 ShadowParams;        // x = 影を使うか、y = 面の外側へずらす距離(m)、z = 影の画像の 1 ピクセルの大きさ
+    // ---- 点の光(銃口の光)----
+    float4 PointPosition;       // xyz = 位置、w = 届く距離
+    float4 PointColor;          // 0 のときは光っていない
 };
 
 // 影の画像(ライトから見た深度)と、深度を比べるサンプラー
@@ -96,5 +99,12 @@ float3 GetModelBrightness(float3 worldNormal, float3 worldPos)
         shadow = FlashShadowSoft(worldPos, normal);
     }
     brightness += FlashColor.rgb * cone * rangeFactor * facing * shadow;
+
+    // 点の光(銃口の光): 全方向へ。距離の 2 乗でなめらかに弱める。影は付けない(一瞬なので)
+    float3 toPoint = PointPosition.xyz - worldPos;
+    float pointDistance = length(toPoint);
+    float pointFalloff = saturate(1.0f - pointDistance / max(PointPosition.w, 0.001f));
+    float pointFacing = saturate(dot(normal, toPoint / max(pointDistance, 0.001f)));
+    brightness += PointColor.rgb * pointFalloff * pointFalloff * pointFacing;
     return brightness;
 }

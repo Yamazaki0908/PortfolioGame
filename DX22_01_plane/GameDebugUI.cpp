@@ -8,7 +8,9 @@
 
 #include "Collision.h"
 #include "Enemy.h"
+#include "Gun.h"
 #include "Player.h"
+#include "SoundEffects.h"
 #include "Stage.h"
 #include "WaypointGraph.h"
 #include "imgui.h"
@@ -38,6 +40,8 @@ namespace
 		case Enemy::State::Investigate: return u8"調査(Investigate)";
 		case Enemy::State::Chase: return u8"追跡(Chase)";
 		case Enemy::State::Lost: return u8"見失い(Lost)";
+		case Enemy::State::Stagger: return u8"ひるみ(Stagger)";
+		case Enemy::State::Down: return u8"倒れている(Down)";
 		}
 		return "?";
 	}
@@ -163,12 +167,13 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 				? shots[info.shotIndex].roomName : "");
 		ImGui::Text(u8"カメラ切り替え: %d 回  入力の引き継ぎ: %s",
 			info.cutCount, info.basisHeld ? u8"中" : u8"なし");
-		ImGui::Text(u8"鍵: 倉庫 %s / 出口 %s",
+		ImGui::Text(u8"鍵: 倉庫 %s / 礼拝堂 %s / 出口 %s",
 			(info.keys & (1u << Stage::KeyStorage)) ? u8"あり" : u8"なし",
+			(info.keys & (1u << Stage::KeyChapel)) ? u8"あり" : u8"なし",
 			(info.keys & (1u << Stage::KeyExit)) ? u8"あり" : u8"なし");
 
-		// 部屋の真ん中へワープ(1〜6 キーでも同じ)
-		ImGui::TextUnformatted(u8"ワープ(1 から 6 キー):");
+		// 部屋の真ん中へワープ(1〜9 キーでも同じ。10 番目からはボタンだけ)
+		ImGui::TextUnformatted(u8"ワープ(1 から 9 キー):");
 		for (int i = 0; i < static_cast<int>(shots.size()); ++i)
 		{
 			char label[64];
@@ -196,6 +201,14 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 			ImGui::SliderFloat(u8"戻り始めるまでの秒数", &camera.autoFollowDelay, 0.0f, 5.0f);
 			ImGui::SliderFloat(u8"戻る速さ", &camera.autoFollowRate, 0.1f, 6.0f);
 			ImGui::SliderFloat(u8"壁から離す距離", &camera.wallMargin, 0.0f, 0.8f);
+			ImGui::SliderFloat(u8"クイックターンで回り込む速さ", &camera.swingRate, 1.0f, 20.0f);
+			ImGui::SliderFloat(u8"構えたときの距離", &camera.aimDistance, 0.3f, 3.0f);
+			ImGui::SliderFloat(u8"構えたときに肩へずらす量", &camera.aimShoulderOffset, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"構えたときの視点の速さ", &camera.aimSensitivityScale, 0.2f, 1.0f);
+			ImGui::SliderFloat(u8"構える・戻すときのカメラの速さ", &camera.aimBlendRate, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"撃ったときの視点の反動の速さ", &camera.kickFrequency, 1.0f, 10.0f);
+			ImGui::SliderFloat(u8"視点の反動の収まりやすさ", &camera.kickDamping, 0.05f, 0.95f);
+			ImGui::SliderFloat(u8"視点の左右のぶれ(跳ね上がりに対して)", &camera.kickSideShare, 0.0f, 1.0f);
 		}
 		EndTab();
 	}
@@ -234,34 +247,65 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 
 // 持ち物のタブ: 腕の形と、手に持つ小物の位置を遊びながら調整する。
 // 値はキャラクターから見た向き(x = 右、y = 上、z = 前)、単位は cm。
-void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
+void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 {
 	if (BeginTab(u8"持ち物"))
 	{
 		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
-		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm)
+		ImGui::TextUnformatted(u8"右クリック / LT: 構える  左クリック / RT: 撃つ  R / X: リロード");
+		// showAim: ライトは光の向きを手首の形から決めるので、向きの欄を出さない
+		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm, bool showAim)
 		{
 			ImGui::PushID(id);
 			ImGui::DragFloat3(u8"手首の位置(肩から)", &arm.hand.x, 0.5f, -80.0f, 80.0f);
 			ImGui::DragFloat3(u8"ひじを向ける方向", &arm.pole.x, 0.05f, -2.0f, 2.0f);
-			ImGui::DragFloat3(u8"小物を向ける方向", &arm.aim.x, 0.02f, -2.0f, 2.0f);
+			if (showAim)
+			{
+				ImGui::DragFloat3(u8"小物を向ける方向", &arm.aim.x, 0.02f, -2.0f, 2.0f);
+			}
 			ImGui::DragFloat3(u8"小物の位置のずれ", &arm.itemOffset.x, 0.2f, -30.0f, 30.0f);
 			ImGui::PopID();
 		};
 		if (ImGui::CollapsingHeader(u8"ライトを持つとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			drawArm("Flashlight", settings.flashlight);
+			drawArm("Flashlight", settings.flashlight, false);
 		}
+		if (ImGui::CollapsingHeader(u8"ライトを持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("FlashlightRun", settings.flashlightRun, false);
+			ImGui::SliderFloat(u8"左右に向けられる角度(走る)", &settings.runAimYawLimitDeg, 0.0f, 90.0f);
+		}
+		// アニメーションの右腕の振りを、手に持つ腕にどれだけ残すか(0 = 止めたまま)
+		ImGui::SliderFloat(u8"腕の振りを残す割合(歩く)", &settings.lightSwingWalk, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(走る)", &settings.lightSwingRun, 0.0f, 1.0f);
 		if (ImGui::CollapsingHeader(u8"銃を持つとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			drawArm("Gun", settings.gun);
+			drawArm("Gun", settings.gun, true);
 		}
+		if (ImGui::CollapsingHeader(u8"銃を持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("GunRun", settings.gunRun, true);
+		}
+		ImGui::DragFloat3(u8"しゃがむとき銃を持つ手をずらす", &settings.gunCrouchOffset.x, 0.5f, -40.0f, 40.0f);
+		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える
+		ImGui::Checkbox(u8"銃に左手を添える(両手で持つ)", &settings.gunTwoHanded);
+		ImGui::DragFloat3(u8"左ひじを向ける方向", &settings.gunLeftPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::SliderFloat(u8"左手を銃身のまわりに回す(度)", &settings.gunLeftHandTurnDeg, -180.0f, 180.0f);
+		ImGui::DragFloat3(u8"左手の位置のずれ(銃の右・上・前)", &settings.gunLeftHandOffset.x, 0.2f, -20.0f, 20.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・歩く)", &settings.gunSwingWalk, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・走る)", &settings.gunSwingRun, 0.0f, 1.0f);
 		ImGui::SliderFloat(u8"持ち替えで腕が動く速さ", &settings.armBlendRate, 1.0f, 30.0f);
 		// 握る形: オフにすると、指が開いたまま・手首の向きもアニメーションのまま(比べる用)
 		ImGui::Checkbox(u8"握る(指を曲げ、手首を小物に合わせる)", &settings.grip);
 		ImGui::SliderFloat(u8"ねじれを前腕で受け持つ割合", &settings.forearmTwistShare, 0.0f, 1.0f);
-		// ライトは丸い棒なので、ライトの軸のまわりに手を回しても見た目は変わらない。腕が自然に見える角度を探す
-		ImGui::SliderFloat(u8"ライトを握る手の回し方(度)", &settings.flashlightRoll, -180.0f, 180.0f);
+		// ライトの握り方と手首の形。光の向きはここから決まる(変えると、照らす向きも変わる)
+		if (ImGui::CollapsingHeader(u8"ライトを握る手首の形", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"ライトを斜めに握る角度(度)", &settings.flashlightGripTiltDeg, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"前腕のひねり(+ = 手のひらを下へ)", &settings.lightWristRollDeg, -60.0f, 90.0f);
+			ImGui::SliderFloat(u8"手首を小指側へ曲げる(度)", &settings.lightWristUlnarDeg, -20.0f, 40.0f);
+			ImGui::SliderFloat(u8"手首を手のひら側へ曲げる(度)", &settings.lightWristFlexDeg, -40.0f, 40.0f);
+		}
 
 		// ライトをカメラの見ている所(画面の真ん中)へ向ける
 		if (ImGui::CollapsingHeader(u8"ライトをカメラに向ける", ImGuiTreeNodeFlags_DefaultOpen))
@@ -277,16 +321,145 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings)
 			ImGui::SliderFloat(u8"体ごと向き直る角度", &settings.bodyTurnStartDeg, 0.0f, 90.0f);
 			ImGui::SliderFloat(u8"体が向き直る速さ", &settings.bodyTurnRate, 1.0f, 20.0f);
 		}
+
+		// 銃を構える(右クリック / LT)。腕は構えのアニメーションのまま、上半身で銃口を向ける
+		if (ImGui::CollapsingHeader(u8"銃を構える", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"構える・下ろす速さ", &settings.gunAimBlendRate, 1.0f, 30.0f);
+			ImGui::Checkbox(u8"銃口を画面の真ん中へ向ける", &settings.gunAimAtTarget);
+			ImGui::SliderFloat(u8"左右に向けられる角度##Gun", &settings.gunAimYawLimitDeg, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"上に向けられる角度##Gun", &settings.gunAimUpLimitDeg, 0.0f, 80.0f);
+			ImGui::SliderFloat(u8"下に向けられる角度##Gun", &settings.gunAimDownLimitDeg, 0.0f, 80.0f);
+			ImGui::SliderFloat(u8"銃口を照準へ合わせ続ける速さ", &settings.gunAimTrackRate, 1.0f, 60.0f);
+			ImGui::SliderFloat(u8"向き直るときの足の踏み替えの半径(m)", &settings.aimStepRadius, 0.0f, 0.5f);
+			ImGui::SliderFloat(u8"踏み替えるときの最低の足の速さ", &settings.aimStepMinSpeed, 0.0f, 1.5f);
+		}
+
+		// 撃つ(左クリック / RT)。弾・狙いの絞り・当たったとき・銃声・演出
+		if (ImGui::CollapsingHeader(u8"撃つ", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			Gun::Settings& edit = gun.GetSettings();
+			ImGui::Text(u8"弾: %d / %d%s  絞り %.2f  散らばり %.2f 度",
+				gun.GetMagazine(), gun.GetReserve(), gun.IsReloading() ? u8"(リロード中)" : "",
+				gun.GetFocus(), gun.GetSpreadRadians() * 57.2958f);
+			if (ImGui::Button(u8"予備の弾を 9 発足す")) { gun.AddReserve(edit.magazineSize); }
+			ImGui::SameLine();
+			ImGui::Checkbox(u8"弾が減らない", &edit.infiniteAmmo);
+			ImGui::SliderInt(u8"マガジンの弾の数", &edit.magazineSize, 1, 30);
+			ImGui::SliderFloat(u8"撃つ間隔(秒)", &edit.fireInterval, 0.05f, 1.5f);
+			ImGui::SliderFloat(u8"リロードの時間(秒)", &edit.reloadTime, 0.2f, 5.0f);
+			ImGui::SliderFloat(u8"撃てる構えの度合い", &edit.minAimWeight, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"狙いの絞り");
+			ImGui::SliderFloat(u8"一番広い散らばり(度)", &edit.spreadMaxDeg, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"絞りきった散らばり(度)", &edit.spreadMinDeg, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"絞りきるまでの時間(秒)", &edit.focusTime, 0.1f, 5.0f);
+			ImGui::SliderFloat(u8"歩きながらの絞りの上限", &edit.movingFocusMax, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"1 発で戻る絞り", &edit.shotFocusLoss, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"当たったとき");
+			ImGui::SliderFloat(u8"弾が届く距離", &edit.range, 5.0f, 100.0f);
+			ImGui::SliderInt(u8"体のダメージ", &edit.bodyDamage, 0, 10);
+			ImGui::SliderInt(u8"頭のダメージ", &edit.headDamage, 0, 10);
+			ImGui::SliderFloat(u8"頭とみなす高さ(てっぺんから)", &edit.headSize, 0.05f, 0.8f);
+			ImGui::SeparatorText(u8"銃声(敵に聞こえる)");
+			ImGui::SliderFloat(u8"聞こえる距離", &edit.noiseRadius, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"近くで聞いたときの警戒度", &edit.noiseStrength, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"壁越しの倍率", &edit.noiseWallFactor, 0.0f, 1.0f);
+			ImGui::SeparatorText(u8"演出");
+			ImGui::DragFloat3(u8"銃口の位置(握る所から、cm)", &edit.muzzleOffset.x, 0.2f, -30.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃口の光の時間(秒)", &edit.flashDuration, 0.0f, 0.3f);
+			ImGui::SliderFloat(u8"銃口の光の届く距離", &edit.flashRange, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"銃口の光の明るさ", &edit.flashIntensity, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"カメラの跳ね上がり(度)", &edit.recoilCameraDeg, 0.0f, 6.0f);
+			ImGui::SliderFloat(u8"銃口の跳ね上がり(度)", &settings.recoilGunFlipDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"銃が手前へ下がる距離(cm)", &settings.recoilKickBack, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"銃口の左右のぶれ(度)", &settings.recoilSideDeg, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"上半身の反り(度)", &settings.recoilSpineDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"頭を動かさない割合", &settings.recoilHeadSteady, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"反動の速さ(1 秒に揺れる回数)", &settings.recoilFrequency, 1.0f, 10.0f);
+			ImGui::SliderFloat(u8"反動の収まりやすさ", &settings.recoilDamping, 0.05f, 0.95f);
+		}
+		EndTab();
+	}
+}
+
+// 音のタブ: 音量と足音の調整、1 つずつ鳴らして確かめる
+void GameDebugUI::DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation)
+{
+	if (BeginTab(u8"音"))
+	{
+		if (!sound.IsReady())
+		{
+			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), u8"音を鳴らせません(音の出る機器がない、など)");
+		}
+		SoundEffects::Settings& edit = sound.GetSettings();
+		ImGui::SliderFloat(u8"全体の音量", &edit.masterVolume, 0.0f, 1.0f);
+
+		if (ImGui::CollapsingHeader(u8"足音", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::SliderFloat(u8"歩き", &edit.walkStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"走り", &edit.runStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"しゃがみ", &edit.crouchStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"構えて歩く", &edit.aimStepVolume, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"高さのばらつき", &edit.stepPitchVariation, 0.0f, 0.3f);
+			ImGui::SliderFloat(u8"床がきしむ確率", &edit.creakChance, 0.0f, 1.0f);
+			// 足首がどれだけ上がって・下りたら 1 歩とみなすか(アニメーションから足音を見つける)
+			ImGui::SliderFloat(u8"足を上げたとみなす高さ(cm)", &animation.footLiftHeight, 1.0f, 20.0f);
+			ImGui::SliderFloat(u8"床に着いたとみなす高さ(cm)", &animation.footContactHeight, 0.5f, 10.0f);
+		}
+
+		if (ImGui::CollapsingHeader(u8"鳴らしてみる", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::TextUnformatted(u8"assets/sound/<名前>.wav を置くと、起動したときにその音に差し替わる");
+			for (int i = 0; i < static_cast<int>(SoundEffects::Id::Count); ++i)
+			{
+				const SoundEffects::Id id = static_cast<SoundEffects::Id>(i);
+				ImGui::PushID(i);
+				if (ImGui::Button(u8"鳴らす"))
+				{
+					sound.Play(id);
+				}
+				ImGui::SameLine();
+				ImGui::Text(u8"%s  %s.wav  %.2f 秒  %s", SoundEffects::GetLabel(id), SoundEffects::GetFileName(id),
+					sound.GetDuration(id), sound.IsFromFile(id) ? u8"(WAV)" : u8"(合成)");
+				ImGui::PopID();
+			}
+		}
 		EndTab();
 	}
 }
 
 // 敵のタブ。
 // 上から「今の状態」→「見えているもの(知覚)」→「状態遷移の履歴」→「調整用の数値」の順。
-void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
+void GameDebugUI::DrawEnemy(const std::vector<Enemy*>& enemies, const WaypointGraph& waypoints)
 {
+	if (enemies.empty())
+	{
+		return;
+	}
 	if (BeginTab(u8"敵"))
 	{
+		// ---- どの敵を見るか(下の表示と調整は、選んだ敵だけが対象) ----
+		m_SelectedEnemy = (std::clamp)(m_SelectedEnemy, 0, static_cast<int>(enemies.size()) - 1);
+		for (int i = 0; i < static_cast<int>(enemies.size()); ++i)
+		{
+			char label[64];
+			std::snprintf(label, sizeof(label), u8"%d 体目: %s##EnemySelect", i + 1,
+				StateLabel(enemies[i]->GetState()));
+			if (i > 0)
+			{
+				ImGui::SameLine();
+			}
+			if (ImGui::RadioButton(label, m_SelectedEnemy == i))
+			{
+				m_SelectedEnemy = i;
+			}
+		}
+		ImGui::Checkbox(u8"線は選んだ敵だけ描く", &m_EnemyView.selectedOnly);
+		ImGui::SameLine();
+		ImGui::TextDisabled(u8"F2: 選んだ敵をプレイヤーの前に呼ぶ(AI を止めた的になる)");
+		ImGui::Separator();
+		Enemy& enemy = *enemies[m_SelectedEnemy];
+
 		// ---- 今の状態と警戒度 ----
 		ImGui::Text(u8"状態: %s(%.1f 秒)  移動: %s",
 			StateLabel(enemy.GetState()),
@@ -303,6 +476,7 @@ void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 			(std::min)(enemy.GetTimeSinceSeen(), 999.0f),
 			enemy.GetCatchCount(),
 			enemy.IsTouchingPlayer() ? u8"(接触中)" : "");
+		ImGui::Text(u8"体力: %d / %d", enemy.GetHealth(), settings.maxHealth);
 
 		// ---- 知覚(今フレームの判定結果) ----
 		if (ImGui::CollapsingHeader(u8"知覚###Perception", ImGuiTreeNodeFlags_DefaultOpen))
@@ -385,6 +559,19 @@ void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 			ImGui::SliderFloat(u8"見失うまでの時間", &edit.loseSightTime, 0.2f, 6.0f);
 		}
 
+		if (ImGui::CollapsingHeader(u8"撃たれたときの調整###Hit settings"))
+		{
+			Enemy::Settings& edit = enemy.GetSettings();
+			ImGui::SliderInt(u8"体力", &edit.maxHealth, 1, 20);
+			ImGui::SliderFloat(u8"ひるむ時間", &edit.staggerTime, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"頭に当たったときの倍率", &edit.headStaggerScale, 1.0f, 3.0f);
+			ImGui::SliderFloat(u8"のけぞる角度", &edit.staggerLeanDeg, 0.0f, 45.0f);
+			ImGui::SliderFloat(u8"押される速さ", &edit.knockbackSpeed, 0.0f, 8.0f);
+			ImGui::SliderFloat(u8"倒れきるまでの時間", &edit.fallTime, 0.1f, 2.0f);
+			ImGui::SliderFloat(u8"起き上がるまでの時間(0 で起きない)", &edit.downTime, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"起き上がるのにかかる時間", &edit.getUpTime, 0.2f, 5.0f);
+		}
+
 		if (ImGui::CollapsingHeader(u8"移動の調整###Movement##Enemy"))
 		{
 			Enemy::Settings& edit = enemy.GetSettings();
@@ -417,7 +604,7 @@ void GameDebugUI::DrawEnemy(Enemy& enemy, const WaypointGraph& waypoints)
 }
 
 // プレイヤーのタブ: 今の状態と、移動の数値・表示の切り替え
-void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
+void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, PlayerAnimator::Settings& animation)
 {
 	if (BeginTab(u8"プレイヤー"))
 	{
@@ -453,13 +640,73 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit)
 			ImGui::SliderFloat(u8"歩く速さ", &settings.walkSpeed, 0.5f, 10.0f);
 			ImGui::SliderFloat(u8"走る速さ", &settings.runSpeed, 0.5f, 15.0f);
 			ImGui::SliderFloat(u8"しゃがみ歩きの速さ", &settings.crouchSpeed, 0.2f, 5.0f);
-			ImGui::SliderFloat(u8"加速##Player", &settings.acceleration, 1.0f, 40.0f);
 			ImGui::SliderFloat(u8"重力", &settings.gravity, 1.0f, 60.0f);
 			ImGui::SliderFloat(u8"半径", &settings.radius, 0.1f, 1.0f);
 			ImGui::SliderFloat(u8"立っているときの高さ", &settings.standHeight,
 				settings.crouchHeight + 0.1f, 3.0f);
 			ImGui::SliderFloat(u8"しゃがんだときの高さ", &settings.crouchHeight,
 				settings.radius * 2.0f, settings.standHeight - 0.1f);
+		}
+
+		// 動き出し・止まり・向きの変え方(体の重さ)と、その場の旋回・クイックターン
+		if (ImGui::CollapsingHeader(u8"動きの重さ###Weight", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			Player::Settings& settings = player.GetSettings();
+			ImGui::SliderFloat(u8"動き出しの速さ", &settings.acceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"止まる速さ", &settings.deceleration, 1.0f, 40.0f);
+			ImGui::SliderFloat(u8"向きを変える速さ##Player", &settings.turnSpeed, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"1 秒に回れる角度(歩き)", &settings.maxTurnSpeedWalkDeg, 45.0f, 1080.0f, "%.0f");
+			ImGui::SliderFloat(u8"1 秒に回れる角度(走り)", &settings.maxTurnSpeedRunDeg, 45.0f, 1080.0f, "%.0f");
+			ImGui::Checkbox(u8"体の正面へ進む(横滑りしない)", &settings.moveAlongFacing);
+			ImGui::Separator();
+			ImGui::Checkbox(u8"その場で足を踏み替えて向き直る", &settings.turnInPlace);
+			ImGui::SliderFloat(u8"踏み替える角度", &settings.turnInPlaceMinDeg, 20.0f, 170.0f, "%.0f");
+			ImGui::SliderFloat(u8"旋回の再生速度", &settings.turnInPlaceRate, 0.5f, 3.0f);
+			ImGui::SliderFloat(u8"歩き出しへつなぐ残りの角度", &settings.turnExitDeg, 0.0f, 90.0f, "%.0f");
+			ImGui::Separator();
+			ImGui::Checkbox(u8"クイックターン(後ろ + 走る)", &settings.quickTurn);
+			ImGui::SliderFloat(u8"「後ろ」とみなす角度", &settings.quickTurnMinDeg, 90.0f, 180.0f, "%.0f");
+			ImGui::SliderFloat(u8"クイックターンの再生速度", &settings.quickTurnRate, 0.5f, 3.0f);
+			ImGui::SliderFloat(u8"旋回を始めるまでの猶予(秒)", &settings.turnInputBuffer, 0.0f, 0.3f);
+			ImGui::Separator();
+			ImGui::SliderFloat(u8"構えたまま前へ歩く速さ", &settings.aimWalkSpeed, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えたまま横へ歩く速さ", &settings.aimWalkSpeedSide, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えたまま後ろへ歩く速さ", &settings.aimWalkSpeedBack, 0.3f, 4.0f);
+			ImGui::SliderFloat(u8"構えて歩くとき体がカメラへ向く速さ", &settings.aimTurnRate, 1.0f, 40.0f);
+			ImGui::Checkbox(u8"構えて立ち止まっている間は足を動かさない", &settings.aimPlantFeet);
+			ImGui::SliderFloat(u8"足を動かさずに狙える角度", &settings.aimHoldDeg, 0.0f, 60.0f, "%.0f");
+			ImGui::SliderFloat(u8"踏み替えて向き直る速さ", &settings.aimStepTurnRate, 1.0f, 30.0f);
+			ImGui::SliderFloat(u8"踏み替えて向き直る角度の上限(度/秒)", &settings.aimStepMaxTurnSpeedDeg, 60.0f, 900.0f, "%.0f");
+			ImGui::SliderFloat(u8"向き直りをやめる残りの角度", &settings.aimStepDoneDeg, 0.5f, 15.0f);
+			const Player::TurnState& turn = player.GetTurn();
+			const char* turnName = turn.kind == Player::TurnKind::Left ? u8"左へ旋回"
+				: turn.kind == Player::TurnKind::Right ? u8"右へ旋回"
+				: turn.kind == Player::TurnKind::Quick ? u8"クイックターン"
+				: u8"なし";
+			ImGui::Text(u8"旋回: %s  速さ: %.2f m/s  構え: %s", turnName, player.GetHorizontalSpeed(),
+				player.IsAiming() ? u8"構えている" : u8"なし");
+		}
+
+		// 歩き・走りの姿勢(アニメーションの上から背骨を傾ける)
+		if (ImGui::CollapsingHeader(u8"歩き・走りの姿勢###Posture", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::Checkbox(u8"姿勢を足す", &animation.posture);
+			ImGui::SliderFloat(u8"前傾(歩く、度)", &animation.walkLeanDeg, 0.0f, 25.0f);
+			ImGui::SliderFloat(u8"前傾(走る、度)", &animation.runLeanDeg, 0.0f, 30.0f);
+			ImGui::SliderFloat(u8"銃を持つときに足す前傾(度)", &animation.gunLeanDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"動き出し・止まりで傾く(度 / 加速度)", &animation.accelLeanPerMps2, 0.0f, 3.0f);
+			ImGui::SliderFloat(u8"動き出し・止まりで傾く上限(度)", &animation.accelLeanMaxDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"頭を起こして前を見る割合", &animation.headLevelShare, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"曲がるとき内側へ傾く(度 / 加速度)", &animation.turnBankPerMps2, 0.0f, 3.0f);
+			ImGui::SliderFloat(u8"曲がるとき傾く上限(度)", &animation.turnBankMaxDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"傾きが変わる速さ", &animation.postureRate, 1.0f, 20.0f);
+			ImGui::SeparatorText(u8"しゃがみ(丸まった背中を起こし、前を見る)");
+			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"顔を上げる(度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
+			ImGui::DragFloat3(u8"左の手首の位置(肩から)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
 		}
 
 		if (ImGui::CollapsingHeader(u8"表示###View", ImGuiTreeNodeFlags_DefaultOpen))

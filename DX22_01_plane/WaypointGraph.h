@@ -70,6 +70,12 @@ public:
 	// 地点(水色の球)とリンク(線)を描く。入りきらない地点は赤。
 	void AddDebugShapes(DebugDraw& debugDraw) const;
 
+	// つながっている地点のまとまり(グループ)の数。閉じた扉の向こうは別のグループになる
+	int CountGroups() const;
+	// 地点・リンク・グループの数と、入りきらない地点・どこともつながらない地点をコンソールに出す
+	// (地点を置き直したときの確認用)
+	void PrintReport() const;
+
 private:
 	std::vector<Node> m_Nodes;
 	// const な FindPath の中で数を更新するので mutable にしている

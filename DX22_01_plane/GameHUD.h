@@ -28,6 +28,15 @@ public:
 		bool holdingGun = false;   // 銃を持っている(ライトは腰で消えている)
 		bool chased = false;       // 敵に追われている
 		bool showReticle = false;  // 画面の真ん中に小さな印を出す(肩越しのカメラのとき)
+
+		// ---- 銃 ----
+		bool aiming = false;          // 構えている(狙いの円を出す)
+		float reticleRadius = 0.0f;   // 狙いの円の半径(ピクセル。弾の散らばる範囲)
+		float hitMarker = 0.0f;       // 当たったときの印(1 = 当たった瞬間、0 = 消えた)
+		int magazine = 0;             // マガジンの弾
+		int reserve = 0;              // 予備の弾
+		bool reloading = false;
+		float reloadProgress = 0.0f;  // 0〜1
 	};
 
 	void Update(float deltaTime);

@@ -6,6 +6,8 @@
 #include "DebugDraw.h"
 #include "GameDebugUI.h"
 #include "GameHUD.h"
+#include "Gun.h"
+#include "SoundEffects.h"
 #include "PlayerAnimator.h"
 #include "Scene.h"
 #include "SceneLighting.h"
@@ -69,7 +71,7 @@ private:
 	Stage::Action m_Action;        // プレイヤーの近くで調べられるもの
 	int m_PendingWarp = -1;        // デバッグ画面のボタンで頼まれた、ワープ先の部屋(-1 = なし)
 
-	// ステージ(5 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
+	// ステージ(9 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
 	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
 	Stage m_Stage;
 	CollisionWorld m_Collision;
@@ -83,6 +85,10 @@ private:
 	static constexpr const char* kPlayerAnimationFolder = "assets/model/player/";
 	SkinnedModel* m_PlayerModel = nullptr;
 	PlayerAnimator m_PlayerAnimator;
+	// クイックターン: 最後に見た旋回の番号と、振り向く前の移動の向き(移動の入力を離すまで使う)
+	int m_LastTurnSerial = 0;
+	bool m_HoldTurnBasis = false;
+	DirectX::SimpleMath::Vector3 m_TurnBasis{ 0.0f, 0.0f, 1.0f };
 
 	// 手に持つ小物: 拳銃(Sketchfab のモデル、CC BY)と懐中電灯(コードで作った自作モデル)。
 	// 拳銃のモデルには展示用のマガジンが 4 つ入っているので、銃本体のノードだけを使い、
@@ -94,6 +100,32 @@ private:
 	static constexpr float kGunLength = 20.0f; // 拳銃の全長(cm)。読み込んだ大きさからこの長さに合わせる
 	StaticModel* m_GunProp = nullptr;
 	FlashlightProp* m_FlashlightProp = nullptr;
+
+	// 拳銃: 弾の数・撃つ間隔・リロード・狙いの絞り。弾がどこに当たるかは Game が調べる(UpdateGun)
+	Gun m_Gun;
+	bool m_RightTriggerHeld = false; // RT を前のフレームから押しているか(押した瞬間だけ撃つ)
+	// 弾の当たり判定の結果
+	struct ShotHit
+	{
+		bool hit = false;    // 何かに当たった
+		float distance = 0.0f;
+		DirectX::SimpleMath::Vector3 point{ 0.0f, 0.0f, 0.0f }; // 当たった点(当たらなければ届く距離の点)
+		int enemy = -1;      // 当たった敵の番号(-1 = 壁・床・家具)
+		bool head = false;   // 敵の頭に当たった
+	};
+	// 最後に撃った弾(デバッグ画面に線で描く)
+	DirectX::SimpleMath::Vector3 m_LastShotStart{ 0.0f, 0.0f, 0.0f };
+	ShotHit m_LastShot;
+	float m_LastShotAge = 999.0f; // 撃ってからの秒数
+
+	// 効果音(プログラムで作った音。assets/sound/ に同じ名前の WAV があればそちらを使う)
+	static constexpr const char* kSoundFolder = "assets/sound/";
+	SoundEffects m_Sound;
+	int m_ReloadSoundStage = 0;      // リロードの音をどこまで鳴らしたか(0 = 抜いた、1 = 差した、2 = スライドを引いた)
+	bool m_ReloadFromEmpty = false;  // 弾が 0 からのリロード(最後にスライドを引く)
+	int m_LastEquipment = 0;         // 前のフレームの持ち物(変わったら持ち替えの音)
+	bool m_LastFlashlightOn = false; // 前のフレームの懐中電灯(変わったらスイッチの音)
+	float m_StepDistance = 0.0f;     // モデルがないとき: 前の足音から歩いた距離
 	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列
 	DirectX::SimpleMath::Matrix m_ItemWorld; // 手に持つ小物の座標(ワールド)。デバッグ表示にも使う
 	bool m_ForwardRayHit = false;
@@ -102,7 +134,8 @@ private:
 	// すべての当たり判定がそろった Init で作る。ドアが開いたときも作り直す。
 	static constexpr float kWaypointLinkDistance = 6.5f;
 	WaypointGraph m_Waypoints;
-	Enemy* m_Enemy = nullptr;
+	// 敵(Stage が決めた数だけ作る。スタート位置と巡回ルートは 1 体ずつ違う)
+	std::vector<Enemy*> m_Enemies;
 
 	void StartGame();          // 最初から遊び始める(やり直しも同じ)
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
@@ -111,8 +144,18 @@ private:
 	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
 	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
+	void UpdateGun();          // 撃つ・リロード(構えている間だけ撃てる)
+	void FireShot();           // 1 発撃つ: 弾の当たり判定、敵へのダメージ、銃声、反動
+	bool BeginReload();        // リロードを始める(マガジンを抜く音)。始められたら true
+	void UpdateFootsteps();    // 足が床に着いたら足音を鳴らす(動き方で大きさが変わる)
+	void UpdateItemSounds();   // 持ち替え・懐中電灯のスイッチの音
+	// origin から direction へ maxDistance まで弾を飛ばし、壁と敵のうち一番近くで当たったものを返す
+	ShotHit TraceShot(const DirectX::SimpleMath::Vector3& origin,
+		const DirectX::SimpleMath::Vector3& direction, float maxDistance) const;
+	DirectX::SimpleMath::Vector3 GetMuzzlePosition() const; // 銃口の位置(ワールド)
 	void UpdateLighting();     // ImGui の値とプレイヤーの懐中電灯からライトを決める
 	void RebuildWaypoints();   // ドアの開け閉めに合わせて、敵の通れる道を作り直す
+	bool IsAnyEnemyChasing() const; // 追いかけている敵が 1 体でもいるか
 	void DrawDebugShapes();    // 当たり判定・敵の視界などの線を描く
 	void WarpToRoom(int shot); // デバッグ用: プレイヤーを部屋の真ん中へ移す
 	const char* GetStateName() const;
