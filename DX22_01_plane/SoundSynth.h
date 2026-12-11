@@ -29,4 +29,6 @@ namespace SoundSynth
 	std::vector<float> KeyPickup(int sampleRate);       // 鍵を拾う(じゃらっ)
 	std::vector<float> DoorOpen(int sampleRate);        // 扉を開ける(取っ手のカチャ + きしみ)
 	std::vector<float> DoorLocked(int sampleRate);      // 鍵のかかった扉(取っ手がガチャガチャ)
+	std::vector<float> BulbBuzz(int sampleRate);        // 裸電球が点くときのジジッ(電気のうなり + 火花)
+	std::vector<float> BulbBreak(int sampleRate);       // 裸電球が割れる(パンッ + ガラスの破片)
 }

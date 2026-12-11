@@ -17,6 +17,7 @@
 #include "Stage.h"
 #include "WaypointGraph.h"
 
+class BoxObject;
 class Enemy;
 class Player;
 class SkinnedModel;
@@ -150,6 +151,36 @@ private:
 	WaypointGraph m_Waypoints;
 	// 敵(Stage が決めた数だけ作る。スタート位置と巡回ルートは 1 体ずつ違う)
 	std::vector<Enemy*> m_Enemies;
+
+	// ---- タイトル画面の演出 ----
+	// 玄関の天井から下がった裸電球が不規則に明滅し、長く消えるたびに、廊下の暗がりから敵が 1 歩ずつ近づく。
+	// 決定を押すと電球が割れて真っ暗になる。懐中電灯が点くと敵はもういなくて、
+	// カメラが主人公の肩越しへ寄り、そのまま遊び始める。
+	struct TitleScene
+	{
+		bool bulbOn = true;       // 電球の明滅の大きな流れ(点いている間 / 消えている間)
+		float bulbTimer = 0.0f;   // 今の「点いている間 / 消えている間」が終わるまでの秒数
+		bool longDark = false;    // 今の消えている間が長い暗転か(長い暗転の間に敵が近づく)
+		int stutter = 0;          // 点くときのチカチカの残り回数
+		float stutterTimer = 0.0f;
+		float dip = 0.0f;         // 点いている間の一瞬のちらつき(残り秒数)
+		float bulbLevel = 1.0f;   // このフレームの電球の明るさ(0 = 消えている)
+		int enemyStep = 0;        // 敵が何歩目まで近づいたか
+		float time = 0.0f;        // タイトル画面になってからの秒数
+		float introTime = -1.0f;  // 決定を押してからの秒数(-1 = まだ押していない)
+		bool lightOn = false;     // 演出の中で懐中電灯を点けた
+		unsigned int seed = 2463534242u; // 明滅のばらつき用の乱数
+	};
+	TitleScene m_Title;
+	BoxObject* m_BulbBox = nullptr;  // 裸電球(小さな箱)
+	BoxObject* m_BulbCord = nullptr; // 電球を吊るすコード
+
+	void EnterTitle();          // タイトル画面にする(ステージを最初の状態にして、演出を最初から)
+	void UpdateTitle(bool confirm); // タイトル画面の 1 フレーム(明滅・敵・決定を押した後の演出)
+	void UpdateTitleBulb();     // 電球の明滅を進め、長い暗転のたびに敵を近づける
+	void PlaceTitleEnemy();     // 演出に出す敵を、今の歩数の位置に立たせる
+	void ApplyTitleCamera();    // タイトルのカメラ(決定を押した後は肩越しのカメラへ寄せていく)
+	float TitleRandom();        // 0 から 1 の乱数(明滅のばらつき)
 
 	void StartGame();          // 最初から遊び始める(やり直しも同じ)
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム

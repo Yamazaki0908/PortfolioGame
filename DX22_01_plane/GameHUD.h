@@ -43,7 +43,8 @@ public:
 	void ShowMessage(const std::string& text, float seconds);
 	void ClearMessage();
 
-	void DrawTitle() const;
+	// light: 電球の明るさ(0〜1)、visibility: 文字全体の濃さ、time: 案内を明滅させる時間(秒)
+	void DrawTitle(float light, float visibility, float time) const;
 	void DrawPlaying(const PlayingInfo& info) const;
 	void DrawGameOver(float playTime) const;
 	void DrawClear(float playTime) const;

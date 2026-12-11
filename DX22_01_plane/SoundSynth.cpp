@@ -384,4 +384,53 @@ namespace SoundSynth
 		Normalize(out, 0.85f);
 		return out;
 	}
+
+	std::vector<float> BulbBuzz(int sampleRate)
+	{
+		Random random(1313);
+		const float seconds = 0.45f;
+		std::vector<float> out = MakeBuffer(sampleRate, seconds);
+		// 電気のうなり: 100Hz とその倍音(フィラメントと口金が震える)。途中で何度か強くなる
+		float phase = 0.0f;
+		for (std::size_t i = 0; i < out.size(); ++i)
+		{
+			const float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+			phase += 2.0f * kPi * 100.0f / static_cast<float>(sampleRate);
+			const float hum = std::sin(phase) + 0.6f * std::sin(phase * 2.0f) + 0.35f * std::sin(phase * 3.0f) +
+				0.25f * std::sin(phase * 5.0f);
+			// 少し角ばった波にして「ジー」という硬さを出す
+			const float buzz = std::tanh(hum * 1.8f);
+			const float envelope = (std::min)(1.0f, t / 0.01f) * std::exp(-t / 0.22f);
+			const float surge = 0.6f + 0.4f * std::sin(t * 2.0f * kPi * 9.0f);
+			out[i] = buzz * envelope * surge * 0.5f;
+		}
+		// 接点で飛ぶ火花(ごく短いパチッ)
+		const float sparks[] = { 0.0f, 0.03f, 0.05f, 0.11f, 0.19f };
+		for (const float time : sparks)
+		{
+			Mix(out, NoiseBurst(sampleRate, 0.03f, 2500.0f, 9000.0f, 0.0005f, 0.004f, random), sampleRate,
+				time + random.Range(0.0f, 0.01f), random.Range(0.3f, 0.7f));
+		}
+		Normalize(out, 0.6f);
+		return out;
+	}
+
+	std::vector<float> BulbBreak(int sampleRate)
+	{
+		Random random(1414);
+		std::vector<float> out = MakeBuffer(sampleRate, 1.2f);
+		// 中の空気が抜けるパンッ(鋭い破裂 + 低い響き)
+		Mix(out, NoiseBurst(sampleRate, 0.2f, 800.0f, 12000.0f, 0.0005f, 0.02f, random), sampleRate, 0.0f, 1.0f);
+		Mix(out, Thump(sampleRate, 260.0f, 90.0f, 0.02f, 0.04f), sampleRate, 0.0f, 0.5f);
+		// ガラスが割れて、破片が床に落ちてチリチリ鳴る(高い響きを時間をずらして何度も)
+		for (int i = 0; i < 16; ++i)
+		{
+			const float start = 0.004f + random.Range(0.0f, 0.05f) + (i >= 8 ? random.Range(0.25f, 0.55f) : 0.0f);
+			const float gain = i >= 8 ? random.Range(0.08f, 0.22f) : random.Range(0.2f, 0.5f);
+			Mix(out, Click(sampleRate, random.Range(3800.0f, 7500.0f), random.Range(0.02f, 0.06f), random),
+				sampleRate, start, gain);
+		}
+		Normalize(out, 0.9f);
+		return out;
+	}
 }

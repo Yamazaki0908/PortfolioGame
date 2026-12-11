@@ -38,6 +38,8 @@ public:
 		KeyPickup,       // 鍵を拾う
 		DoorOpen,        // 扉を開ける
 		DoorLocked,      // 鍵のかかった扉
+		BulbBuzz,        // 裸電球が点くときのジジッ(タイトル画面)
+		BulbBreak,       // 裸電球が割れる(タイトル画面で決定を押したとき)
 		Count,
 	};
 

@@ -1,5 +1,7 @@
 ﻿#include "GameHUD.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include "Stage.h"
@@ -75,18 +77,45 @@ void GameHUD::DrawCenterScreen(const char* id, const char* heading, const char* 
 	ImGui::End();
 }
 
-void GameHUD::DrawTitle() const
+// タイトル画面の文字。画面は暗くせず(後ろの 3D の場面を見せる)、文字だけを重ねる。
+// 題名は電球の明るさ(light)に合わせて浮かび上がり、消えると闇に沈む。
+// visibility は全体の濃さ(決定を押した後に消していく)
+void GameHUD::DrawTitle(float light, float visibility, float time) const
 {
-	const char* lines[] =
+	if (visibility <= 0.0f)
 	{
-		u8"館から脱出せよ。見つかったら逃げろ。",
-		"",
-		u8"Enter / A ボタン: はじめる",
-		"",
-		u8"WASD: 移動   マウス: 視点   Shift: 走る",
-		u8"C: しゃがむ   F: 懐中電灯   Q: 持ち替え   E: 調べる",
-	};
-	DrawCenterScreen("##Title", "PortfolioGame", lines, 6, 0.75f, 3.0f);
+		return;
+	}
+	const ImGuiIO& io = ImGui::GetIO();
+	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+	ImGui::SetNextWindowSize(io.DisplaySize);
+	ImGui::SetNextWindowBgAlpha(0.0f);
+	ImGui::Begin("##Title", nullptr, (kOverlayFlags & ~ImGuiWindowFlags_AlwaysAutoResize) |
+		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
+
+	// 題名: 電球が消えていても、かすかに輪郭だけ残す
+	const float headingAlpha = (0.08f + 0.92f * (std::min)(1.0f, light)) * visibility;
+	ImGui::SetCursorPosY(io.DisplaySize.y * 0.12f);
+	ImGui::SetWindowFontScale(3.2f);
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.86f, 0.80f, 0.70f, headingAlpha));
+	CenteredText("PortfolioGame");
+	ImGui::PopStyleColor();
+
+	// 案内: 画面の下の方に、ゆっくり明滅させる
+	const float pulse = 0.55f + 0.45f * std::sin(time * 2.4f);
+	ImGui::SetCursorPosY(io.DisplaySize.y * 0.80f);
+	ImGui::SetWindowFontScale(1.3f);
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.82f, 0.78f, pulse * 0.85f * visibility));
+	CenteredText(u8"Enter / A ボタン: はじめる");
+	ImGui::PopStyleColor();
+
+	ImGui::SetWindowFontScale(1.0f);
+	ImGui::Dummy(ImVec2(0.0f, 14.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 0.55f * visibility));
+	CenteredText(u8"WASD: 移動   マウス: 視点   Shift: 走る   C: しゃがむ");
+	CenteredText(u8"F: 懐中電灯   Q: 持ち替え   右クリック: 構える   E: 調べる");
+	ImGui::PopStyleColor();
+	ImGui::End();
 }
 
 void GameHUD::DrawGameOver(float playTime) const

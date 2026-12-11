@@ -37,6 +37,8 @@ namespace
 		{ "key_pickup", u8"鍵を拾う" },
 		{ "door_open", u8"扉を開ける" },
 		{ "door_locked", u8"鍵のかかった扉" },
+		{ "bulb_buzz", u8"電球のジジッ" },
+		{ "bulb_break", u8"電球が割れる" },
 	};
 	static_assert(sizeof(kSounds) / sizeof(kSounds[0]) == static_cast<int>(SoundEffects::Id::Count),
 		"kSounds must have one entry per SoundEffects::Id");
@@ -88,6 +90,8 @@ std::vector<float> SoundEffects::Synthesize(Id id)
 	case Id::KeyPickup: return SoundSynth::KeyPickup(kSampleRate);
 	case Id::DoorOpen: return SoundSynth::DoorOpen(kSampleRate);
 	case Id::DoorLocked: return SoundSynth::DoorLocked(kSampleRate);
+	case Id::BulbBuzz: return SoundSynth::BulbBuzz(kSampleRate);
+	case Id::BulbBreak: return SoundSynth::BulbBreak(kSampleRate);
 	default: return {};
 	}
 }

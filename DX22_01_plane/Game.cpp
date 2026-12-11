@@ -1,5 +1,6 @@
 #include "Game.h"
 #include "Application.h"
+#include "BoxObject.h"
 #include "CharacterBody.h"
 #include "Enemy.h"
 #include "Player.h"
@@ -41,6 +42,36 @@ namespace
 	{
 		return 1.0f - std::exp(-rate * deltaTime);
 	}
+
+	// ---- タイトル画面の演出(場所は玄関。プレイヤーは北の廊下への出入口を向いて立っている) ----
+	// 裸電球: プレイヤーの少し前の頭上に吊るす(天井は 4.5m)。光はガラスの少し下から出す
+	// (電球の箱の下の面が強く照らされて、光っているように見える)
+	const DirectX::SimpleMath::Vector3 kBulbCenter(-7.6f, 3.3f, -6.6f);
+	constexpr float kBulbHalfSize = 0.07f;
+	constexpr float kCeilingHeight = 4.5f;
+	const DirectX::SimpleMath::Vector3 kBulbLightOffset(0.0f, -0.14f, 0.0f);
+	const DirectX::SimpleMath::Vector3 kBulbColor(1.0f, 0.70f, 0.40f); // 古い白熱電球の橙色
+	constexpr float kBulbIntensity = 2.4f;
+	constexpr float kBulbRange = 8.0f;
+	// 敵: 廊下の暗がり(出入口の向こう)から、プレイヤーの右前まで kTitleEnemySteps 回に分けて近づく(カメラから見て体に隠れない所)
+	const DirectX::SimpleMath::Vector3 kTitleEnemyStart(-7.6f, 0.0f, -2.4f);
+	const DirectX::SimpleMath::Vector3 kTitleEnemyEnd(-6.9f, 0.0f, -5.4f);
+	constexpr int kTitleEnemySteps = 5;
+	// カメラ: プレイヤーの右後ろの低い所から、出入口の方を見る
+	const DirectX::SimpleMath::Vector3 kTitleEye(-4.6f, 1.15f, -11.0f);
+	const DirectX::SimpleMath::Vector3 kTitleTarget(-7.3f, 1.6f, -4.2f);
+	// 決定を押した後の流れ(秒): 0 で電球が割れる → 真っ暗 → kTitleLightOnAt で懐中電灯が点く
+	// → kTitleCameraBlend 秒かけて肩越しのカメラへ寄り、遊び始める
+	constexpr float kTitleBreakFlash = 0.07f;
+	constexpr float kTitleLightOnAt = 1.3f;
+	constexpr float kTitleCameraBlend = 1.6f;
+
+	// 0 から 1 を、始めと終わりがゆっくりになるようにつなぐ
+	float SmoothStep(float x)
+	{
+		x = (std::clamp)(x, 0.0f, 1.0f);
+		return x * x * (3.0f - 2.0f * x);
+	}
 }
 
 // コンストラクタ
@@ -75,6 +106,21 @@ Game::Game()
 	}
 	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
 	m_HolsterProp = m_Scene.AddObject<HolsterProp>(&m_Lighting);
+
+	// タイトル画面の裸電球と、天井から吊るすコード(当たり判定はなし。遊んでいる間も割れたまま下がっている)
+	{
+		using DirectX::SimpleMath::Vector3;
+		AABB bulb;
+		bulb.min = kBulbCenter - Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
+		bulb.max = kBulbCenter + Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
+		m_BulbBox = m_Scene.AddObject<BoxObject>(bulb,
+			DirectX::SimpleMath::Color(1.0f, 0.95f, 0.85f, 1.0f), &m_Lighting, nullptr);
+		AABB cord;
+		cord.min = Vector3(kBulbCenter.x - 0.008f, bulb.max.y, kBulbCenter.z - 0.008f);
+		cord.max = Vector3(kBulbCenter.x + 0.008f, kCeilingHeight, kBulbCenter.z + 0.008f);
+		m_BulbCord = m_Scene.AddObject<BoxObject>(cord,
+			DirectX::SimpleMath::Color(0.08f, 0.07f, 0.06f, 1.0f), &m_Lighting, nullptr);
+	}
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
@@ -195,8 +241,7 @@ bool Game::Init()
 	m_DebugDraw.Init();
 
 	// 鍵・ドア・プレイヤー・敵を最初の状態にして、タイトル画面から始める
-	StartGame();
-	m_State = State::Title;
+	EnterTitle();
 
 	return true;
 }
@@ -237,11 +282,7 @@ void Game::Update()
 	switch (m_State)
 	{
 	case State::Title:
-		if (confirm)
-		{
-			StartGame();
-			m_State = State::Playing;
-		}
+		UpdateTitle(confirm);
 		break;
 
 	case State::Playing:
@@ -259,8 +300,7 @@ void Game::Update()
 	case State::Clear:
 		if (confirm)
 		{
-			StartGame();
-			m_State = State::Title;
+			EnterTitle();
 		}
 		break;
 	}
@@ -270,6 +310,10 @@ void Game::Update()
 	// カメラとライトを、このフレームのプレイヤーの位置に合わせる
 	// (手に持った懐中電灯から光を出すので、プレイヤーのモデルを先に動かしてからライトを決める)
 	UpdateCamera();
+	if (m_State == State::Title)
+	{
+		ApplyTitleCamera(); // タイトルの間は、肩越しのカメラの代わりに演出のカメラ
+	}
 	UpdatePlayerModel();
 	// 撃つのは、カメラと手(銃口)の位置がこのフレームのものになってから。銃口の光はライトで使う
 	UpdateGun();
@@ -324,6 +368,195 @@ void Game::StartGame()
 		// 三人称カメラをプレイヤーの真後ろに置き直す
 		m_ThirdPerson.Reset(m_Player->GetEyePosition(), m_Player->GetTransform().rotation.y);
 	}
+}
+
+// タイトル画面にする。ステージ・プレイヤー・敵を最初の状態にしてから、演出の場面を作る
+void Game::EnterTitle()
+{
+	StartGame();
+	m_State = State::Title;
+
+	// 演出を最初から(乱数だけは続きを使い、毎回少し違う明滅にする)
+	const unsigned int seed = m_Title.seed;
+	m_Title = TitleScene();
+	m_Title.seed = seed;
+	m_Title.bulbTimer = 2.2f; // 最初の暗転までは少し長めに見せる
+	if (m_Player != nullptr)
+	{
+		// 懐中電灯はまだ点けない(決定を押した後の暗闇で点ける)
+		m_Player->SetFlashlightOn(false);
+		m_LastFlashlightOn = false;
+	}
+	PlaceTitleEnemy();
+}
+
+// タイトル画面の 1 フレーム
+void Game::UpdateTitle(bool confirm)
+{
+	m_Title.time += kDeltaTime;
+	if (m_Title.introTime < 0.0f)
+	{
+		// 決定を押したら電球が割れる(一瞬だけ強く光ってから消える)
+		if (confirm)
+		{
+			m_Title.introTime = 0.0f;
+			m_Sound.Play(SoundEffects::Id::BulbBreak, 0.9f);
+		}
+	}
+	else
+	{
+		m_Title.introTime += kDeltaTime;
+		// 真っ暗な中で懐中電灯を点ける。照らした先に、さっきまで近づいていた敵はもういない
+		// (敵はみんな自分のスタート位置に戻り、ここから本当に動き出す)
+		if (!m_Title.lightOn && m_Title.introTime >= kTitleLightOnAt)
+		{
+			m_Title.lightOn = true;
+			if (m_Player != nullptr)
+			{
+				m_Player->SetFlashlightOn(true);
+				m_LastFlashlightOn = true;
+			}
+			m_Sound.Play(SoundEffects::Id::FlashlightClick, 0.8f);
+			for (Enemy* enemy : m_Enemies)
+			{
+				enemy->Respawn();
+			}
+		}
+		// カメラが肩越しまで寄りきったら、そのまま遊び始める
+		if (m_Title.introTime >= kTitleLightOnAt + kTitleCameraBlend)
+		{
+			m_State = State::Playing;
+			m_PlayTime = 0.0f;
+			m_Title.bulbLevel = 0.0f;
+			return;
+		}
+	}
+	UpdateTitleBulb();
+}
+
+// 電球の明滅。
+//   点いている間: ときどき一瞬だけ暗くなる。点くときは何回かチカチカしてから落ち着く
+//   消えている間: 短い瞬き、またはときどき長い暗転。長い暗転のたびに敵が 1 歩近づく
+//   (一番近くまで来たら、次の暗転で廊下の暗がりへ戻り、また近づいてくる)
+void Game::UpdateTitleBulb()
+{
+	TitleScene& title = m_Title;
+
+	// 決定を押した後: 割れた瞬間だけ強く光り、あとは消えたまま
+	if (title.introTime >= 0.0f)
+	{
+		title.bulbLevel = title.introTime < kTitleBreakFlash ? 2.5f : 0.0f;
+		return;
+	}
+
+	title.bulbTimer -= kDeltaTime;
+	if (title.bulbOn)
+	{
+		if (title.stutter > 0)
+		{
+			// 点く途中のチカチカ: 点く・消えるを短い間隔で繰り返す
+			title.stutterTimer -= kDeltaTime;
+			if (title.stutterTimer <= 0.0f)
+			{
+				--title.stutter;
+				title.stutterTimer = 0.04f + 0.07f * TitleRandom();
+			}
+			title.bulbLevel = (title.stutter % 2 == 1) ? 0.0f : 0.75f;
+		}
+		else if (title.dip > 0.0f)
+		{
+			title.dip -= kDeltaTime;
+			title.bulbLevel = 0.3f;
+		}
+		else
+		{
+			// フィラメントのかすかな揺れ。1 秒に 0.7 回くらい、一瞬だけ暗くなる
+			title.bulbLevel = 0.9f + 0.1f * TitleRandom();
+			if (TitleRandom() < 0.7f * kDeltaTime)
+			{
+				title.dip = 0.03f + 0.06f * TitleRandom();
+			}
+		}
+
+		if (title.bulbTimer <= 0.0f && title.stutter == 0)
+		{
+			// 消える。長い暗転なら、その間に敵が 1 歩近づく
+			title.bulbOn = false;
+			title.longDark = TitleRandom() < 0.5f;
+			title.bulbTimer = title.longDark ? 0.9f + 0.8f * TitleRandom() : 0.08f + 0.18f * TitleRandom();
+			if (title.longDark)
+			{
+				title.enemyStep = (title.enemyStep + 1) % kTitleEnemySteps;
+				PlaceTitleEnemy();
+			}
+		}
+	}
+	else
+	{
+		title.bulbLevel = 0.0f;
+		if (title.bulbTimer <= 0.0f)
+		{
+			// 点く。長い暗転の後はチカチカしてから点き、ジジッと鳴る
+			title.bulbOn = true;
+			title.bulbTimer = 1.6f + 2.6f * TitleRandom();
+			title.stutter = title.longDark ? 2 + 2 * static_cast<int>(TitleRandom() * 2.0f) : 0;
+			title.stutterTimer = 0.05f;
+			title.dip = 0.0f;
+			m_Sound.PlayVaried(SoundEffects::Id::BulbBuzz, title.longDark ? 0.45f : 0.25f, 0.05f);
+		}
+	}
+}
+
+// 演出に出す敵(1 体目)を、今の歩数の位置に、プレイヤーの方を向けて立たせる。
+// タイトルの間はシーンを更新しないので、敵の AI は動かず、ここで置いた所に立ったまま
+void Game::PlaceTitleEnemy()
+{
+	if (m_Enemies.empty() || m_Player == nullptr)
+	{
+		return;
+	}
+	const float amount = static_cast<float>(m_Title.enemyStep) / static_cast<float>(kTitleEnemySteps - 1);
+	const DirectX::SimpleMath::Vector3 position =
+		DirectX::SimpleMath::Vector3::Lerp(kTitleEnemyStart, kTitleEnemyEnd, amount);
+	const DirectX::SimpleMath::Vector3 toPlayer = m_Player->GetTransform().position - position;
+	Transform& transform = m_Enemies.front()->GetTransform();
+	transform.position = position;
+	transform.rotation = DirectX::SimpleMath::Vector3(0.0f, std::atan2(toPlayer.x, toPlayer.z), 0.0f);
+}
+
+// タイトルのカメラ。決定を押して懐中電灯が点いたら、肩越しのカメラ(UpdateCamera で m_Camera に入れた位置)へ寄せていく
+void Game::ApplyTitleCamera()
+{
+	if (!UsesThirdPerson())
+	{
+		return; // デバッグ用のカメラを使っている間は、そちらを優先
+	}
+	using DirectX::SimpleMath::Vector3;
+	// 手で持ったカメラのように、ほんの少しだけ揺らす
+	const float t = m_Title.time;
+	Vector3 eye = kTitleEye + Vector3(std::sin(t * 0.53f) * 0.04f, std::sin(t * 0.71f) * 0.025f, 0.0f);
+	Vector3 target = kTitleTarget;
+
+	const float blend = m_Title.introTime < 0.0f ? 0.0f :
+		SmoothStep((m_Title.introTime - kTitleLightOnAt) / kTitleCameraBlend);
+	if (blend > 0.0f)
+	{
+		const Vector3 shoulderEye = m_Camera.GetPosition();
+		const Vector3 shoulderTarget = shoulderEye + m_Camera.GetForward() * 6.0f;
+		eye = Vector3::Lerp(eye, shoulderEye, blend);
+		target = Vector3::Lerp(target, shoulderTarget, blend);
+	}
+	m_Camera.SetPose(eye, target);
+}
+
+// 0 から 1 の乱数(xorshift。明滅のばらつきに使うだけなので簡単なもの)
+float Game::TitleRandom()
+{
+	unsigned int& x = m_Title.seed;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	return static_cast<float>(x & 0xFFFFFFu) / static_cast<float>(0x1000000);
 }
 
 // 今、三人称カメラを使っているか(デバッグ画面で固定カメラや手動カメラにしていなければ true)
@@ -506,8 +739,12 @@ void Game::Draw()
 		switch (m_State)
 		{
 		case State::Title:
-			m_HUD.DrawTitle();
+		{
+			// 決定を押したら、電球が割れるのと同時に文字も消していく
+			const float visibility = m_Title.introTime < 0.0f ? 1.0f : (std::max)(0.0f, 1.0f - m_Title.introTime / 0.25f);
+			m_HUD.DrawTitle(m_Title.bulbLevel, visibility, m_Title.time);
 			break;
+		}
 		case State::Playing:
 		{
 			GameHUD::PlayingInfo info;
@@ -1356,8 +1593,14 @@ void Game::UpdateLighting()
 
 	// 銃口の光: 撃った瞬間だけ、銃口から全方向へ明るく光る(暗い部屋が一瞬見える)。
 	// 敵の明るさの判定にも入るので、暗い所で撃っても、その一瞬は姿が見られる
+	// タイトル画面の間は、同じ 1 つの点の光を裸電球に使う(タイトルでは銃を撃たない)
 	const float muzzleFlash = m_Gun.GetFlashAmount();
-	if (muzzleFlash > 0.0f && m_Player != nullptr)
+	if (m_State == State::Title && m_Title.bulbLevel > 0.0f)
+	{
+		m_Lighting.SetPointLight(kBulbCenter + kBulbLightOffset,
+			kBulbColor * (kBulbIntensity * m_Title.bulbLevel), kBulbRange);
+	}
+	else if (muzzleFlash > 0.0f && m_Player != nullptr)
 	{
 		const Gun::Settings& gun = m_Gun.GetSettings();
 		m_Lighting.SetPointLight(GetMuzzlePosition(),
