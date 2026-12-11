@@ -1,5 +1,6 @@
 ﻿#include "Application.h"
 #include "Renderer.h"
+#include "LookInput.h"
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 
@@ -73,6 +74,10 @@ LRESULT CALLBACK Application::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
             }
         }
         break;
+
+    case WM_INPUT: // マウスの生の入力(視点を回す量)
+        LookInput::HandleRawInput(lParam);
+        return DefWindowProc(hWnd, uMsg, wParam, lParam); // 後片付けは Windows に任せる
 
     case WM_ACTIVATE:
         if (wParam == WA_INACTIVE) {

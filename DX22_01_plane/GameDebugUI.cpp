@@ -735,6 +735,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::Checkbox(u8"体の正面へ進む(横滑りしない)", &settings.moveAlongFacing);
 			ImGui::Separator();
 			ImGui::Checkbox(u8"その場で足を踏み替えて向き直る", &settings.turnInPlace);
+			ImGui::Checkbox(u8"移動の入力でも踏み替えてから歩き出す", &settings.turnInPlaceOnMove);
 			ImGui::SliderFloat(u8"踏み替える角度", &settings.turnInPlaceMinDeg, 20.0f, 170.0f, "%.0f");
 			ImGui::SliderFloat(u8"旋回の再生速度", &settings.turnInPlaceRate, 0.5f, 3.0f);
 			ImGui::SliderFloat(u8"歩き出しへつなぐ残りの角度", &settings.turnExitDeg, 0.0f, 90.0f, "%.0f");
