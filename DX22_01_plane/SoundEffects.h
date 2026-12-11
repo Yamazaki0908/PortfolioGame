@@ -38,6 +38,9 @@ public:
 		KeyPickup,       // 鍵を拾う
 		DoorOpen,        // 扉を開ける
 		DoorLocked,      // 鍵のかかった扉
+		LanternFlare,    // ランタンの火が燃え上がる(タイトル画面で、消えていた火が戻るとき)
+		LanternGutter,   // ランタンの火が揺らいで消える(タイトル画面の長い暗転の始まり)
+		LanternBreak,    // ランタンのガラスが割れて火が消える(タイトル画面で決定を押したとき)
 		Count,
 	};
 

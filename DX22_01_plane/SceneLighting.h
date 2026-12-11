@@ -31,11 +31,28 @@ public:
 	// 円錐の内側の角度まではまっすぐ明るく、外側の角度に向かってなめらかに暗くなる
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
+	// 光の色と強さ(SetFlashEnabled(true) の後に呼ぶと、懐中電灯の白い光の代わりにこの色になる)。
+	// タイトル画面では、このスポットライトを裸電球の光として使う
+	void SetFlashColor(const DirectX::SimpleMath::Vector3& color);
 
-	// ---- 一瞬だけ光る点の光(銃口の光)----
+	// ---- 点の光 ----
+	// シェーダーの POINT_LIGHT_COUNT と同じ数。0 番は一瞬だけ光る光、残りがステージに置いた明かり
+	static constexpr int kMaxPointLights = 12;
+	static constexpr int kMaxRoomLights = kMaxPointLights - 1;
+
+	// 一瞬だけ光る点の光(銃口の光)。
 	// position から全方向へ、range(m)まで届く光。影は付けない。color が 0 なら消えている
 	void SetPointLight(const DirectX::SimpleMath::Vector3& position,
 		const DirectX::SimpleMath::Vector3& color, float range);
+
+	// ステージに置いた明かり(index は 0 から kMaxRoomLights - 1)。
+	// 影は付けないので、光は roomMin〜roomMax の箱(その部屋)の中だけに届けて、壁の向こうへ漏らさない。
+	// 箱の外へはみ出すと fadeWidth(m)の幅でなめらかに消える
+	void SetRoomLight(int index, const DirectX::SimpleMath::Vector3& position,
+		const DirectX::SimpleMath::Vector3& color, float range,
+		const DirectX::SimpleMath::Vector3& roomMin, const DirectX::SimpleMath::Vector3& roomMax,
+		float fadeWidth);
+	void ClearRoomLights(); // ステージの明かりをすべて消す
 
 	// ---- 懐中電灯の影 ----
 	// viewProjection: ライトから見たビュー × プロジェクション(影の画像を描いたときと同じもの)
@@ -53,7 +70,7 @@ public:
 	// 画面で暗く見える場所は、判定でもちゃんと暗くなる。
 	// キャラクターの体は丸く、どこかの面は光の方を向いているので、
 	// シェーダーにある「面の向き」の項は 1(真正面から当たっている)として計算する。
-	// ライトを増やしたら(12/3 からの作業)、ここにも同じように足していく。
+	// ライトを増やしたら、ここにも同じように足していく。
 	float SampleBrightness(const DirectX::SimpleMath::Vector3& position) const;
 
 	// 懐中電灯の光が point にどれだけ届いているか(0〜1)。
@@ -81,10 +98,16 @@ private:
 		DirectX::XMFLOAT4X4 flashViewProjection{};
 		// x = 影を使うか(1 / 0)、y = 面の外側へずらす距離(m)、z = 影の画像の 1 ピクセルの大きさ(1 / 大きさ)
 		DirectX::XMFLOAT4 shadowParams{ 0.0f, 0.03f, 1.0f / 2048.0f, 0.0f };
-		// 点の光(銃口の光): xyz = 位置、w = 届く距離。色が 0 のときは光っていない
-		DirectX::XMFLOAT4 pointPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
-		DirectX::XMFLOAT4 pointColor{ 0.0f, 0.0f, 0.0f, 0.0f };
+		// 点の光: xyz = 位置、w = 届く距離。色が 0 のときは光っていない
+		DirectX::XMFLOAT4 pointPosition[kMaxPointLights]{};
+		DirectX::XMFLOAT4 pointColor[kMaxPointLights]{};
+		// 光が届く部屋の箱。boundsMin.w = 箱を使うか(1 / 0)、boundsMax.w = 箱の外で消える幅(m)
+		DirectX::XMFLOAT4 pointBoundsMin[kMaxPointLights]{};
+		DirectX::XMFLOAT4 pointBoundsMax[kMaxPointLights]{};
 	};
+
+	// i 番の点の光が point にどれだけ届くか(0〜1、シェーダーの PointLightReach と同じ式)
+	float SamplePointReach(int index, const DirectX::SimpleMath::Vector3& point) const;
 
 	static_assert(sizeof(LightData) % 16 == 0,
 		"Constant buffers require 16-byte alignment");

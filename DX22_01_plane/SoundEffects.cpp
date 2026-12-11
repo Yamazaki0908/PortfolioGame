@@ -37,6 +37,9 @@ namespace
 		{ "key_pickup", u8"鍵を拾う" },
 		{ "door_open", u8"扉を開ける" },
 		{ "door_locked", u8"鍵のかかった扉" },
+		{ "lantern_flare", u8"ランタンの火が燃え上がる" },
+		{ "lantern_gutter", u8"ランタンの火が消える" },
+		{ "lantern_break", u8"ランタンが割れる" },
 	};
 	static_assert(sizeof(kSounds) / sizeof(kSounds[0]) == static_cast<int>(SoundEffects::Id::Count),
 		"kSounds must have one entry per SoundEffects::Id");
@@ -88,6 +91,9 @@ std::vector<float> SoundEffects::Synthesize(Id id)
 	case Id::KeyPickup: return SoundSynth::KeyPickup(kSampleRate);
 	case Id::DoorOpen: return SoundSynth::DoorOpen(kSampleRate);
 	case Id::DoorLocked: return SoundSynth::DoorLocked(kSampleRate);
+	case Id::LanternFlare: return SoundSynth::LanternFlare(kSampleRate);
+	case Id::LanternGutter: return SoundSynth::LanternGutter(kSampleRate);
+	case Id::LanternBreak: return SoundSynth::LanternBreak(kSampleRate);
 	default: return {};
 	}
 }

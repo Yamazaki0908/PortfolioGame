@@ -58,22 +58,71 @@ float SceneLighting::SampleBrightness(const Vector3& position) const
 	brightness += Luminance(m_Data.color);
 	// 懐中電灯: 円錐と距離で弱まる
 	brightness += Luminance(m_Data.flashColor) * SampleFlashCone(position);
-	// 点の光(銃口の光): 距離で弱まる。撃った瞬間は、暗い所にいても敵から見える
-	const float pointLuminance = Luminance(m_Data.pointColor);
-	if (pointLuminance > 0.0f)
+	// 点の光: 距離で弱まる。
+	// 銃口の光: 撃った瞬間は、暗い所にいても敵から見える。
+	// ステージの明かり: 明かりの下に立つと、周りが見える代わりに敵からも見つかりやすい
+	for (int i = 0; i < kMaxPointLights; ++i)
 	{
-		const Vector3 pointPosition(m_Data.pointPosition.x, m_Data.pointPosition.y, m_Data.pointPosition.z);
-		float falloff = 1.0f - (position - pointPosition).Length() / (std::max)(m_Data.pointPosition.w, 0.001f);
-		falloff = (std::max)(falloff, 0.0f);
-		brightness += pointLuminance * falloff * falloff;
+		const float pointLuminance = Luminance(m_Data.pointColor[i]);
+		if (pointLuminance > 0.0f)
+		{
+			brightness += pointLuminance * SamplePointReach(i, position);
+		}
 	}
 	return brightness;
 }
 
+float SceneLighting::SamplePointReach(int index, const Vector3& point) const
+{
+	const DirectX::XMFLOAT4& light = m_Data.pointPosition[index];
+	float falloff = 1.0f - (point - Vector3(light.x, light.y, light.z)).Length() / (std::max)(light.w, 0.001f);
+	falloff = falloff < 0.0f ? 0.0f : (falloff > 1.0f ? 1.0f : falloff);
+	float reach = falloff * falloff;
+
+	const DirectX::XMFLOAT4& boxMin = m_Data.pointBoundsMin[index];
+	const DirectX::XMFLOAT4& boxMax = m_Data.pointBoundsMax[index];
+	if (boxMin.w > 0.5f)
+	{
+		// 部屋の箱からどれだけはみ出しているか(中なら 0)
+		const Vector3 outside(
+			(std::max)((std::max)(boxMin.x - point.x, point.x - boxMax.x), 0.0f),
+			(std::max)((std::max)(boxMin.y - point.y, point.y - boxMax.y), 0.0f),
+			(std::max)((std::max)(boxMin.z - point.z, point.z - boxMax.z), 0.0f));
+		float fade = 1.0f - outside.Length() / (std::max)(boxMax.w, 0.001f);
+		fade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
+		reach *= fade;
+	}
+	return reach;
+}
+
 void SceneLighting::SetPointLight(const Vector3& position, const Vector3& color, float range)
 {
-	m_Data.pointPosition = DirectX::XMFLOAT4(position.x, position.y, position.z, range);
-	m_Data.pointColor = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
+	// 0 番。どこまでも届く(部屋の箱を使わない)
+	m_Data.pointPosition[0] = DirectX::XMFLOAT4(position.x, position.y, position.z, range);
+	m_Data.pointColor[0] = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
+	m_Data.pointBoundsMin[0].w = 0.0f;
+}
+
+void SceneLighting::SetRoomLight(int index, const Vector3& position, const Vector3& color, float range,
+	const Vector3& roomMin, const Vector3& roomMax, float fadeWidth)
+{
+	if (index < 0 || index >= kMaxRoomLights)
+	{
+		return;
+	}
+	const int slot = index + 1; // 0 番は銃口の光
+	m_Data.pointPosition[slot] = DirectX::XMFLOAT4(position.x, position.y, position.z, range);
+	m_Data.pointColor[slot] = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
+	m_Data.pointBoundsMin[slot] = DirectX::XMFLOAT4(roomMin.x, roomMin.y, roomMin.z, 1.0f);
+	m_Data.pointBoundsMax[slot] = DirectX::XMFLOAT4(roomMax.x, roomMax.y, roomMax.z, fadeWidth);
+}
+
+void SceneLighting::ClearRoomLights()
+{
+	for (int slot = 1; slot < kMaxPointLights; ++slot)
+	{
+		m_Data.pointColor[slot] = DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
 }
 
 bool SceneLighting::IsFlashEnabled() const
@@ -185,4 +234,9 @@ void SceneLighting::SetFlashEnabled(bool enabled)
 	m_Data.flashColor = enabled
 		? DirectX::XMFLOAT4(2.0f, 1.9f, 1.6f, 0.0f)
 		: DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+void SceneLighting::SetFlashColor(const Vector3& color)
+{
+	m_Data.flashColor = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
 }

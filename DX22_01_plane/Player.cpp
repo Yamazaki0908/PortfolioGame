@@ -218,10 +218,17 @@ void Player::Update()
 	// 止まっていて大きく向きを変える入力が来たら、少しだけ待つ(waitingToTurn)。
 	// その間に走るボタンが押されればクイックターン、押されなければその場の旋回
 	bool waitingToTurn = false;
+	// カメラに合わせて体を向け直している途中でも、移動の入力が来たらすぐやめて歩き出す
+	// (旋回が終わるまで動けないと、カメラを回した直後に歩こうとしたときに引っかかる)
+	if (IsTurning() && m_Turn.kind != TurnKind::Quick && !m_Turn.fromInput && m_HasMoveInput)
+	{
+		m_Turn.kind = TurnKind::None;
+	}
 	if (!m_Aiming && !IsTurning() && m_HasMoveInput && m_Grounded && !IsCrouching())
 	{
 		const float difference = WrapAngle(wishYaw - yaw);
-		const bool wantsTurnInPlace = m_Settings.turnInPlace && GetHorizontalSpeed() < kTurnInPlaceSpeed &&
+		const bool wantsTurnInPlace = m_Settings.turnInPlace && m_Settings.turnInPlaceOnMove &&
+			GetHorizontalSpeed() < kTurnInPlaceSpeed &&
 			std::fabs(difference) >= m_Settings.turnInPlaceMinDeg * kDegToRad;
 		m_TurnInputTime = wantsTurnInPlace ? m_TurnInputTime + kDeltaTime : 0.0f;
 		if (m_Settings.quickTurn && input.runTrigger &&
@@ -255,9 +262,9 @@ void Player::Update()
 	}
 
 	// ---- 向き: 入力の方向へ向く。1 秒に回れる角度には上限がある ----
-	const bool steering = m_Settings.moveAlongFacing
-		? m_HasMoveInput
-		: GetHorizontalSpeed() > kMovingSpeed;
+	// 入力があればその方向へ、なければ(moveAlongFacing でないとき)止まるまで進んでいる方向へ
+	const bool steering = m_HasMoveInput ||
+		(!m_Settings.moveAlongFacing && GetHorizontalSpeed() > kMovingSpeed);
 	m_AimStepTurnSpeed = 0.0f;
 	if (!m_Aiming)
 	{
@@ -298,8 +305,8 @@ void Player::Update()
 	}
 	else if (!IsTurning() && !waitingToTurn && steering)
 	{
-		// moveAlongFacing のときは入力の方向、そうでなければ進んでいる方向へ向く
-		const float targetYaw = m_Settings.moveAlongFacing
+		// 入力があれば入力の方向(押した瞬間から体が回り始める)、なければ進んでいる方向へ向く
+		const float targetYaw = m_HasMoveInput
 			? wishYaw
 			: std::atan2(m_Velocity.x, m_Velocity.z);
 		const float difference = WrapAngle(targetYaw - yaw);

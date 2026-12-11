@@ -1,3 +1,7 @@
+// 点の光の数。SceneLighting::kMaxPointLights と同じにすること。
+// 0 番は一瞬だけ光るもの(銃口の光・タイトルのランタン)、1 番から後ろはステージに置いた明かり
+#define POINT_LIGHT_COUNT 12
+
 cbuffer LightBuffer : register(b0)
 {
     float4 LightDirection;
@@ -10,10 +14,29 @@ cbuffer LightBuffer : register(b0)
     // ---- 懐中電灯の影 ----
     matrix FlashViewProjection; // ワールド座標 → ライトから見た画面の座標
     float4 ShadowParams;        // x = 影を使うか、y = 面の外側へずらす距離(m)、z = 影の画像の 1 ピクセルの大きさ
-    // ---- 点の光(銃口の光)----
-    float4 PointPosition;       // xyz = 位置、w = 届く距離
-    float4 PointColor;          // 0 のときは光っていない
+    // ---- 点の光(銃口の光と、ステージに置いた明かり)----
+    float4 PointPosition[POINT_LIGHT_COUNT];  // xyz = 位置、w = 届く距離
+    float4 PointColor[POINT_LIGHT_COUNT];     // 0 のときは光っていない
+    // 光が届く部屋の箱。影を付けない光なので、そのままだと壁を突き抜けて隣の部屋まで照らしてしまう。
+    // 箱の外へ出ると PointBoundsMax.w(m)の幅で消える。PointBoundsMin.w が 0 なら箱を使わない
+    float4 PointBoundsMin[POINT_LIGHT_COUNT];
+    float4 PointBoundsMax[POINT_LIGHT_COUNT];
 };
+
+// i 番の点の光が worldPos にどれだけ届くか(色を掛ける前の 0 から 1)。面の向きは入れない
+float PointLightReach(int i, float3 worldPos)
+{
+    float pointDistance = length(PointPosition[i].xyz - worldPos);
+    float falloff = saturate(1.0f - pointDistance / max(PointPosition[i].w, 0.001f));
+    float reach = falloff * falloff;
+    if (PointBoundsMin[i].w > 0.5f)
+    {
+        // 箱からどれだけはみ出しているか(中なら 0)
+        float3 outside = max(max(PointBoundsMin[i].xyz - worldPos, worldPos - PointBoundsMax[i].xyz), 0.0f);
+        reach *= saturate(1.0f - length(outside) / max(PointBoundsMax[i].w, 0.001f));
+    }
+    return reach;
+}
 
 // 影の画像(ライトから見た深度)と、深度を比べるサンプラー
 Texture2D<float> ShadowMap : register(t1);
@@ -100,11 +123,15 @@ float3 GetModelBrightness(float3 worldNormal, float3 worldPos)
     }
     brightness += FlashColor.rgb * cone * rangeFactor * facing * shadow;
 
-    // 点の光(銃口の光): 全方向へ。距離の 2 乗でなめらかに弱める。影は付けない(一瞬なので)
-    float3 toPoint = PointPosition.xyz - worldPos;
-    float pointDistance = length(toPoint);
-    float pointFalloff = saturate(1.0f - pointDistance / max(PointPosition.w, 0.001f));
-    float pointFacing = saturate(dot(normal, toPoint / max(pointDistance, 0.001f)));
-    brightness += PointColor.rgb * pointFalloff * pointFalloff * pointFacing;
+    // 点の光(銃口の光・ステージの明かり): 全方向へ。距離の 2 乗でなめらかに弱める。
+    // 影は付けない(銃口は一瞬なので。置いた明かりは部屋の箱で壁の向こうへ漏れないようにする)
+    [unroll]
+    for (int i = 0; i < POINT_LIGHT_COUNT; ++i)
+    {
+        float3 toPoint = PointPosition[i].xyz - worldPos;
+        toPoint /= max(length(toPoint), 0.001f);
+        float pointFacing = saturate(dot(normal, toPoint));
+        brightness += PointColor[i].rgb * PointLightReach(i, worldPos) * pointFacing;
+    }
     return brightness;
 }

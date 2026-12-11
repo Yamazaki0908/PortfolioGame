@@ -117,6 +117,42 @@ bool GameDebugUI::LoadJapaneseFont(float size)
 	return false;
 }
 
+ImFont* GameDebugUI::LoadDisplayFont(const char* text, float size)
+{
+	char windowsDirectory[MAX_PATH] = {};
+	if (GetWindowsDirectoryA(windowsDirectory, MAX_PATH) == 0)
+	{
+		return nullptr;
+	}
+
+	// 読み込む字の範囲。ImGui は文字の画像を作るとき(最初のフレーム)までこの配列を読むので、
+	// 関数を抜けても消えないように static で持つ
+	static ImVector<ImWchar> ranges;
+	ranges.clear();
+	ImFontGlyphRangesBuilder builder;
+	builder.AddText(text);
+	builder.BuildRanges(&ranges);
+
+	// 游明朝(太め → 普通)→ MS 明朝 → ゴシック体の順に探す。ホラーの題名なので明朝体を優先する
+	const char* candidates[] = { "yumindb.ttf", "yumin.ttf", "msmincho.ttc", "meiryo.ttc", "YuGothM.ttc", "msgothic.ttc" };
+	ImGuiIO& io = ImGui::GetIO();
+	for (const char* fileName : candidates)
+	{
+		const std::string path = std::string(windowsDirectory) + "\\Fonts\\" + fileName;
+		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+		{
+			continue;
+		}
+		ImFontConfig config;
+		config.FontNo = 0;
+		if (ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), size, &config, ranges.Data))
+		{
+			return font;
+		}
+	}
+	return nullptr;
+}
+
 // =============================================================================
 // 「デバッグ」ウィンドウ(1 つだけ)と、その中のタブ
 //
@@ -216,7 +252,8 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 }
 
 // 光と影のタブ: 部屋の明るさ・懐中電灯の形・影・光の筋を、遊びながら調整する
-void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow)
+void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow,
+	StageLights::Settings& lamps)
 {
 	if (BeginTab(u8"光と影"))
 	{
@@ -241,6 +278,17 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 		ImGui::SliderFloat(u8"調べる距離(m)", &settings.maxDistance, 2.0f, 60.0f);
 		// 多いほどなめらかで重い
 		ImGui::SliderInt(u8"歩数", &settings.steps, 4, 128);
+
+		// 廊下・倉庫・食堂・礼拝堂のランタンと、出口ホールのシャンデリア。明かりの下は敵からも見つかりやすくなる
+		ImGui::SeparatorText(u8"ステージの明かり");
+		ImGui::Checkbox(u8"明かりを点ける", &lamps.enabled);
+		ImGui::SliderFloat(u8"ランタンの明るさ", &lamps.lanternIntensity, 0.0f, 4.0f);
+		ImGui::SliderFloat(u8"ランタンの届く距離(m)", &lamps.lanternRange, 1.0f, 12.0f);
+		ImGui::SliderFloat(u8"シャンデリアの明るさ", &lamps.chandelierIntensity, 0.0f, 4.0f);
+		ImGui::SliderFloat(u8"シャンデリアの届く距離(m)", &lamps.chandelierRange, 1.0f, 15.0f);
+		ImGui::SliderFloat(u8"揺らぎ・ちらつき", &lamps.flicker, 0.0f, 2.0f);
+		// 大きくすると、光が壁を越えて隣の部屋の床に漏れる
+		ImGui::SliderFloat(u8"部屋の外で消える幅(m)", &lamps.fadeWidth, 0.0f, 1.0f);
 		EndTab();
 	}
 }
@@ -699,6 +747,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::Checkbox(u8"体の正面へ進む(横滑りしない)", &settings.moveAlongFacing);
 			ImGui::Separator();
 			ImGui::Checkbox(u8"その場で足を踏み替えて向き直る", &settings.turnInPlace);
+			ImGui::Checkbox(u8"移動の入力でも踏み替えてから歩き出す", &settings.turnInPlaceOnMove);
 			ImGui::SliderFloat(u8"踏み替える角度", &settings.turnInPlaceMinDeg, 20.0f, 170.0f, "%.0f");
 			ImGui::SliderFloat(u8"旋回の再生速度", &settings.turnInPlaceRate, 0.5f, 3.0f);
 			ImGui::SliderFloat(u8"歩き出しへつなぐ残りの角度", &settings.turnExitDeg, 0.0f, 90.0f, "%.0f");

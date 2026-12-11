@@ -6,6 +6,7 @@
 #include "PlayerAnimator.h"
 #include "ThirdPersonCamera.h"
 #include "FlashlightShadow.h"
+#include "StageLights.h"
 #include "VolumetricLight.h"
 
 class Enemy;
@@ -15,6 +16,7 @@ class SoundEffects;
 class Stage;
 class WaypointGraph;
 struct RaycastHit;
+struct ImFont;
 
 // =============================================================================
 // デバッグ画面(ImGui)
@@ -93,6 +95,10 @@ public:
 	// ImGui に日本語フォントを読み込む。ImGui::CreateContext の後、最初のフレームの前に呼ぶ。
 	// 見つからなければ false(ImGui の標準フォントのままになり、日本語は ? で表示される)。
 	static bool LoadJapaneseFont(float size);
+	// 大きな見出し用のフォント(タイトルの題名など)。text に入っている字だけを size の大きさで読み込むので、
+	// 大きくしても文字の画像が小さく済み、拡大したときのようにぼやけない。明朝体があれば明朝体を使う。
+	// LoadJapaneseFont の後に呼ぶ(最初に読み込んだフォントが普段の文字に使われる)。読めなければ nullptr
+	static ImFont* LoadDisplayFont(const char* text, float size);
 
 	// デバッグ画面は「デバッグ」ウィンドウ 1 つにまとめ、中身をタブで切り替える。
 	// BeginPanel と EndPanel の間で下の Draw〜 を呼ぶと、それぞれが 1 つのタブになる(並び = 呼んだ順)。
@@ -125,8 +131,9 @@ public:
 	void DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun);
 	// 「音」タブ: 音量・足音の調整と、1 つずつ鳴らして確かめるボタン
 	void DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation);
-	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
-	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
+	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影、ステージの明かりをスライダーで調整する
+	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow,
+		StageLights::Settings& lamps);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

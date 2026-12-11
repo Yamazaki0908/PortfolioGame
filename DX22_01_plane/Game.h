@@ -15,8 +15,10 @@
 #include "VolumetricLight.h"
 #include "Collision.h"
 #include "Stage.h"
+#include "StageLights.h"
 #include "WaypointGraph.h"
 
+class BoxObject;
 class Enemy;
 class Player;
 class SkinnedModel;
@@ -75,6 +77,7 @@ private:
 	// ステージ(9 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
 	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
 	Stage m_Stage;
+	StageLights m_StageLights; // 廊下・倉庫・食堂・礼拝堂のランタンと、出口ホールのシャンデリア
 	CollisionWorld m_Collision;
 	Player* m_Player = nullptr;
 	RaycastHit m_ForwardHit;
@@ -151,11 +154,59 @@ private:
 	// 敵(Stage が決めた数だけ作る。スタート位置と巡回ルートは 1 体ずつ違う)
 	std::vector<Enemy*> m_Enemies;
 
+	// ---- タイトル画面の演出 ----
+	// 玄関の天井から下がった吊りランタンが不規則に明滅し、その下にタイトルの文字が浮かぶ(敵も主人公も出さない)。
+	// 決定を押すとランタンのガラスが割れて火が消え、真っ暗になり、その間にカメラを肩越しへ切り替える。
+	// 懐中電灯がカチッと点いたら(ここで初めて主人公が見える)、そのまま遊び始める。
+	struct TitleScene
+	{
+		bool bulbOn = true;       // 電球の明滅の大きな流れ(点いている間 / 消えている間)
+		float bulbTimer = 0.0f;   // 今の「点いている間 / 消えている間」が終わるまでの秒数
+		bool longDark = false;    // 今の消えている間が長い暗転か(長い暗転の後はチカチカしてから点く)
+		int stutter = 0;          // 点くときのチカチカの残り回数
+		float stutterTimer = 0.0f;
+		float dip = 0.0f;         // 点いている間の一瞬のちらつき(残り秒数)
+		float bulbLevel = 1.0f;   // このフレームの電球の明るさ(0 = 消えている)
+		float time = 0.0f;        // タイトル画面になってからの秒数
+		float introTime = -1.0f;  // 決定を押してからの秒数(-1 = まだ押していない)
+		unsigned int seed = 2463534242u; // 明滅のばらつき用の乱数
+	};
+	TitleScene m_Title;
+	BoxObject* m_BulbBox = nullptr;  // ランタンのモデルが読み込めなかったときの代わりの光る箱
+	BoxObject* m_BulbCord = nullptr; // ランタンを吊るすコード
+	// 吊りランタン(Poly Haven の「Brass Diya Lantern」、CC0)
+	static constexpr const char* kLanternModelPath =
+		"assets/model/lamp/brass_diya_lantern/brass_diya_lantern_2k.fbx";
+	static constexpr const char* kLanternTexturePath =
+		"assets/model/lamp/brass_diya_lantern/textures/brass_diya_lantern_diff_2k.jpg";
+	StaticModel* m_LanternProp = nullptr;
+	DirectX::SimpleMath::Matrix m_LanternRest;  // モデル → 止まって下がっているときのワールド座標(大きさと位置)
+	DirectX::SimpleMath::Matrix m_BulbWorld;    // 止まっている形 → 今揺れている形(毎フレーム UpdateBulbSwing で作る)
+	DirectX::SimpleMath::Vector3 m_FlameRest{ 0.0f, 0.0f, 0.0f }; // 止まっているときの炎の位置(光の出る所)
+	void SetupLantern(); // ランタンの大きさ・位置・炎の位置を、読み込んだモデルから決める
+
+	// 電球の揺れ: 天井からばね(少し伸びるコード)で吊るした重りとして動かす。
+	// 重力・ばねの力・空気の抵抗で、振り子のように揺れ、上下にも少し弾む。
+	// 遊んでいる間も割れた電球は下がったままなので、状態は TitleScene の外に持つ
+	DirectX::SimpleMath::Vector3 m_BulbOffset{ 0.0f, 0.0f, 0.0f };   // 止まっている位置からのずれ(m)
+	DirectX::SimpleMath::Vector3 m_BulbVelocity{ 0.0f, 0.0f, 0.0f }; // 速さ(m/s)
+	void UpdateBulbSwing();     // 電球の揺れを 1 フレーム進め、電球とコードの箱を動かす
+	void KickBulb(float speed); // 電球を横へ押す(speed m/s。向きはばらつかせる)
+	// 今の電球の光の出る位置と、コードに沿った下向き(光の向き)
+	void GetBulbLight(DirectX::SimpleMath::Vector3& position, DirectX::SimpleMath::Vector3& direction) const;
+
+	void EnterTitle();          // タイトル画面にする(ステージを最初の状態にして、演出を最初から)
+	void UpdateTitle(bool confirm); // タイトル画面の 1 フレーム(電球の明滅・決定を押した後の演出)
+	void UpdateTitleBulb();     // 電球の明滅を進める(長い暗転から点くときは、暗闇で何かが触れたように揺らす)
+	void ApplyTitleCamera();    // タイトルのカメラ(決定を押した後は肩越しのカメラへ寄せていく)
+	float TitleRandom();        // 0 から 1 の乱数(明滅のばらつき)
+
 	void StartGame();          // 最初から遊び始める(やり直しも同じ)
 	void UpdatePlaying();      // 遊んでいる間の 1 フレーム
 	void UpdateCamera();       // 三人称カメラ・固定カメラ・デバッグ用カメラのどれかを使う
 	bool UsesThirdPerson() const; // 今、三人称カメラを使っているか
 	bool IsCameraInsidePlayer() const; // カメラが体のすぐ近くまで寄っているか(体を描かない)
+	bool IsPlayerHidden() const; // 主人公を描かないか(タイトル画面の間と、カメラが体のすぐ近くにあるとき)
 	void UpdatePlayerModel();  // プレイヤーの 3D モデルのアニメーションと、位置・向き・大きさを合わせる
 	void SetupGunProp();       // 拳銃のモデルの大きさと向きを、手に持てるように直す
 	// 拳銃のマガジンを置く(リロードでは左手と一緒)。落としたマガジンを落とす・床で止める・消す

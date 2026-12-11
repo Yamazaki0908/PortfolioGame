@@ -127,6 +127,20 @@ void StaticModel::Init()
 
         MeshData meshData;
         meshData.materialIndex = mesh->mMaterialIndex;
+        aiString meshMaterialName;
+        scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_NAME, meshMaterialName);
+        meshData.materialName = meshMaterialName.C_Str();
+        // 描き方の指定(ガラス・発光)があればそれに。ガラスの不透明さは頂点の色のアルファに入れる
+        float vertexAlpha = 1.0f;
+        const auto styleSetting = m_MaterialStyles.find(meshData.materialName);
+        if (styleSetting != m_MaterialStyles.end())
+        {
+            meshData.style = styleSetting->second.style;
+            if (meshData.style == MaterialStyle::Glass)
+            {
+                vertexAlpha = styleSetting->second.alpha;
+            }
+        }
 
         meshData.vertices.resize(mesh->mNumVertices);
 
@@ -176,11 +190,12 @@ void StaticModel::Init()
             }
 
             // 頂点の色は白。シェーダーでテクスチャの色に掛けるので、白ならテクスチャの色のまま。
+            // (ガラスはアルファだけ下げて、半透明にする)
             vertex.color = Color(
                 1.0f,
                 1.0f,
                 1.0f,
-                1.0f);
+                vertexAlpha);
 
             meshData.vertices[vertexIndex] = vertex;
         }
@@ -226,10 +241,11 @@ void StaticModel::Init()
         output << "GPU buffers created for Mesh["
             << i << "]\n";
 
-        output << "Converted Mesh[" << i << "]"
+        output << "Converted Mesh[" << i << "] '" << mesh->mName.C_Str() << "'"
             << " vertices=" << meshData.vertices.size()
             << " indices=" << meshData.indices.size()
             << " material=" << meshData.materialIndex
+            << " '" << meshData.materialName << "'"
             << "\n";
 
         // GPU のバッファはコピーできないので move で入れる
@@ -244,6 +260,17 @@ void StaticModel::Init()
 	m_UntexturedShader.Create(
 		"shader/staticModelVS.hlsl",
 		"shader/litColorPS.hlsl");
+	// 発光のメッシュがあるモデルだけ、発光用のシェーダーも作る
+	for (const MeshData& mesh : m_Meshes)
+	{
+		if (mesh.style == MaterialStyle::Emissive)
+		{
+			m_EmissiveShader.Create(
+				"shader/staticModelVS.hlsl",
+				"shader/emissiveModelPS.hlsl");
+			break;
+		}
+	}
 
 	const std::string loadLog = output.str();
 	OutputDebugStringA(loadLog.c_str());

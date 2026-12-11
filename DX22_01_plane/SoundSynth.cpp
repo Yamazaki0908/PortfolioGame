@@ -384,4 +384,88 @@ namespace SoundSynth
 		Normalize(out, 0.85f);
 		return out;
 	}
+
+	// 炎のゆらぎ: 低い雑音の大きさを、速さの変わる揺れで上下させる(「ボボボ…」という炎のはためき)。
+	// rate = 1 秒あたりの揺れの回数、decay = 小さくなる速さ(秒)
+	static std::vector<float> FlameFlutter(int sampleRate, float seconds, float rate, float attack, float decay, Random& random)
+	{
+		std::vector<float> part = MakeBuffer(sampleRate, seconds);
+		LowPass soft1(420.0f, sampleRate), soft2(420.0f, sampleRate);
+		LowPass rumble(70.0f, sampleRate);
+		float phase = 0.0f;
+		for (std::size_t i = 0; i < part.size(); ++i)
+		{
+			const float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+			float x = soft2.Process(soft1.Process(random.Noise()));
+			x -= rumble.Process(x);
+			// 揺れの速さも少しずつばらつかせる(同じ間隔で揺れると機械の音に聞こえる)
+			phase += 2.0f * kPi * rate * random.Range(0.6f, 1.4f) / static_cast<float>(sampleRate);
+			const float flutter = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(phase));
+			const float envelope = (attack > 0.0f && t < attack) ? t / attack : std::exp(-(t - attack) / decay);
+			part[i] = x * flutter * envelope;
+		}
+		Normalize(part, 1.0f);
+		return part;
+	}
+
+	std::vector<float> LanternFlare(int sampleRate)
+	{
+		Random random(1313);
+		std::vector<float> out = MakeBuffer(sampleRate, 0.7f);
+		// 火が燃え上がる「ボッ」: 低くこもった空気の音がふくらんで、すぐ落ち着く
+		Mix(out, NoiseBurst(sampleRate, 0.5f, 50.0f, 450.0f, 0.035f, 0.11f, random), sampleRate, 0.0f, 1.0f);
+		// 空気を吸い込む「フワッ」(少し高い息の音)
+		Mix(out, NoiseBurst(sampleRate, 0.4f, 300.0f, 2400.0f, 0.05f, 0.09f, random), sampleRate, 0.0f, 0.3f);
+		// 炎がはためいてから、静かに燃え始める
+		Mix(out, FlameFlutter(sampleRate, 0.6f, 13.0f, 0.04f, 0.2f, random), sampleRate, 0.03f, 0.45f);
+		// 芯がはぜる「パチッ」(短く高い音を、ばらばらの時間に)
+		for (int i = 0; i < 5; ++i)
+		{
+			Mix(out, NoiseBurst(sampleRate, 0.02f, 1800.0f, 7000.0f, 0.0003f, 0.0025f, random), sampleRate,
+				random.Range(0.02f, 0.45f), random.Range(0.12f, 0.3f));
+		}
+		Normalize(out, 0.55f);
+		return out;
+	}
+
+	std::vector<float> LanternGutter(int sampleRate)
+	{
+		Random random(1515);
+		std::vector<float> out = MakeBuffer(sampleRate, 0.6f);
+		// 炎が苦しそうにはためいて(だんだん弱く)、最後に「フッ」と消える
+		const float times[] = { 0.0f, 0.09f, 0.16f };
+		const float gains[] = { 0.5f, 0.35f, 0.22f };
+		for (int i = 0; i < 3; ++i)
+		{
+			Mix(out, FlameFlutter(sampleRate, 0.12f, 22.0f, 0.01f, 0.04f, random), sampleRate, times[i], gains[i]);
+		}
+		Mix(out, NoiseBurst(sampleRate, 0.35f, 250.0f, 3000.0f, 0.012f, 0.07f, random), sampleRate, 0.21f, 0.6f);
+		Mix(out, NoiseBurst(sampleRate, 0.3f, 60.0f, 350.0f, 0.01f, 0.06f, random), sampleRate, 0.21f, 0.4f);
+		Normalize(out, 0.45f);
+		return out;
+	}
+
+	std::vector<float> LanternBreak(int sampleRate)
+	{
+		Random random(1414);
+		std::vector<float> out = MakeBuffer(sampleRate, 1.3f);
+		// ガラスの窓が割れる「ガシャッ」(鋭い割れ目の音 + 枠に響く低い音)
+		Mix(out, NoiseBurst(sampleRate, 0.15f, 1200.0f, 12000.0f, 0.0005f, 0.015f, random), sampleRate, 0.0f, 1.0f);
+		Mix(out, Thump(sampleRate, 180.0f, 110.0f, 0.02f, 0.035f), sampleRate, 0.0f, 0.35f);
+		// 揺さぶられた真鍮の枠がカランと鳴る
+		Mix(out, Click(sampleRate, random.Range(900.0f, 1100.0f), 0.12f, random), sampleRate, 0.01f, 0.35f);
+		Mix(out, Click(sampleRate, random.Range(1300.0f, 1500.0f), 0.08f, random), sampleRate, 0.09f, 0.2f);
+		// ガラスの破片が床に落ちてチリチリ鳴る(高い響きを時間をずらして何度も)
+		for (int i = 0; i < 16; ++i)
+		{
+			const float start = 0.004f + random.Range(0.0f, 0.05f) + (i >= 8 ? random.Range(0.25f, 0.55f) : 0.0f);
+			const float gain = i >= 8 ? random.Range(0.08f, 0.22f) : random.Range(0.2f, 0.5f);
+			Mix(out, Click(sampleRate, random.Range(3800.0f, 7500.0f), random.Range(0.02f, 0.06f), random),
+				sampleRate, start, gain);
+		}
+		// 吹き込んだ風で炎が「フッ」と消える
+		Mix(out, NoiseBurst(sampleRate, 0.3f, 200.0f, 2500.0f, 0.01f, 0.06f, random), sampleRate, 0.05f, 0.45f);
+		Normalize(out, 0.9f);
+		return out;
+	}
 }

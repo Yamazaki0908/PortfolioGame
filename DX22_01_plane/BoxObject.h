@@ -53,6 +53,9 @@ public:
 	// 見えなくする(拾った鍵、開いたドアなど)。当たり判定は CollisionWorld 側で切り替える。
 	void SetVisible(bool visible) { m_Visible = visible; }
 	bool IsVisible() const { return m_Visible; }
+	// 箱を動かす(揺れる電球など)。頂点は作ったときのワールド座標のままで、描くときにこの行列を掛ける。
+	// 当たり判定の箱は動かないので、当たり判定のない箱だけに使う
+	void SetWorldMatrix(const DirectX::SimpleMath::Matrix& world) { m_World = world; }
 	// 当たり判定に登録した箱の番号(登録していなければ -1)
 	int GetColliderIndex() const { return m_ColliderIndex; }
 
@@ -71,4 +74,5 @@ private:
 	bool m_Ready = false; // GPU の準備ができたか(Init を 2 回呼ばれても作り直さない)
 	bool m_Visible = true;
 	int m_ColliderIndex = -1;
+	DirectX::SimpleMath::Matrix m_World = DirectX::SimpleMath::Matrix::Identity;
 };

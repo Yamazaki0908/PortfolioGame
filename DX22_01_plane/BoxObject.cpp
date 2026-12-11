@@ -157,8 +157,9 @@ void BoxObject::Draw(Camera* camera)
 
 	camera->SetCamera();
 
-	// 頂点はもうワールド座標で作ってあるので、ワールド行列は「何もしない」単位行列
-	Matrix worldMatrix = Matrix::Identity;
+	// 頂点はもうワールド座標で作ってあるので、ワールド行列はふつう「何もしない」単位行列。
+	// 動かす箱(SetWorldMatrix)だけ、その行列で動かす
+	Matrix worldMatrix = m_World;
 	Renderer::SetWorldMatrix(&worldMatrix);
 
 	Renderer::SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
