@@ -403,6 +403,15 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"スライドを引く距離(cm)", &settings.reloadRackDistance, 0.0f, 12.0f);
 			ImGui::SliderFloat(u8"銃を見るために頭を下げる(度)", &settings.reloadHeadPitchDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"銃の方へ頭を向ける(度)", &settings.reloadHeadYawDeg, -30.0f, 30.0f);
+			ImGui::SliderFloat(u8"上半身をかがめる(度)", &settings.reloadSpinePitchDeg, 0.0f, 20.0f);
+			ImGui::SliderFloat(u8"マガジンを落とすとき銃を払う(度)", &settings.reloadFlickDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"押し込んだとき銃が跳ねる(cm)", &settings.reloadSlapLift, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"押し込んだとき銃口が跳ねる(度)", &settings.reloadSlapPitchDeg, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"押し込む手が行き過ぎる(cm)", &settings.reloadSlapOvershoot, 0.0f, 3.0f);
+			ImGui::SliderFloat(u8"スライドを離したとき銃が前へ出る(cm)", &settings.reloadRackKick, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"スライドを離したとき銃口が下がる(度)", &settings.reloadRackDipDeg, 0.0f, 15.0f);
+			ImGui::SliderFloat(u8"手応えの長さ", &settings.reloadImpactLength, 0.02f, 0.2f);
+			ImGui::Checkbox(u8"マガジンを指で握る", &settings.reloadMagFingers);
 			ImGui::SliderFloat(u8"古いマガジンが落ちる時刻", &settings.reloadDropAt, 0.0f, 0.3f);
 			ImGui::SliderFloat(u8"新しいマガジンをつかむ時刻", &settings.reloadGrabAt, 0.2f, 0.6f);
 			ImGui::SliderFloat(u8"マガジンが差さる時刻", &settings.reloadInsertAt, 0.4f, 0.8f);
