@@ -252,7 +252,8 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 }
 
 // 光と影のタブ: 部屋の明るさ・懐中電灯の形・影・光の筋を、遊びながら調整する
-void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow)
+void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow,
+	StageLights::Settings& lamps)
 {
 	if (BeginTab(u8"光と影"))
 	{
@@ -277,6 +278,17 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 		ImGui::SliderFloat(u8"調べる距離(m)", &settings.maxDistance, 2.0f, 60.0f);
 		// 多いほどなめらかで重い
 		ImGui::SliderInt(u8"歩数", &settings.steps, 4, 128);
+
+		// 廊下のランタンと出口ホールのシャンデリア。明かりの下は敵からも見つかりやすくなる
+		ImGui::SeparatorText(u8"ステージの明かり");
+		ImGui::Checkbox(u8"明かりを点ける", &lamps.enabled);
+		ImGui::SliderFloat(u8"ランタンの明るさ", &lamps.lanternIntensity, 0.0f, 4.0f);
+		ImGui::SliderFloat(u8"ランタンの届く距離(m)", &lamps.lanternRange, 1.0f, 12.0f);
+		ImGui::SliderFloat(u8"シャンデリアの明るさ", &lamps.chandelierIntensity, 0.0f, 4.0f);
+		ImGui::SliderFloat(u8"シャンデリアの届く距離(m)", &lamps.chandelierRange, 1.0f, 15.0f);
+		ImGui::SliderFloat(u8"揺らぎ・ちらつき", &lamps.flicker, 0.0f, 2.0f);
+		// 大きくすると、光が壁を越えて隣の部屋の床に漏れる
+		ImGui::SliderFloat(u8"部屋の外で消える幅(m)", &lamps.fadeWidth, 0.0f, 1.0f);
 		EndTab();
 	}
 }

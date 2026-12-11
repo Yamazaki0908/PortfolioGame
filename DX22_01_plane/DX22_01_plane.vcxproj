@@ -187,6 +187,7 @@
     <ClCompile Include="SkinnedModel.cpp" />
     <ClCompile Include="ThirdPersonCamera.cpp" />
     <ClCompile Include="Stage.cpp" />
+    <ClCompile Include="StageLights.cpp" />
     <ClCompile Include="EnemyPerception.cpp" />
     <ClCompile Include="Collision.cpp" />
     <ClCompile Include="ApplicationWindow.cpp" />
@@ -249,6 +250,7 @@
     <ClInclude Include="SkinnedModel.h" />
     <ClInclude Include="ThirdPersonCamera.h" />
     <ClInclude Include="Stage.h" />
+    <ClInclude Include="StageLights.h" />
     <ClInclude Include="EnemyPerception.h" />
     <ClInclude Include="Collision.h" />
     <ClInclude Include="Camera.h" />

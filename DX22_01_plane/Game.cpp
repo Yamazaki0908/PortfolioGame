@@ -148,6 +148,9 @@ Game::Game()
 			DirectX::SimpleMath::Color(2.8f, 2.6f, 2.3f, 1.0f), &m_Lighting, nullptr);
 	}
 
+	// ステージに置いた明かり(廊下のランタン 2 つと、出口ホールのシャンデリア)。大きさと位置は Init の Setup で決める
+	m_StageLights.Build(m_Scene, &m_Lighting);
+
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
 	for (const Stage::EnemySpawn& spawn : m_Stage.GetEnemySpawns())
@@ -265,6 +268,7 @@ bool Game::Init()
 	}
 	SetupGunProp();
 	SetupLantern();
+	m_StageLights.Setup();
 
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
@@ -935,7 +939,7 @@ void Game::Draw()
 			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings(), m_Gun);
 			m_DebugUI.DrawSound(m_Sound, m_PlayerAnimator.GetSettings());
-			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings());
+			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings(), m_StageLights.GetSettings());
 			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
 
@@ -1785,6 +1789,9 @@ void Game::UpdateLighting()
 		m_Lighting.SetPointLight(DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f),
 			DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f), 1.0f);
 	}
+
+	// ステージの明かり(炎の揺らぎ・電球のちらつき)。敵が見る明るさにも入る
+	m_StageLights.Update(kDeltaTime, true);
 }
 
 // 当たり判定・プレイヤー・敵などのデバッグ用の線を描く

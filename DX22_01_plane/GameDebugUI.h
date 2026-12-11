@@ -6,6 +6,7 @@
 #include "PlayerAnimator.h"
 #include "ThirdPersonCamera.h"
 #include "FlashlightShadow.h"
+#include "StageLights.h"
 #include "VolumetricLight.h"
 
 class Enemy;
@@ -130,8 +131,9 @@ public:
 	void DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun);
 	// 「音」タブ: 音量・足音の調整と、1 つずつ鳴らして確かめるボタン
 	void DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation);
-	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影をスライダーで調整する
-	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow);
+	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影、ステージの明かりをスライダーで調整する
+	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow,
+		StageLights::Settings& lamps);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

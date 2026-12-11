@@ -15,6 +15,7 @@
 #include "VolumetricLight.h"
 #include "Collision.h"
 #include "Stage.h"
+#include "StageLights.h"
 #include "WaypointGraph.h"
 
 class BoxObject;
@@ -76,6 +77,7 @@ private:
 	// ステージ(9 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」
 	static constexpr float kForwardRayLength = 20.0f; // 正面のレイの長さ
 	Stage m_Stage;
+	StageLights m_StageLights; // 廊下のランタンと出口ホールのシャンデリア
 	CollisionWorld m_Collision;
 	Player* m_Player = nullptr;
 	RaycastHit m_ForwardHit;
