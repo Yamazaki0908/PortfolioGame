@@ -83,6 +83,15 @@ public:
 		float aimStepMaxTurnSpeedDeg = 450.0f; // そのとき 1 秒に回れる角度の上限
 		float aimStepDoneDeg = 3.0f;         // 残りがこの角度になったら、向き直りをやめる
 
+		// ---- 持ち替え(Q)----
+		// ライト → 銃: ライトを右の腰に付けて消す → 右手で左脇のホルスターから銃を抜く → 両手で持つ。
+		// 銃 → ライト はその逆。時刻は「ライト → 銃」の向きで、持ち替えの進み(0 = ライト、1 = 銃)。
+		// 途中でもう一度押すと、そこから引き返す。持ち替えている間は構えられない
+		float swapSeconds = 0.9f;   // 持ち替えにかかる時間(秒)
+		float swapLightAt = 0.3f;   // ライトを腰に付ける(銃 → ライトなら、ここで手に取る)
+		float swapLightSwitchAt = 0.1f; // ライトを消す(下ろし始めてすぐ。銃 → ライトなら、ほぼ構え終えてから点く)
+		float swapGunAt = 0.55f;    // 銃をホルスターから抜く(銃 → ライトなら、ここでしまう)
+
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
 		float standHeight = 1.8f;    // 立っているときの身長
@@ -151,12 +160,25 @@ public:
 		Flashlight,
 		Gun,
 	};
+	// 持ち替えの途中は、持ち替えた先(これから持つもの)を返す
 	Equipment GetEquipment() const { return m_Equipment; }
-	void SetEquipment(Equipment equipment) { m_Equipment = equipment; }
+	// 持ち替えの動きなしで、すぐに持ち替える
+	void SetEquipment(Equipment equipment)
+	{
+		m_Equipment = equipment;
+		m_SwapPosition = equipment == Equipment::Gun ? 1.0f : 0.0f;
+	}
+	// 持ち替えの進み(0 = ライトを手に持っている、1 = 銃を手に持っている。途中は持ち替えの動きの途中)
+	float GetSwapPosition() const { return m_SwapPosition; }
+	bool IsSwapping() const { return m_SwapPosition != (m_Equipment == Equipment::Gun ? 1.0f : 0.0f); }
+	// 銃を手に持っているか(ホルスターから抜いた後。撃つ・リロードは、これが true で持ち替えていないとき)
+	bool IsGunInHand() const { return m_SwapPosition > m_Settings.swapGunAt; }
+	// false にすると持ち替えない(リロードの途中など)
+	void SetSwapAllowed(bool allowed) { m_SwapAllowed = allowed; }
 
 	// ---- 懐中電灯(F キー / Y ボタンで点灯・消灯) ----
-	// 点けると周りが見えるが、敵からも見つかりやすくなる。銃を持っている間は消えている。
-	bool IsFlashlightOn() const { return m_Equipment == Equipment::Flashlight && m_FlashlightOn; }
+	// 点けると周りが見えるが、敵からも見つかりやすくなる。ライトを腰に付けている間(銃を持っている間)は消えている。
+	bool IsFlashlightOn() const { return m_FlashlightOn && m_SwapPosition < m_Settings.swapLightSwitchAt; }
 	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
 	// ライトの位置と向き。3D モデルの手に持ったライトがあれば、そのレンズの位置と光の向き
 	// (SetHeldLight で毎フレーム受け取る)。なければ、体の手元から正面の少し下を照らす向き。
@@ -263,6 +285,8 @@ private:
 	DirectX::SimpleMath::Vector3 m_HeldLightDirection{ 0.0f, 0.0f, 1.0f }; // 手に持ったライトの光の向き
 	bool m_HasHeldLight = false;
 	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
+	float m_SwapPosition = 0.0f;  // 持ち替えの進み(0 = ライト、1 = 銃)
+	bool m_SwapAllowed = true;
 	MoveState m_MoveState = MoveState::Idle;
 
 	TurnCurve m_TurnLeftCurve;

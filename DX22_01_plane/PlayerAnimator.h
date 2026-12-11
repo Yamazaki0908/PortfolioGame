@@ -187,6 +187,38 @@ public:
 		float reloadInsertAt = 0.62f;  // マガジンが差さりきる(差す音)
 		float reloadRackAt = 0.82f;    // 空からのとき、スライドを引ききって離す(スライドの音)
 
+		// ---- 持ち替え(手続きで動かす。時刻は Player の swapLightAt・swapGunAt)----
+		// ライト → 銃: 右手でライトを右の腰に付ける → 体の前を回って左脇のホルスターへ手を伸ばす →
+		// 銃を前へ抜き出して、いつもの構えへ → 最後に左手を添える。銃 → ライトはその逆。
+		// 手に持っていない方は、体に付けたまま見せる(銃は左脇のホルスター、ライトは右の腰)
+		bool swapMotion = true;
+		// 胸(Spine2)から見た、左脇のホルスターの銃(握る所の位置: 右・上・前、cm)と、銃口の向き・銃の上の向き
+		// (キャラクターから見た向き。立っているときの胸に対して。胸が傾けば一緒に傾く)。
+		// 銃は脇腹に沿って横に寝かせ、銃口は後ろ、グリップは下で前寄り(体の前から右手で抜ける)。
+		// ベストが厚いので、ベストの外・左腕の内側に置く(銃口が腕の後ろから少しのぞく)
+		DirectX::SimpleMath::Vector3 holsterOffset{ -23.0f, -15.0f, 5.0f };
+		DirectX::SimpleMath::Vector3 holsterAim{ 0.15f, -0.25f, -1.0f };
+		DirectX::SimpleMath::Vector3 holsterUp{ 0.0f, 1.0f, 0.0f };
+		// 腰(Hips)から見た、ライトを付ける所(右の腰の横、ベルトのポーチの外。レンズを上へ。
+		// 肩越しのカメラからも見える)
+		DirectX::SimpleMath::Vector3 lightClipOffset{ 19.0f, 2.0f, 6.0f };
+		DirectX::SimpleMath::Vector3 lightClipAim{ 0.0f, 0.94f, 0.34f };
+		DirectX::SimpleMath::Vector3 lightClipUp{ 0.0f, 0.34f, -0.94f };
+		// 右ひじを向ける方向: 腰へ手を下ろすとき(外・後ろ)と、左脇へ手を伸ばすとき(右前へ張り出す)
+		DirectX::SimpleMath::Vector3 swapClipPole{ 0.8f, -0.4f, -0.5f };
+		DirectX::SimpleMath::Vector3 swapHolsterPole{ 0.5f, -0.4f, 0.8f };
+		// 手が体を通り抜けないように、体の前へふくらませて回る量(cm。動きの真ん中で一番前へ出る)
+		float swapReachBulge = 18.0f; // 腰 → 脇へ手を伸ばすとき
+		float swapDrawBulge = 14.0f;  // 脇から銃を抜き出して構えるとき
+		// 抜き出す途中の銃の向き(キャラクターから見た向き)。銃口を後ろ → 下 → いつもの構えへと縦に回し、
+		// 銃口で体の横を払わない
+		DirectX::SimpleMath::Vector3 swapDrawMidAim{ -0.2f, -1.0f, 0.1f };
+		DirectX::SimpleMath::Vector3 swapDrawMidUp{ 0.0f, 0.1f, 1.0f };
+		float swapSupportStart = 0.8f; // ここから左手を銃へ添え始める(持ち替えの進み)
+		// 銃をつかんでから、ホルスターから手の位置へ移しきるまで(持ち替えの進み)。
+		// 腕を伸ばしきっても脇まで 2cm ほど届かないので、その差を「抜き出す」動きとしてなめらかに埋める
+		float swapDrawSlide = 0.1f;
+
 		// ---- 歩き・走りの姿勢(重さと緊張感)----
 		// アニメーションの上から背骨を傾ける。構えているとき・その場で旋回しているときは使わない
 		bool posture = true;
@@ -290,6 +322,10 @@ public:
 	bool HasGrip() const { return m_HasGrip; }
 	// 手に持つ小物の座標(モデル空間)。原点 = 握る位置、+Z = 小物の正面、+Y = 小物の上
 	const DirectX::SimpleMath::Matrix& GetItemFrame() const { return m_ItemFrame; }
+	// 銃とライトの座標(小物の座標と同じ形)。手に持っている方は手と一緒、持っていない方は体に付けた所
+	// (銃は左脇のホルスター、ライトは右の腰)
+	const DirectX::SimpleMath::Matrix& GetGunFrame() const { return m_GunFrame; }
+	const DirectX::SimpleMath::Matrix& GetLightFrame() const { return m_LightFrame; }
 	// 構えの度合い(0 = 下ろしている、1 = 構えている。切り替えのときは途中の値)
 	float GetAimWeight() const { return m_AimWeight; }
 	// モデルの正面とプレイヤーの向きのずれ(ラジアン)。プレイヤーの向きにこれを足して回す。
@@ -356,6 +392,13 @@ private:
 	// リロードの動き(銃を胸の前へ、左手でマガジンを替える・スライドを引く、頭は銃を見る)。
 	// ApplyArm の最後、左手を銃に添えた後に呼ぶ(左手を上書きする)。マガジンの座標もここで決める
 	void ApplyReload(SkinnedModel& model, bool caught);
+	// 体に付けた小物の座標(モデル空間): 骨 node の、お手本の立ち姿(Idle の最初)での位置から offset だけ離した所に、
+	// aim・up(キャラクターから見た向き)の向きで置き、今の骨と一緒に動かす
+	DirectX::SimpleMath::Matrix SocketFrame(const SkinnedModel& model, int node, const DirectX::SimpleMath::Matrix& reference,
+		const DirectX::SimpleMath::Vector3& offset, const DirectX::SimpleMath::Vector3& aim, const DirectX::SimpleMath::Vector3& up) const;
+	// 持ち替えの動き: 右腕を IK で、ライト ⇄ 腰 ⇄ 脇のホルスター ⇄ 銃の構え の順に動かし、
+	// 小物の座標(m_ItemFrame・m_GunFrame・m_LightFrame)を決める。持ち替えていないときは false(何もしない)
+	bool ApplySwap(SkinnedModel& model, const Player& player, const DirectX::SimpleMath::Vector3& armSwing);
 	// 左手の手のひらの中心を palmPoint に置き、指を finger、手のひらを palm の向きへ向けた手首の行列(モデル空間)
 	DirectX::SimpleMath::Matrix LeftHandFrame(DirectX::SimpleMath::Vector3 finger, DirectX::SimpleMath::Vector3 palm,
 		const DirectX::SimpleMath::Vector3& palmPoint) const;
@@ -495,6 +538,15 @@ private:
 	bool m_HasSwingCenter = false;
 
 	ArmPose m_CurrentArm;  // 今の腕の形(持ち替えのとき、次の形へ少しずつ近づける)
+	ArmPose m_LightArm;    // ライトを持つ腕の形(持ち替えの始まり・終わりの形。銃を持っている間も、照らす向きへ近づけておく)
 	bool m_ArmInitialized = false;
 	DirectX::SimpleMath::Matrix m_ItemFrame;
+	// 持ち替え
+	float m_SupportWeight = 1.0f;                // 左手を銃に添える度合い(持ち替えの終わりに添える)
+	DirectX::SimpleMath::Matrix m_GunFrame;      // 銃の座標(手か、ホルスター)
+	DirectX::SimpleMath::Matrix m_LightFrame;    // ライトの座標(手か、腰)
+	DirectX::SimpleMath::Matrix m_HolsterFrame;  // 左脇のホルスターに入れた銃の座標(毎フレーム、胸の骨から求める)
+	DirectX::SimpleMath::Matrix m_ClipFrame;     // 右の腰に付けたライトの座標(毎フレーム、腰の骨から求める)
+	DirectX::SimpleMath::Matrix m_ChestReference; // お手本の立ち姿(Idle の最初)での胸(Spine2)の行列
+	DirectX::SimpleMath::Matrix m_HipsReference;  // 同じく腰(Hips)の行列
 };

@@ -125,7 +125,7 @@ private:
 	SoundEffects m_Sound;
 	int m_ReloadSoundStage = 0;      // リロードの音をどこまで鳴らしたか(0 = 抜いた、1 = 差した、2 = スライドを引いた)
 	bool m_ReloadFromEmpty = false;  // 弾が 0 からのリロード(最後にスライドを引く)
-	int m_LastEquipment = 0;         // 前のフレームの持ち物(変わったら持ち替えの音)
+	int m_LastEquipment = 0;         // 前のフレームで銃を手に持っていたか(1 = 持っていた。変わったらホルスターの音)
 	bool m_LastFlashlightOn = false; // 前のフレームの懐中電灯(変わったらスイッチの音)
 	float m_StepDistance = 0.0f;     // モデルがないとき: 前の足音から歩いた距離
 	DirectX::SimpleMath::Matrix m_GunLocal; // 拳銃の握る位置を原点にして、大きさと向きを直す行列

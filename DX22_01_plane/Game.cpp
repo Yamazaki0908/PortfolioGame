@@ -308,7 +308,7 @@ void Game::StartGame()
 	m_StepDistance = 0.0f;
 	if (m_Player != nullptr)
 	{
-		m_LastEquipment = static_cast<int>(m_Player->GetEquipment());
+		m_LastEquipment = m_Player->IsGunInHand() ? 1 : 0;
 		m_LastFlashlightOn = m_Player->IsFlashlightOn();
 	}
 	m_Keys = 0;
@@ -371,6 +371,7 @@ void Game::UpdatePlaying()
 	m_Player->SetInputEnabled(inputEnabled);
 	// デバッグ画面でマウスカーソルを出している間は、右クリックで構えない(ImGui を触るため)
 	m_Player->SetAimAllowed(!(m_ShowDebug && m_CursorFree));
+	m_Player->SetSwapAllowed(!m_Gun.IsReloading()); // リロードの途中は持ち替えない
 
 	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 9 のキー、またはステージウィンドウのボタン
 	if (m_ShowDebug && inputEnabled)
@@ -729,21 +730,22 @@ void Game::UpdatePlayerModel()
 	const DirectX::SimpleMath::Matrix itemWorld =
 		m_PlayerAnimator.GetItemFrame() * m_PlayerModel->GetModelWorldMatrix();
 	m_ItemWorld = itemWorld;
-	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	// 銃とライトは、手に持っていない方も体に付けて見せる(銃は左脇のホルスター、ライトは右の腰)
+	const DirectX::SimpleMath::Matrix& modelWorld = m_PlayerModel->GetModelWorldMatrix();
 	if (m_FlashlightProp != nullptr)
 	{
-		m_FlashlightProp->SetWorld(itemWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
+		m_FlashlightProp->SetWorld(m_PlayerAnimator.GetLightFrame() * modelWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
 		m_FlashlightProp->SetLightOn(m_Player->IsFlashlightOn());
-		m_FlashlightProp->SetVisible(visible && !holdingGun);
+		m_FlashlightProp->SetVisible(visible);
 		// 敵の判定(光が見えるか)も、手に持ったライトのレンズと光の向きを使う
 		m_Player->SetHeldLight(m_FlashlightProp->GetLensPosition(), m_FlashlightProp->GetBeamDirection());
 	}
 	if (m_GunProp != nullptr && m_GunProp->IsLoaded())
 	{
-		m_GunProp->SetWorldMatrixOverride(m_GunLocal * itemWorld);
-		m_GunProp->SetVisible(visible && holdingGun);
+		m_GunProp->SetWorldMatrixOverride(m_GunLocal * m_PlayerAnimator.GetGunFrame() * modelWorld);
+		m_GunProp->SetVisible(visible);
 	}
-	UpdateMagazines(m_PlayerModel->GetModelWorldMatrix(), visible, holdingGun);
+	UpdateMagazines(modelWorld, visible, true);
 }
 
 void Game::UpdateMagazines(const DirectX::SimpleMath::Matrix& modelWorld, bool visible, bool holdingGun)
@@ -921,7 +923,7 @@ void Game::UpdateFootsteps()
 // 持ち替え(Q)と懐中電灯のスイッチ(F)の音。前のフレームと比べて変わったら鳴らす
 void Game::UpdateItemSounds()
 {
-	const int equipment = static_cast<int>(m_Player->GetEquipment());
+	const int equipment = m_Player->IsGunInHand() ? 1 : 0; // 銃をホルスターから抜いた・しまった瞬間に鳴らす
 	const bool flashlightOn = m_Player->IsFlashlightOn();
 	if (equipment != m_LastEquipment)
 	{
@@ -954,7 +956,7 @@ void Game::UpdateGun()
 		return;
 	}
 	const bool playing = m_State == State::Playing;
-	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	const bool holdingGun = m_Player->IsGunInHand() && !m_Player->IsSwapping(); // 持ち替えの途中は撃たない・リロードしない
 	const bool aiming = playing && m_Player->IsAiming();
 	m_Gun.Update(kDeltaTime, aiming, m_Player->GetHorizontalSpeed() > 0.3f);
 	m_LastShotAge += kDeltaTime;

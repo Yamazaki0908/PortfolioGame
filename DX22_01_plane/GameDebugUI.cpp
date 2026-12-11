@@ -718,6 +718,33 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 				player.IsAiming() ? u8"構えている" : u8"なし");
 		}
 
+		// 持ち替え(Q)の動き: ライトを右の腰へ → 左脇のホルスターから銃を抜く(銃 → ライトはその逆)。
+		// 時刻は「ライト → 銃」の向きの持ち替えの進み(0 = ライト、1 = 銃)
+		if (ImGui::CollapsingHeader(u8"持ち替えの動き###Swap"))
+		{
+			Player::Settings& settings = player.GetSettings();
+			ImGui::Text(u8"持ち替えの進み: %.2f%s", player.GetSwapPosition(), player.IsSwapping() ? u8"(持ち替え中)" : "");
+			ImGui::Checkbox(u8"持ち替えの動きを付ける", &animation.swapMotion);
+			ImGui::SliderFloat(u8"持ち替えにかかる時間(秒)", &settings.swapSeconds, 0.2f, 3.0f);
+			ImGui::SliderFloat(u8"ライトを消す時刻", &settings.swapLightSwitchAt, 0.0f, 0.5f);
+			ImGui::SliderFloat(u8"ライトを腰に付ける時刻", &settings.swapLightAt, 0.05f, 0.6f);
+			ImGui::SliderFloat(u8"銃をホルスターから抜く時刻", &settings.swapGunAt, 0.3f, 0.9f);
+			ImGui::SliderFloat(u8"左手を添え始める時刻", &animation.swapSupportStart, 0.5f, 1.0f);
+			ImGui::SliderFloat(u8"銃をホルスターから手へ移す長さ", &animation.swapDrawSlide, 0.0f, 0.3f);
+			ImGui::DragFloat3(u8"胸から見たホルスターの位置(右・上・前)", &animation.holsterOffset.x, 0.5f, -40.0f, 40.0f);
+			ImGui::DragFloat3(u8"ホルスターの銃口の向き", &animation.holsterAim.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"ホルスターの銃の上の向き", &animation.holsterUp.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"腰から見たライトの位置(右・上・前)", &animation.lightClipOffset.x, 0.5f, -40.0f, 40.0f);
+			ImGui::DragFloat3(u8"腰のライトのレンズの向き", &animation.lightClipAim.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"腰のライトの上の向き", &animation.lightClipUp.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"腰へ手を下ろすときの右ひじの向き", &animation.swapClipPole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::DragFloat3(u8"脇へ手を伸ばすときの右ひじの向き", &animation.swapHolsterPole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SliderFloat(u8"腰 → 脇で体の前へふくらませる(cm)", &animation.swapReachBulge, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"脇 → 構えで体の前へふくらませる(cm)", &animation.swapDrawBulge, 0.0f, 40.0f);
+			ImGui::DragFloat3(u8"抜き出す途中の銃口の向き", &animation.swapDrawMidAim.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"抜き出す途中の銃の上の向き", &animation.swapDrawMidUp.x, 0.02f, -1.0f, 1.0f);
+		}
+
 		// 歩き・走りの姿勢(アニメーションの上から背骨を傾ける)
 		if (ImGui::CollapsingHeader(u8"歩き・走りの姿勢###Posture", ImGuiTreeNodeFlags_DefaultOpen))
 		{
