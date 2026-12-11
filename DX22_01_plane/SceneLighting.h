@@ -31,6 +31,9 @@ public:
 	// 円錐の内側の角度まではまっすぐ明るく、外側の角度に向かってなめらかに暗くなる
 	void SetFlashConeAngles(float innerDegrees, float outerDegrees);
 	void SetFlashEnabled(bool enabled);
+	// 光の色と強さ(SetFlashEnabled(true) の後に呼ぶと、懐中電灯の白い光の代わりにこの色になる)。
+	// タイトル画面では、このスポットライトを裸電球の光として使う
+	void SetFlashColor(const DirectX::SimpleMath::Vector3& color);
 
 	// ---- 一瞬だけ光る点の光(銃口の光)----
 	// position から全方向へ、range(m)まで届く光。影は付けない。color が 0 なら消えている

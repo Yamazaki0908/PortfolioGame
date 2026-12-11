@@ -52,7 +52,29 @@ namespace
 	const DirectX::SimpleMath::Vector3 kBulbLightOffset(0.0f, -0.14f, 0.0f);
 	const DirectX::SimpleMath::Vector3 kBulbColor(1.0f, 0.70f, 0.40f); // 古い白熱電球の橙色
 	constexpr float kBulbIntensity = 2.4f;
-	constexpr float kBulbRange = 8.0f;
+	constexpr float kBulbRange = 14.0f;
+	// 電球の光は 2 つに分けて出す。
+	//   下向きのスポットライト(懐中電灯と同じ仕組み): 影(シャドウマップ)と光の筋が出る。主な光
+	//   全方向の点の光(影なし): 天井や電球自体をうっすら照らし、影の中を真っ黒にしない
+	constexpr float kBulbSpotShare = 1.0f;
+	constexpr float kBulbFillShare = 0.06f;
+	constexpr float kBulbConeInnerDeg = 35.0f;
+	constexpr float kBulbConeOuterDeg = 76.0f;
+	// 電球を囲む金網: 四角の半分の幅と、電球の中心から下へ伸びる長さ
+	constexpr float kBulbCageHalfWidth = 0.14f;
+	constexpr float kBulbCageDepth = 0.38f;
+	// タイトル画面の影の画像は、光のすぐ近く(金網の棒)から写す。懐中電灯のときの手前の限界(0.1m)だと、
+	// 光の横にある棒が写らず、壁に縞の影が出ない
+	constexpr float kBulbShadowNear = 0.03f;
+	// タイトル画面の光の筋の明るさ(懐中電灯のときの何倍か)。カメラが光の近くにいるので、
+	// 懐中電灯のままの濃さだと霧で壁の格子の影が埋もれる
+	constexpr float kBulbHazeScale = 0.25f;
+	// 電球の揺れ(ばねで吊るした重り。値は 1kg あたり)
+	const DirectX::SimpleMath::Vector3 kBulbPivot(kBulbCenter.x, kCeilingHeight, kBulbCenter.z); // コードの付け根
+	constexpr float kGravity = 9.8f;
+	constexpr float kCordStiffness = 400.0f; // コードのばねの強さ。電球の重さで約 2.5cm 伸びる
+	constexpr float kCordDamping = 3.0f;     // コードの伸び縮みを止める力(上下に何回も弾まないように)
+	constexpr float kAirDamping = 0.12f;     // 空気の抵抗(小さいので、振り子の揺れは長く続く)
 	// カメラ: 低い所から電球を見上げる。電球は画面の上の方に来て、その下にタイトルの文字が入る
 	const DirectX::SimpleMath::Vector3 kTitleEye(-7.1f, 1.3f, -9.9f);
 	const DirectX::SimpleMath::Vector3 kTitleTarget(-7.6f, 2.55f, -6.6f);
@@ -102,12 +124,57 @@ Game::Game()
 		bulb.min = kBulbCenter - Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
 		bulb.max = kBulbCenter + Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
 		m_BulbBox = m_Scene.AddObject<BoxObject>(bulb,
-			DirectX::SimpleMath::Color(1.0f, 0.95f, 0.85f, 1.0f), &m_Lighting, nullptr);
+			// 色を 1 より明るくしておき、弱い点の光でもガラスが光って見えるようにする
+			DirectX::SimpleMath::Color(2.8f, 2.6f, 2.3f, 1.0f), &m_Lighting, nullptr);
 		AABB cord;
 		cord.min = Vector3(kBulbCenter.x - 0.008f, bulb.max.y, kBulbCenter.z - 0.008f);
 		cord.max = Vector3(kBulbCenter.x + 0.008f, kCeilingHeight, kBulbCenter.z + 0.008f);
 		m_BulbCord = m_Scene.AddObject<BoxObject>(cord,
 			DirectX::SimpleMath::Color(0.08f, 0.07f, 0.06f, 1.0f), &m_Lighting, nullptr);
+
+		// 電球を囲む四角い金網(古い作業灯のガード)。縦の棒を四角の各辺に 5 本ずつ並べ、横の枠でつなぎ、下は十字に組む。
+		// 棒は光のまわりと下にあるので、光の円すいの中で影の画像に写り、壁と床に格子の影を落とす。
+		// 電球が揺れると、格子の影が部屋をなでるように動く。
+		// 光の少し下の 2 段の枠は、タイトルのカメラに映る奥の壁(約 2.6m 先)の明るい所に横の影が落ちる高さにしてある
+		const DirectX::SimpleMath::Color cageColor(0.12f, 0.10f, 0.08f, 1.0f);
+		const float barHalf = 0.010f;
+		const float w = kBulbCageHalfWidth;
+		const float cageTop = kBulbCenter.y + kBulbHalfSize;
+		const float cageBottom = kBulbCenter.y - kBulbCageDepth;
+		const auto addBar = [&](const Vector3& center, const Vector3& half)
+		{
+			AABB bar;
+			bar.min = center - half;
+			bar.max = center + half;
+			m_BulbCage.push_back(m_Scene.AddObject<BoxObject>(bar, cageColor, &m_Lighting, nullptr));
+		};
+		// 縦の棒: 四角のふちに、等しい間隔で各辺 5 本(角は共有するので全部で 16 本)
+		const float postHalfHeight = (cageTop - cageBottom) * 0.5f;
+		for (int ix = -2; ix <= 2; ++ix)
+		{
+			for (int iz = -2; iz <= 2; ++iz)
+			{
+				if (std::abs(ix) != 2 && std::abs(iz) != 2)
+				{
+					continue; // 内側は空ける
+				}
+				addBar(Vector3(kBulbCenter.x + ix * w * 0.5f, cageBottom + postHalfHeight, kBulbCenter.z + iz * w * 0.5f),
+					Vector3(barHalf, postHalfHeight, barHalf));
+			}
+		}
+		// 横の枠: 電球の口金の高さ・光のすぐ下の 2 段・いちばん下
+		const float lightY = kBulbCenter.y + kBulbLightOffset.y;
+		for (const float y : { cageTop, lightY - 0.095f, lightY - 0.12f, cageBottom })
+		{
+			for (const float side : { -w, w })
+			{
+				addBar(Vector3(kBulbCenter.x + side, y, kBulbCenter.z), Vector3(barHalf, barHalf, w + barHalf));
+				addBar(Vector3(kBulbCenter.x, y, kBulbCenter.z + side), Vector3(w + barHalf, barHalf, barHalf));
+			}
+		}
+		// 下の十字
+		addBar(Vector3(kBulbCenter.x, cageBottom, kBulbCenter.z), Vector3(w, barHalf, barHalf));
+		addBar(Vector3(kBulbCenter.x, cageBottom, kBulbCenter.z), Vector3(barHalf, barHalf, w));
 	}
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
@@ -308,6 +375,7 @@ void Game::Update()
 	// 撃つのは、カメラと手(銃口)の位置がこのフレームのものになってから。銃口の光はライトで使う
 	UpdateGun();
 	UpdateFootsteps();
+	UpdateBulbSwing();
 	UpdateLighting();
 }
 
@@ -371,6 +439,10 @@ void Game::EnterTitle()
 	m_Title = TitleScene();
 	m_Title.seed = seed;
 	m_Title.bulbTimer = 2.2f; // 最初の暗転までは少し長めに見せる
+	// 電球は最初から少し揺れている(静かな絵で始めない)
+	m_BulbOffset = DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f);
+	m_BulbVelocity = DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f);
+	KickBulb(0.45f);
 	if (m_Player != nullptr)
 	{
 		// 懐中電灯はまだ点けない(決定を押した後の暗闇で点ける)
@@ -390,6 +462,7 @@ void Game::UpdateTitle(bool confirm)
 		{
 			m_Title.introTime = 0.0f;
 			m_Sound.Play(SoundEffects::Id::BulbBreak, 0.9f);
+			KickBulb(1.2f); // 割れた勢いで大きく揺れる(真っ暗なので見えるのは割れた瞬間の光だけ)
 		}
 	}
 	else
@@ -476,6 +549,11 @@ void Game::UpdateTitleBulb()
 			title.stutterTimer = 0.05f;
 			title.dip = 0.0f;
 			m_Sound.PlayVaried(SoundEffects::Id::BulbBuzz, title.longDark ? 0.45f : 0.25f, 0.05f);
+			if (title.longDark)
+			{
+				// 長い暗転の間に、暗闇で何かが電球に触れていった(点いたとき大きく揺れている)
+				KickBulb(0.6f + 0.4f * TitleRandom());
+			}
 		}
 	}
 }
@@ -512,6 +590,95 @@ float Game::TitleRandom()
 	x ^= x >> 17;
 	x ^= x << 5;
 	return static_cast<float>(x & 0xFFFFFFu) / static_cast<float>(0x1000000);
+}
+
+// 電球の揺れを 1 フレーム進める。
+// 電球を「天井からばねで吊るした 1kg の重り」として、重力・ばねの力・抵抗から速さと位置を求める。
+// 横へ押すと重力で戻されて振り子になり、コードが少し伸び縮みするので上下にも弾む。
+void Game::UpdateBulbSwing()
+{
+	using DirectX::SimpleMath::Matrix;
+	using DirectX::SimpleMath::Quaternion;
+	using DirectX::SimpleMath::Vector3;
+
+	// 止まっているときのコードの長さ(付け根から電球の中心まで)と、引っぱられていないときの長さ
+	// (電球の重さでちょうど kBulbCenter まで伸びるように、伸びる分を引いておく)
+	const float hangLength = kCeilingHeight - kBulbCenter.y;
+	const float restLength = hangLength - kGravity / kCordStiffness;
+
+	// ばねは硬いので、1 フレームを 4 つに分けて進める(一度に大きく進めると計算が暴れる)
+	constexpr int kSubSteps = 4;
+	const float dt = kDeltaTime / kSubSteps;
+	for (int i = 0; i < kSubSteps; ++i)
+	{
+		const Vector3 fromPivot = kBulbCenter + m_BulbOffset - kBulbPivot;
+		const float length = (std::max)(fromPivot.Length(), 0.001f);
+		const Vector3 along = fromPivot / length; // 付け根から電球への向き
+
+		Vector3 acceleration(0.0f, -kGravity, 0.0f);
+		acceleration -= along * (kCordStiffness * (length - restLength)); // ばね: 伸びた分だけ引き戻す
+		acceleration -= along * (kCordDamping * m_BulbVelocity.Dot(along)); // コードの向きの動きは早く止める
+		acceleration -= m_BulbVelocity * kAirDamping;                       // 空気の抵抗
+		if (m_State == State::Title)
+		{
+			// すきま風: ゆっくり向きの変わる弱い風で、揺れが完全には止まらない
+			const float t = m_Title.time;
+			acceleration += Vector3(std::sin(t * 0.37f) * 0.12f, 0.0f, std::cos(t * 0.23f) * 0.10f);
+		}
+
+		// 速さを先に更新してから位置を進める(半陰的オイラー法。ばねでもエネルギーが増えていかない)
+		m_BulbVelocity += acceleration * dt;
+		m_BulbOffset += m_BulbVelocity * dt;
+	}
+
+	// 電球とコードの箱を動かす。どちらも「真下に下がった形」で作ってあるので、
+	// 真下 → 今のコードの向き の回転をかける(コードは伸びた分だけ縦に伸ばす)
+	const Vector3 bulbPosition = kBulbCenter + m_BulbOffset;
+	const Vector3 fromPivot = bulbPosition - kBulbPivot;
+	const float length = (std::max)(fromPivot.Length(), 0.001f);
+	const Vector3 along = fromPivot / length;
+	const Vector3 down(0.0f, -1.0f, 0.0f);
+	Quaternion rotation = Quaternion::Identity;
+	Vector3 axis = down.Cross(along);
+	const float sinAngle = axis.Length();
+	if (sinAngle > 1e-5f)
+	{
+		axis /= sinAngle;
+		rotation = Quaternion::CreateFromAxisAngle(axis, std::atan2(sinAngle, down.Dot(along)));
+	}
+	const Matrix rotationMatrix = Matrix::CreateFromQuaternion(rotation);
+	const Matrix bulbWorld = Matrix::CreateTranslation(-kBulbCenter) * rotationMatrix *
+		Matrix::CreateTranslation(bulbPosition);
+	if (m_BulbBox != nullptr)
+	{
+		m_BulbBox->SetWorldMatrix(bulbWorld);
+	}
+	for (BoxObject* bar : m_BulbCage)
+	{
+		bar->SetWorldMatrix(bulbWorld); // 金網は電球と一緒に動く
+	}
+	if (m_BulbCord != nullptr)
+	{
+		const float stretch = (length - kBulbHalfSize) / (hangLength - kBulbHalfSize);
+		m_BulbCord->SetWorldMatrix(Matrix::CreateTranslation(-kBulbPivot) *
+			Matrix::CreateScale(1.0f, stretch, 1.0f) * rotationMatrix * Matrix::CreateTranslation(kBulbPivot));
+	}
+}
+
+// 電球を横へ押す。向きは乱数で決め、速さを今の揺れに足す
+void Game::KickBulb(float speed)
+{
+	const float angle = TitleRandom() * 2.0f * kPi;
+	m_BulbVelocity += DirectX::SimpleMath::Vector3(std::cos(angle), 0.0f, std::sin(angle)) * speed;
+}
+
+// 電球の光の出る位置(ガラスの少し下)と向き(コードに沿って下向き)
+void Game::GetBulbLight(DirectX::SimpleMath::Vector3& position, DirectX::SimpleMath::Vector3& direction) const
+{
+	const DirectX::SimpleMath::Vector3 bulbPosition = kBulbCenter + m_BulbOffset;
+	direction = bulbPosition - kBulbPivot;
+	direction.Normalize();
+	position = bulbPosition + direction * (-kBulbLightOffset.y);
 }
 
 // 今、三人称カメラを使っているか(デバッグ画面で固定カメラや手動カメラにしていなければ true)
@@ -766,13 +933,33 @@ void Game::Draw()
 	}
 
 	// 懐中電灯の影: 先にライトから見たシーンの深度を影の画像に描いておく(部屋を描くときに使う)
-	m_FlashlightShadow.Render(m_Scene, m_Camera, m_Lighting);
+	// タイトル画面では同じ仕組みで電球の影を描く(金網の棒まで写すため、手前の限界だけ近づける)
+	{
+		FlashlightShadow::Settings& shadow = m_FlashlightShadow.GetSettings();
+		const float nearPlane = shadow.nearPlane;
+		if (m_State == State::Title)
+		{
+			shadow.nearPlane = kBulbShadowNear;
+		}
+		m_FlashlightShadow.Render(m_Scene, m_Camera, m_Lighting);
+		shadow.nearPlane = nearPlane;
+	}
 
 	// シーン内の全オブジェクトを描画
 	m_Scene.Draw(&m_Camera);
 
 	// 懐中電灯の光の筋。部屋やキャラクターを描き終えた深度(壁までの距離)を読むので、シーンの後に描く
-	m_VolumetricLight.Draw(m_Camera, m_Lighting);
+	// (タイトル画面では電球の光の筋。霧を薄くして、壁に落ちた金網の影を見せる)
+	{
+		VolumetricLight::Settings& haze = m_VolumetricLight.GetSettings();
+		const float intensity = haze.intensity;
+		if (m_State == State::Title)
+		{
+			haze.intensity *= kBulbHazeScale;
+		}
+		m_VolumetricLight.Draw(m_Camera, m_Lighting);
+		haze.intensity = intensity;
+	}
 
 	// デバッグ描画
 	m_DebugDraw.BeginFrame();
@@ -1552,8 +1739,18 @@ void Game::UpdateLighting()
 	const float muzzleFlash = m_Gun.GetFlashAmount();
 	if (m_State == State::Title && m_Title.bulbLevel > 0.0f)
 	{
-		m_Lighting.SetPointLight(kBulbCenter + kBulbLightOffset,
-			kBulbColor * (kBulbIntensity * m_Title.bulbLevel), kBulbRange);
+		// 懐中電灯のスポットライトを、電球から下へ向けた光として使う(影と光の筋がそのまま出る)。
+		// 電球が揺れると光の向きも変わるので、床の影が左右に振れる
+		DirectX::SimpleMath::Vector3 bulbPosition;
+		DirectX::SimpleMath::Vector3 bulbDirection;
+		GetBulbLight(bulbPosition, bulbDirection);
+		const DirectX::SimpleMath::Vector3 bulbLight = kBulbColor * (kBulbIntensity * m_Title.bulbLevel);
+		m_Lighting.SetFlashPosition(bulbPosition);
+		m_Lighting.SetFlashDirection(bulbDirection);
+		m_Lighting.SetFlashRange(kBulbRange);
+		m_Lighting.SetFlashConeAngles(kBulbConeInnerDeg, kBulbConeOuterDeg);
+		m_Lighting.SetFlashColor(bulbLight * kBulbSpotShare);
+		m_Lighting.SetPointLight(bulbPosition, bulbLight * kBulbFillShare, kBulbRange);
 	}
 	else if (muzzleFlash > 0.0f && m_Player != nullptr)
 	{

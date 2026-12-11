@@ -172,10 +172,21 @@ private:
 	TitleScene m_Title;
 	BoxObject* m_BulbBox = nullptr;  // 裸電球(小さな箱)
 	BoxObject* m_BulbCord = nullptr; // 電球を吊るすコード
+	std::vector<BoxObject*> m_BulbCage; // 電球を囲む金網の棒(光の中にあるので、部屋に縞の影を落とす)
+
+	// 電球の揺れ: 天井からばね(少し伸びるコード)で吊るした重りとして動かす。
+	// 重力・ばねの力・空気の抵抗で、振り子のように揺れ、上下にも少し弾む。
+	// 遊んでいる間も割れた電球は下がったままなので、状態は TitleScene の外に持つ
+	DirectX::SimpleMath::Vector3 m_BulbOffset{ 0.0f, 0.0f, 0.0f };   // 止まっている位置からのずれ(m)
+	DirectX::SimpleMath::Vector3 m_BulbVelocity{ 0.0f, 0.0f, 0.0f }; // 速さ(m/s)
+	void UpdateBulbSwing();     // 電球の揺れを 1 フレーム進め、電球とコードの箱を動かす
+	void KickBulb(float speed); // 電球を横へ押す(speed m/s。向きはばらつかせる)
+	// 今の電球の光の出る位置と、コードに沿った下向き(光の向き)
+	void GetBulbLight(DirectX::SimpleMath::Vector3& position, DirectX::SimpleMath::Vector3& direction) const;
 
 	void EnterTitle();          // タイトル画面にする(ステージを最初の状態にして、演出を最初から)
 	void UpdateTitle(bool confirm); // タイトル画面の 1 フレーム(電球の明滅・決定を押した後の演出)
-	void UpdateTitleBulb();     // 電球の明滅を進め、長い暗転のたびに敵を近づける
+	void UpdateTitleBulb();     // 電球の明滅を進める(長い暗転から点くときは、暗闇で何かが触れたように揺らす)
 	void ApplyTitleCamera();    // タイトルのカメラ(決定を押した後は肩越しのカメラへ寄せていく)
 	float TitleRandom();        // 0 から 1 の乱数(明滅のばらつき)
 

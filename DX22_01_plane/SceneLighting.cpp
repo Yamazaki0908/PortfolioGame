@@ -186,3 +186,8 @@ void SceneLighting::SetFlashEnabled(bool enabled)
 		? DirectX::XMFLOAT4(2.0f, 1.9f, 1.6f, 0.0f)
 		: DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
 }
+
+void SceneLighting::SetFlashColor(const Vector3& color)
+{
+	m_Data.flashColor = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
+}
