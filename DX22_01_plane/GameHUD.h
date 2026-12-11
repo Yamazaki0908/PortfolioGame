@@ -2,6 +2,8 @@
 
 #include <string>
 
+struct ImFont;
+
 // =============================================================================
 // ゲーム画面の表示(HUD)
 //
@@ -45,6 +47,13 @@ public:
 
 	// light: 電球の明るさ(0〜1)、visibility: 文字全体の濃さ、time: 案内を明滅させる時間(秒)
 	void DrawTitle(float light, float visibility, float time) const;
+
+	// タイトル画面に大きく出す題名(UTF-8)。題名用のフォントはこの字だけを読み込む
+	static constexpr const char* kTitleName = u8"タイトル未定";
+	// 題名の文字の高さ(画面の高さに対する割合)
+	static constexpr float kTitleHeight = 0.16f;
+	// 題名用の大きなフォント(GameDebugUI::LoadDisplayFont で読み込んだもの。nullptr なら普段のフォントを拡大)
+	void SetTitleFont(ImFont* font) { m_TitleFont = font; }
 	void DrawPlaying(const PlayingInfo& info) const;
 	void DrawGameOver(float playTime) const;
 	void DrawClear(float playTime) const;
@@ -56,4 +65,5 @@ private:
 
 	std::string m_Message;
 	float m_MessageTime = 0.0f; // 残り表示時間
+	ImFont* m_TitleFont = nullptr;
 };

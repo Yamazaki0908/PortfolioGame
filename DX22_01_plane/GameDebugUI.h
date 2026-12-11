@@ -15,6 +15,7 @@ class SoundEffects;
 class Stage;
 class WaypointGraph;
 struct RaycastHit;
+struct ImFont;
 
 // =============================================================================
 // デバッグ画面(ImGui)
@@ -93,6 +94,10 @@ public:
 	// ImGui に日本語フォントを読み込む。ImGui::CreateContext の後、最初のフレームの前に呼ぶ。
 	// 見つからなければ false(ImGui の標準フォントのままになり、日本語は ? で表示される)。
 	static bool LoadJapaneseFont(float size);
+	// 大きな見出し用のフォント(タイトルの題名など)。text に入っている字だけを size の大きさで読み込むので、
+	// 大きくしても文字の画像が小さく済み、拡大したときのようにぼやけない。明朝体があれば明朝体を使う。
+	// LoadJapaneseFont の後に呼ぶ(最初に読み込んだフォントが普段の文字に使われる)。読めなければ nullptr
+	static ImFont* LoadDisplayFont(const char* text, float size);
 
 	// デバッグ画面は「デバッグ」ウィンドウ 1 つにまとめ、中身をタブで切り替える。
 	// BeginPanel と EndPanel の間で下の Draw〜 を呼ぶと、それぞれが 1 つのタブになる(並び = 呼んだ順)。

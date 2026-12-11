@@ -43,8 +43,8 @@ namespace
 		return 1.0f - std::exp(-rate * deltaTime);
 	}
 
-	// ---- タイトル画面の演出(場所は玄関。プレイヤーは北の廊下への出入口を向いて立っている) ----
-	// 裸電球: プレイヤーの少し前の頭上に吊るす(天井は 4.5m)。光はガラスの少し下から出す
+	// ---- タイトル画面の演出(場所は玄関。画面に出すのは裸電球とタイトルの文字だけ) ----
+	// 裸電球: プレイヤーのスタート位置の少し前の頭上に吊るす(天井は 4.5m)。光はガラスの少し下から出す
 	// (電球の箱の下の面が強く照らされて、光っているように見える)
 	const DirectX::SimpleMath::Vector3 kBulbCenter(-7.6f, 3.3f, -6.6f);
 	constexpr float kBulbHalfSize = 0.07f;
@@ -53,25 +53,13 @@ namespace
 	const DirectX::SimpleMath::Vector3 kBulbColor(1.0f, 0.70f, 0.40f); // 古い白熱電球の橙色
 	constexpr float kBulbIntensity = 2.4f;
 	constexpr float kBulbRange = 8.0f;
-	// 敵: 廊下の暗がり(出入口の向こう)から、プレイヤーの右前まで kTitleEnemySteps 回に分けて近づく(カメラから見て体に隠れない所)
-	const DirectX::SimpleMath::Vector3 kTitleEnemyStart(-7.6f, 0.0f, -2.4f);
-	const DirectX::SimpleMath::Vector3 kTitleEnemyEnd(-6.9f, 0.0f, -5.4f);
-	constexpr int kTitleEnemySteps = 5;
-	// カメラ: プレイヤーの右後ろの低い所から、出入口の方を見る
-	const DirectX::SimpleMath::Vector3 kTitleEye(-4.6f, 1.15f, -11.0f);
-	const DirectX::SimpleMath::Vector3 kTitleTarget(-7.3f, 1.6f, -4.2f);
-	// 決定を押した後の流れ(秒): 0 で電球が割れる → 真っ暗 → kTitleLightOnAt で懐中電灯が点く
-	// → kTitleCameraBlend 秒かけて肩越しのカメラへ寄り、遊び始める
+	// カメラ: 低い所から電球を見上げる。電球は画面の上の方に来て、その下にタイトルの文字が入る
+	const DirectX::SimpleMath::Vector3 kTitleEye(-7.1f, 1.3f, -9.9f);
+	const DirectX::SimpleMath::Vector3 kTitleTarget(-7.6f, 2.55f, -6.6f);
+	// 決定を押した後の流れ(秒): 0 で電球が割れる → 真っ暗 → kTitleLightOnAt で懐中電灯が点いて遊び始める。
+	// カメラは真っ暗な間に肩越しへ切り替えておくので、切り替わりは見えない
 	constexpr float kTitleBreakFlash = 0.07f;
 	constexpr float kTitleLightOnAt = 1.3f;
-	constexpr float kTitleCameraBlend = 1.6f;
-
-	// 0 から 1 を、始めと終わりがゆっくりになるようにつなぐ
-	float SmoothStep(float x)
-	{
-		x = (std::clamp)(x, 0.0f, 1.0f);
-		return x * x * (3.0f - 2.0f * x);
-	}
 }
 
 // コンストラクタ
@@ -145,7 +133,7 @@ Game::Game()
 			// 3D モデルを読み込めたときは仮の体を出さない。
 			// 三人称カメラが壁よけで体のすぐ近くまで寄ったときも、画面がふさがるので描かない。
 			pose.visible = !(m_PlayerModel != nullptr && m_PlayerModel->IsLoaded()) &&
-				!IsCameraInsidePlayer();
+				!IsPlayerHidden();
 			return pose;
 		},
 		&m_Lighting,
@@ -209,6 +197,8 @@ bool Game::Init()
 	ImGui::StyleColorsDark();
 	// ゲーム画面とデバッグ画面を日本語で表示するため、Windows の日本語フォントを読み込む
 	GameDebugUI::LoadJapaneseFont(16.0f);
+	// タイトル画面の題名は大きく出すので、その字だけを大きなフォントで読み込んでおく
+	m_HUD.SetTitleFont(GameDebugUI::LoadDisplayFont(GameHUD::kTitleName, 256.0f));
 	const bool imguiWin32Initialized = ImGui_ImplWin32_Init(Application::GetWindow());
 	const bool imguiDx12Initialized = ImGui_ImplDX12_Init(
 		Renderer::GetDevice(),
@@ -387,7 +377,6 @@ void Game::EnterTitle()
 		m_Player->SetFlashlightOn(false);
 		m_LastFlashlightOn = false;
 	}
-	PlaceTitleEnemy();
 }
 
 // タイトル画面の 1 フレーム
@@ -406,25 +395,15 @@ void Game::UpdateTitle(bool confirm)
 	else
 	{
 		m_Title.introTime += kDeltaTime;
-		// 真っ暗な中で懐中電灯を点ける。照らした先に、さっきまで近づいていた敵はもういない
-		// (敵はみんな自分のスタート位置に戻り、ここから本当に動き出す)
-		if (!m_Title.lightOn && m_Title.introTime >= kTitleLightOnAt)
+		// 真っ暗な中で懐中電灯を点けて、そのまま遊び始める(ここで初めて主人公が見える)
+		if (m_Title.introTime >= kTitleLightOnAt)
 		{
-			m_Title.lightOn = true;
 			if (m_Player != nullptr)
 			{
 				m_Player->SetFlashlightOn(true);
 				m_LastFlashlightOn = true;
 			}
 			m_Sound.Play(SoundEffects::Id::FlashlightClick, 0.8f);
-			for (Enemy* enemy : m_Enemies)
-			{
-				enemy->Respawn();
-			}
-		}
-		// カメラが肩越しまで寄りきったら、そのまま遊び始める
-		if (m_Title.introTime >= kTitleLightOnAt + kTitleCameraBlend)
-		{
 			m_State = State::Playing;
 			m_PlayTime = 0.0f;
 			m_Title.bulbLevel = 0.0f;
@@ -436,8 +415,7 @@ void Game::UpdateTitle(bool confirm)
 
 // 電球の明滅。
 //   点いている間: ときどき一瞬だけ暗くなる。点くときは何回かチカチカしてから落ち着く
-//   消えている間: 短い瞬き、またはときどき長い暗転。長い暗転のたびに敵が 1 歩近づく
-//   (一番近くまで来たら、次の暗転で廊下の暗がりへ戻り、また近づいてくる)
+//   消えている間: 短い瞬き、またはときどき長い暗転
 void Game::UpdateTitleBulb()
 {
 	TitleScene& title = m_Title;
@@ -480,15 +458,10 @@ void Game::UpdateTitleBulb()
 
 		if (title.bulbTimer <= 0.0f && title.stutter == 0)
 		{
-			// 消える。長い暗転なら、その間に敵が 1 歩近づく
+			// 消える。短い瞬きか、長い暗転
 			title.bulbOn = false;
 			title.longDark = TitleRandom() < 0.5f;
 			title.bulbTimer = title.longDark ? 0.9f + 0.8f * TitleRandom() : 0.08f + 0.18f * TitleRandom();
-			if (title.longDark)
-			{
-				title.enemyStep = (title.enemyStep + 1) % kTitleEnemySteps;
-				PlaceTitleEnemy();
-			}
 		}
 	}
 	else
@@ -507,46 +480,28 @@ void Game::UpdateTitleBulb()
 	}
 }
 
-// 演出に出す敵(1 体目)を、今の歩数の位置に、プレイヤーの方を向けて立たせる。
-// タイトルの間はシーンを更新しないので、敵の AI は動かず、ここで置いた所に立ったまま
-void Game::PlaceTitleEnemy()
-{
-	if (m_Enemies.empty() || m_Player == nullptr)
-	{
-		return;
-	}
-	const float amount = static_cast<float>(m_Title.enemyStep) / static_cast<float>(kTitleEnemySteps - 1);
-	const DirectX::SimpleMath::Vector3 position =
-		DirectX::SimpleMath::Vector3::Lerp(kTitleEnemyStart, kTitleEnemyEnd, amount);
-	const DirectX::SimpleMath::Vector3 toPlayer = m_Player->GetTransform().position - position;
-	Transform& transform = m_Enemies.front()->GetTransform();
-	transform.position = position;
-	transform.rotation = DirectX::SimpleMath::Vector3(0.0f, std::atan2(toPlayer.x, toPlayer.z), 0.0f);
-}
-
-// タイトルのカメラ。決定を押して懐中電灯が点いたら、肩越しのカメラ(UpdateCamera で m_Camera に入れた位置)へ寄せていく
+// タイトルのカメラ。電球が割れて真っ暗になったら、肩越しのカメラ(UpdateCamera で m_Camera に入れた位置)のままにする
 void Game::ApplyTitleCamera()
 {
 	if (!UsesThirdPerson())
 	{
 		return; // デバッグ用のカメラを使っている間は、そちらを優先
 	}
+	if (m_Title.introTime >= kTitleBreakFlash + 0.3f)
+	{
+		return; // 真っ暗な間に切り替えておく
+	}
 	using DirectX::SimpleMath::Vector3;
 	// 手で持ったカメラのように、ほんの少しだけ揺らす
 	const float t = m_Title.time;
-	Vector3 eye = kTitleEye + Vector3(std::sin(t * 0.53f) * 0.04f, std::sin(t * 0.71f) * 0.025f, 0.0f);
-	Vector3 target = kTitleTarget;
+	const Vector3 eye = kTitleEye + Vector3(std::sin(t * 0.53f) * 0.04f, std::sin(t * 0.71f) * 0.025f, 0.0f);
+	m_Camera.SetPose(eye, kTitleTarget);
+}
 
-	const float blend = m_Title.introTime < 0.0f ? 0.0f :
-		SmoothStep((m_Title.introTime - kTitleLightOnAt) / kTitleCameraBlend);
-	if (blend > 0.0f)
-	{
-		const Vector3 shoulderEye = m_Camera.GetPosition();
-		const Vector3 shoulderTarget = shoulderEye + m_Camera.GetForward() * 6.0f;
-		eye = Vector3::Lerp(eye, shoulderEye, blend);
-		target = Vector3::Lerp(target, shoulderTarget, blend);
-	}
-	m_Camera.SetPose(eye, target);
+// タイトル画面の間は主人公を描かない(電球と文字だけを見せる)。カメラが体のすぐ近くにあるときも描かない
+bool Game::IsPlayerHidden() const
+{
+	return m_State == State::Title || IsCameraInsidePlayer();
 }
 
 // 0 から 1 の乱数(xorshift。明滅のばらつきに使うだけなので簡単なもの)
@@ -963,7 +918,7 @@ void Game::UpdatePlayerModel()
 	m_PlayerAnimator.ApplyArm(*m_PlayerModel, *m_Player, caught, kDeltaTime);
 	m_PlayerAnimator.DetectFootsteps(*m_PlayerModel, caught, kDeltaTime);
 
-	const bool visible = !IsCameraInsidePlayer();
+	const bool visible = !IsPlayerHidden();
 	m_PlayerModel->SetVisible(visible);
 
 	// 3. 手に持つ小物を、手の座標(モデル空間)× モデルのワールド行列 の位置に置く

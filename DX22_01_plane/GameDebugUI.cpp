@@ -117,6 +117,42 @@ bool GameDebugUI::LoadJapaneseFont(float size)
 	return false;
 }
 
+ImFont* GameDebugUI::LoadDisplayFont(const char* text, float size)
+{
+	char windowsDirectory[MAX_PATH] = {};
+	if (GetWindowsDirectoryA(windowsDirectory, MAX_PATH) == 0)
+	{
+		return nullptr;
+	}
+
+	// 読み込む字の範囲。ImGui は文字の画像を作るとき(最初のフレーム)までこの配列を読むので、
+	// 関数を抜けても消えないように static で持つ
+	static ImVector<ImWchar> ranges;
+	ranges.clear();
+	ImFontGlyphRangesBuilder builder;
+	builder.AddText(text);
+	builder.BuildRanges(&ranges);
+
+	// 游明朝(太め → 普通)→ MS 明朝 → ゴシック体の順に探す。ホラーの題名なので明朝体を優先する
+	const char* candidates[] = { "yumindb.ttf", "yumin.ttf", "msmincho.ttc", "meiryo.ttc", "YuGothM.ttc", "msgothic.ttc" };
+	ImGuiIO& io = ImGui::GetIO();
+	for (const char* fileName : candidates)
+	{
+		const std::string path = std::string(windowsDirectory) + "\\Fonts\\" + fileName;
+		if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+		{
+			continue;
+		}
+		ImFontConfig config;
+		config.FontNo = 0;
+		if (ImFont* font = io.Fonts->AddFontFromFileTTF(path.c_str(), size, &config, ranges.Data))
+		{
+			return font;
+		}
+	}
+	return nullptr;
+}
+
 // =============================================================================
 // 「デバッグ」ウィンドウ(1 つだけ)と、その中のタブ
 //

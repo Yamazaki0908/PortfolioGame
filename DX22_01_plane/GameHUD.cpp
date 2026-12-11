@@ -93,13 +93,28 @@ void GameHUD::DrawTitle(float light, float visibility, float time) const
 	ImGui::Begin("##Title", nullptr, (kOverlayFlags & ~ImGuiWindowFlags_AlwaysAutoResize) |
 		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
 
-	// 題名: 電球が消えていても、かすかに輪郭だけ残す
+	// 題名: 画面の上半分(下がった電球より上)に、画面の高さの kTitleHeight くらいの大きさで。
+	// 電球が消えていても、かすかに輪郭だけ残す
 	const float headingAlpha = (0.08f + 0.92f * (std::min)(1.0f, light)) * visibility;
-	ImGui::SetCursorPosY(io.DisplaySize.y * 0.12f);
-	ImGui::SetWindowFontScale(3.2f);
+	ImGui::SetCursorPosY(io.DisplaySize.y * 0.15f);
+	if (m_TitleFont != nullptr)
+	{
+		// 専用のフォント(大きく読み込んである)を、画面の大きさに合わせて少しだけ縮めて使う
+		ImGui::PushFont(m_TitleFont);
+		ImGui::SetWindowFontScale(io.DisplaySize.y * kTitleHeight / m_TitleFont->FontSize);
+	}
+	else
+	{
+		// 専用のフォントがないとき: 普段のフォントを拡大する(少しぼやける)
+		ImGui::SetWindowFontScale(io.DisplaySize.y * kTitleHeight / ImGui::GetFontSize());
+	}
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.86f, 0.80f, 0.70f, headingAlpha));
-	CenteredText("PortfolioGame");
+	CenteredText(kTitleName);
 	ImGui::PopStyleColor();
+	if (m_TitleFont != nullptr)
+	{
+		ImGui::PopFont();
+	}
 
 	// 案内: 画面の下の方に、ゆっくり明滅させる
 	const float pulse = 0.55f + 0.45f * std::sin(time * 2.4f);
