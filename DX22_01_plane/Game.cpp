@@ -433,7 +433,7 @@ void Game::UpdateTitle(bool confirm)
 		if (confirm)
 		{
 			m_Title.introTime = 0.0f;
-			m_Sound.Play(SoundEffects::Id::BulbBreak, 0.9f);
+			m_Sound.Play(SoundEffects::Id::LanternBreak, 0.9f);
 			KickBulb(1.2f); // 割れた勢いで大きく揺れる(真っ暗なので見えるのは割れた瞬間の光だけ)
 		}
 	}
@@ -507,6 +507,11 @@ void Game::UpdateTitleBulb()
 			title.bulbOn = false;
 			title.longDark = TitleRandom() < 0.5f;
 			title.bulbTimer = title.longDark ? 0.9f + 0.8f * TitleRandom() : 0.08f + 0.18f * TitleRandom();
+			if (title.longDark)
+			{
+				// 長い暗転の始まり: 火が苦しそうにはためいて、フッと消える
+				m_Sound.PlayVaried(SoundEffects::Id::LanternGutter, 0.4f, 0.05f);
+			}
 		}
 	}
 	else
@@ -514,16 +519,16 @@ void Game::UpdateTitleBulb()
 		title.bulbLevel = 0.0f;
 		if (title.bulbTimer <= 0.0f)
 		{
-			// 点く。長い暗転の後はチカチカしてから点き、ジジッと鳴る
+			// 点く。長い暗転の後はチカチカしてから火が戻り、ボッと燃え上がる(短い瞬きの後は小さく)
 			title.bulbOn = true;
 			title.bulbTimer = 1.6f + 2.6f * TitleRandom();
 			title.stutter = title.longDark ? 2 + 2 * static_cast<int>(TitleRandom() * 2.0f) : 0;
 			title.stutterTimer = 0.05f;
 			title.dip = 0.0f;
-			m_Sound.PlayVaried(SoundEffects::Id::BulbBuzz, title.longDark ? 0.45f : 0.25f, 0.05f);
+			m_Sound.PlayVaried(SoundEffects::Id::LanternFlare, title.longDark ? 0.5f : 0.2f, 0.05f);
 			if (title.longDark)
 			{
-				// 長い暗転の間に、暗闇で何かが電球に触れていった(点いたとき大きく揺れている)
+				// 長い暗転の間に、暗闇で何かがランタンに触れていった(点いたとき大きく揺れている)
 				KickBulb(0.6f + 0.4f * TitleRandom());
 			}
 		}
