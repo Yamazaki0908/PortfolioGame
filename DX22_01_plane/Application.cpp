@@ -118,6 +118,10 @@ bool Application::InitApp()
         return false;
     }
 
+    // タイトルバーには作品名を出す。プロジェクトは MultiByte 設定なので、日本語は Unicode 版の関数で渡す
+    // (CreateWindowEx に渡すと、UTF-8 の文字列がシステムの文字コードとして読まれて文字化けする)
+    SetWindowTextW(m_hWnd, L"灯ノ館");
+
     // ウィンドウを表示
     ShowWindow(m_hWnd, SW_SHOWNORMAL);
 

@@ -92,6 +92,6 @@ bool UseDataDirectory()
 		L"シェーダーと素材のフォルダ(shader / assets)が見つかりませんでした。\n\n"
 		L"exe と同じフォルダか、その親フォルダに shader と assets を置いてください。\n\n"
 		L"exe の場所: " + exePath.wstring();
-	MessageBoxW(nullptr, message.c_str(), L"PortfolioGame", MB_OK | MB_ICONERROR);
+	MessageBoxW(nullptr, message.c_str(), L"灯ノ館", MB_OK | MB_ICONERROR);
 	return false;
 }
