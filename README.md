@@ -123,6 +123,9 @@ C:\assimp\6.0.2\bin
 - Assimp: Assimp チーム(BSD ライセンス)
 - プレイヤーの 3D モデルとアニメーション: Adobe Mixamo(リポジトリには含めていない)
 - 拳銃のモデル: "Minebea P9 (Japanese licence P220)" by 8sianDude(Sketchfab、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))。テクスチャを縮小し、一部のメッシュだけを使用。リポジトリには含めていない
+- ランタンのモデル: "Brass Diya Lantern" by Bhargav Kubal([Poly Haven](https://polyhaven.com/a/brass_diya_lantern)、CC0)。リポジトリには含めていない
+- シャンデリアのモデル: "Chandelier 03"([Poly Haven](https://polyhaven.com/)、CC0)。リポジトリには含めていない
+- 床・壁・木のテクスチャ(`assets/texture/stage/`): [Poly Haven](https://polyhaven.com/)(CC0)。1024×1024 に縮小して使用
 
 ## ライセンス
 
