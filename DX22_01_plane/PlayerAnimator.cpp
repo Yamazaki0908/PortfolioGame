@@ -162,7 +162,7 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 	m_Legs[0] = { skeleton.FindNode("mixamorig:LeftUpLeg"), skeleton.FindNode("mixamorig:LeftLeg"), m_FootNodes[0] };
 	m_Legs[1] = { skeleton.FindNode("mixamorig:RightUpLeg"), skeleton.FindNode("mixamorig:RightLeg"), m_FootNodes[1] };
 
-	// 体に付ける小物(ホルスターの銃・腰のライト)の基準: 立ち姿(Idle の最初)での胸と腰の行列
+	// 体に付ける小物(ホルスターの銃・腰のライト)の基準: 立ち姿(Idle の最初)での胸・腰・右の太ももの行列
 	if (const AnimationClip* idle = model.GetClip(m_Idle))
 	{
 		Pose pose;
@@ -172,6 +172,7 @@ void PlayerAnimator::Load(SkinnedModel& model, const std::string& folder)
 		skeleton.ComputeGlobals(pose, globals);
 		if (m_ChestNode >= 0) { m_ChestReference = globals[m_ChestNode]; }
 		if (m_HipsNode >= 0) { m_HipsReference = globals[m_HipsNode]; }
+		if (m_Legs[1].upper >= 0) { m_ThighReference = globals[m_Legs[1].upper]; }
 	}
 
 	// 握る形のお手本(銃を握って構えているアニメーション)
@@ -528,8 +529,15 @@ bool PlayerAnimator::ApplySwap(SkinnedModel& model, const Player& player, const 
 		key.pole = Vector3::Lerp(a.pole, b.pole, t);
 		return key;
 	};
+	// 抜き出した所: ホルスターの手を、銃口の反対(真上)へ swapDrawPull だけ引き上げたもの
+	Key pulled = holster;
+	{
+		Vector3 muzzle = Vector3::TransformNormal(Vector3(0.0f, 0.0f, 1.0f), m_HolsterFrame);
+		muzzle.Normalize();
+		pulled.position -= muzzle * set.swapDrawPull;
+	}
 	Key want;
-	float bulge = 0.0f;
+	Vector3 bulge = Vector3::Zero; // キャラクターから見た向き(cm)
 	if (s < lightAt)
 	{
 		want = mix(light, clip, EaseBetween(s, 0.0f, lightAt));
@@ -542,22 +550,31 @@ bool PlayerAnimator::ApplySwap(SkinnedModel& model, const Player& player, const 
 	}
 	else
 	{
-		const float t = EaseBetween(s, gunAt, 1.0f);
-		want = mix(holster, gun, t);
-		bulge = 4.0f * t * (1.0f - t) * set.swapDrawBulge;
-		// 向きは、途中で銃口を下へ向けた形を通る(後ろ → 下 → 構え。体の横を払わない)
-		Matrix handInItem = gunInHand.Invert();
-		handInItem.Translation(Vector3::Zero);
-		Quaternion middle;
+		// まず真上へ引き抜き(向きはホルスターのまま)、それから銃口を前へ起こしながら構えへ運ぶ
+		const float pullEnd = gunAt + (1.0f - gunAt) * std::clamp(set.swapDrawPullShare, 0.05f, 0.9f);
+		if (s < pullEnd)
 		{
-			Vector3 scale, position;
-			Matrix(handInItem * ItemRotation(set.swapDrawMidAim, set.swapDrawMidUp)).Decompose(scale, middle, position);
+			want = mix(holster, pulled, EaseBetween(s, gunAt, pullEnd));
 		}
-		want.rotation = t < 0.5f
-			? Quaternion::Slerp(holster.rotation, middle, t * 2.0f)
-			: Quaternion::Slerp(middle, gun.rotation, t * 2.0f - 1.0f);
+		else
+		{
+			const float t = EaseBetween(s, pullEnd, 1.0f);
+			want = mix(pulled, gun, t);
+			bulge = 4.0f * t * (1.0f - t) * set.swapDrawBulge;
+			// 向きは、途中で銃口を前下がりにした形を通る(下 → 前下がり → 構え。銃口で体や脚を払わない)
+			Matrix handInItem = gunInHand.Invert();
+			handInItem.Translation(Vector3::Zero);
+			Quaternion middle;
+			{
+				Vector3 scale, position;
+				Matrix(handInItem * ItemRotation(set.swapDrawMidAim, set.swapDrawMidUp)).Decompose(scale, middle, position);
+			}
+			want.rotation = t < 0.5f
+				? Quaternion::Slerp(holster.rotation, middle, t * 2.0f)
+				: Quaternion::Slerp(middle, gun.rotation, t * 2.0f - 1.0f);
+		}
 	}
-	want.position += m_ModelForward * bulge;
+	want.position += ToModel(bulge);
 
 	// ---- 右腕の IK と手首の向き、指は握る形 ----
 	model.ApplyTwoBoneIK(m_Shoulder, m_Elbow, m_Hand, want.position, want.pole);
@@ -1936,8 +1953,8 @@ void PlayerAnimator::ApplyArm(SkinnedModel& model, const Player& player, bool ca
 			(m_LookPitch - spinePitch) * m_Settings.aimHeadShare);
 	}
 
-	// ---- 体に付けた小物の置き場所(背骨を動かし終えてから。腕の IK では胸と腰は動かない)----
-	m_HolsterFrame = SocketFrame(model, m_ChestNode, m_ChestReference,
+	// ---- 体に付けた小物の置き場所(背骨を動かし終えてから。腕の IK では腰と脚は動かない)----
+	m_HolsterFrame = SocketFrame(model, m_Legs[1].upper, m_ThighReference,
 		m_Settings.holsterOffset, m_Settings.holsterAim, m_Settings.holsterUp);
 	m_ClipFrame = SocketFrame(model, m_HipsNode, m_HipsReference,
 		m_Settings.lightClipOffset, m_Settings.lightClipAim, m_Settings.lightClipUp);

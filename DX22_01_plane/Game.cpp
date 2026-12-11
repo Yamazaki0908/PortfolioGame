@@ -7,6 +7,7 @@
 #include "SkinnedModel.h"
 #include "StaticModel.h"
 #include "FlashlightProp.h"
+#include "HolsterProp.h"
 #include "input.h"
 #include "imgui.h"
 #include "imgui_impl_dx12.h"
@@ -73,6 +74,7 @@ Game::Game()
 		(*magazine)->SetVisible(false);
 	}
 	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
+	m_HolsterProp = m_Scene.AddObject<HolsterProp>(&m_Lighting);
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
@@ -650,6 +652,7 @@ void Game::UpdatePlayerModel()
 	{
 		// モデルがないとき(仮の体で表示しているとき)は、手に持つ小物も出さない
 		if (m_FlashlightProp != nullptr) { m_FlashlightProp->SetVisible(false); }
+		if (m_HolsterProp != nullptr) { m_HolsterProp->SetVisible(false); }
 		if (m_GunProp != nullptr) { m_GunProp->SetVisible(false); }
 		if (m_MagazineProp != nullptr) { m_MagazineProp->SetVisible(false); }
 		return;
@@ -730,7 +733,7 @@ void Game::UpdatePlayerModel()
 	const DirectX::SimpleMath::Matrix itemWorld =
 		m_PlayerAnimator.GetItemFrame() * m_PlayerModel->GetModelWorldMatrix();
 	m_ItemWorld = itemWorld;
-	// 銃とライトは、手に持っていない方も体に付けて見せる(銃は左脇のホルスター、ライトは右の腰)
+	// 銃とライトは、手に持っていない方も体に付けて見せる(銃は右太もものホルスター、ライトは右の腰)
 	const DirectX::SimpleMath::Matrix& modelWorld = m_PlayerModel->GetModelWorldMatrix();
 	if (m_FlashlightProp != nullptr)
 	{
@@ -744,6 +747,11 @@ void Game::UpdatePlayerModel()
 	{
 		m_GunProp->SetWorldMatrixOverride(m_GunLocal * m_PlayerAnimator.GetGunFrame() * modelWorld);
 		m_GunProp->SetVisible(visible);
+	}
+	if (m_HolsterProp != nullptr)
+	{
+		m_HolsterProp->SetWorld(m_PlayerAnimator.GetHolsterFrame() * modelWorld); // ホルスターの形は「しまった銃の座標」で作ってある
+		m_HolsterProp->SetVisible(visible);
 	}
 	UpdateMagazines(modelWorld, visible, true);
 }

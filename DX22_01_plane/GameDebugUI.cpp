@@ -718,7 +718,7 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 				player.IsAiming() ? u8"構えている" : u8"なし");
 		}
 
-		// 持ち替え(Q)の動き: ライトを右の腰へ → 左脇のホルスターから銃を抜く(銃 → ライトはその逆)。
+		// 持ち替え(Q)の動き: ライトを右の腰へ → 右太もものホルスターから銃を抜く(銃 → ライトはその逆)。
 		// 時刻は「ライト → 銃」の向きの持ち替えの進み(0 = ライト、1 = 銃)
 		if (ImGui::CollapsingHeader(u8"持ち替えの動き###Swap"))
 		{
@@ -731,18 +731,20 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"銃をホルスターから抜く時刻", &settings.swapGunAt, 0.3f, 0.9f);
 			ImGui::SliderFloat(u8"左手を添え始める時刻", &animation.swapSupportStart, 0.5f, 1.0f);
 			ImGui::SliderFloat(u8"銃をホルスターから手へ移す長さ", &animation.swapDrawSlide, 0.0f, 0.3f);
-			ImGui::DragFloat3(u8"胸から見たホルスターの位置(右・上・前)", &animation.holsterOffset.x, 0.5f, -40.0f, 40.0f);
+			ImGui::DragFloat3(u8"右の太ももから見たホルスターの位置(右・上・前)", &animation.holsterOffset.x, 0.5f, -40.0f, 40.0f);
 			ImGui::DragFloat3(u8"ホルスターの銃口の向き", &animation.holsterAim.x, 0.02f, -1.0f, 1.0f);
 			ImGui::DragFloat3(u8"ホルスターの銃の上の向き", &animation.holsterUp.x, 0.02f, -1.0f, 1.0f);
 			ImGui::DragFloat3(u8"腰から見たライトの位置(右・上・前)", &animation.lightClipOffset.x, 0.5f, -40.0f, 40.0f);
 			ImGui::DragFloat3(u8"腰のライトのレンズの向き", &animation.lightClipAim.x, 0.02f, -1.0f, 1.0f);
 			ImGui::DragFloat3(u8"腰のライトの上の向き", &animation.lightClipUp.x, 0.02f, -1.0f, 1.0f);
 			ImGui::DragFloat3(u8"腰へ手を下ろすときの右ひじの向き", &animation.swapClipPole.x, 0.05f, -2.0f, 2.0f);
-			ImGui::DragFloat3(u8"脇へ手を伸ばすときの右ひじの向き", &animation.swapHolsterPole.x, 0.05f, -2.0f, 2.0f);
-			ImGui::SliderFloat(u8"腰 → 脇で体の前へふくらませる(cm)", &animation.swapReachBulge, 0.0f, 40.0f);
-			ImGui::SliderFloat(u8"脇 → 構えで体の前へふくらませる(cm)", &animation.swapDrawBulge, 0.0f, 40.0f);
-			ImGui::DragFloat3(u8"抜き出す途中の銃口の向き", &animation.swapDrawMidAim.x, 0.02f, -1.0f, 1.0f);
-			ImGui::DragFloat3(u8"抜き出す途中の銃の上の向き", &animation.swapDrawMidUp.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"太ももへ手を下ろすときの右ひじの向き", &animation.swapHolsterPole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::DragFloat3(u8"腰 → 太ももでふくらませる(右・上・前 cm)", &animation.swapReachBulge.x, 0.5f, -30.0f, 30.0f);
+			ImGui::DragFloat3(u8"抜いた銃を構えへ運ぶときふくらませる(右・上・前 cm)", &animation.swapDrawBulge.x, 0.5f, -30.0f, 30.0f);
+			ImGui::SliderFloat(u8"ホルスターから真上へ引き抜く長さ(cm)", &animation.swapDrawPull, 0.0f, 30.0f);
+			ImGui::SliderFloat(u8"引き抜きに使う割合", &animation.swapDrawPullShare, 0.05f, 0.9f);
+			ImGui::DragFloat3(u8"構えへ運ぶ途中の銃口の向き", &animation.swapDrawMidAim.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"構えへ運ぶ途中の銃の上の向き", &animation.swapDrawMidUp.x, 0.02f, -1.0f, 1.0f);
 		}
 
 		// 歩き・走りの姿勢(アニメーションの上から背骨を傾ける)

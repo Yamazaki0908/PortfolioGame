@@ -22,6 +22,7 @@ class Player;
 class SkinnedModel;
 class StaticModel;
 class FlashlightProp;
+class HolsterProp;
 
 class Game
 {
@@ -102,6 +103,7 @@ private:
 	StaticModel* m_MagazineProp = nullptr;        // 拳銃のマガジン(リロードで抜いて、左手で差す)
 	StaticModel* m_DroppedMagazineProp = nullptr; // リロードで落とした古いマガジン
 	FlashlightProp* m_FlashlightProp = nullptr;
+	HolsterProp* m_HolsterProp = nullptr; // 右太もものレッグホルスター(銃をしまう所)
 
 	// 拳銃: 弾の数・撃つ間隔・リロード・狙いの絞り。弾がどこに当たるかは Game が調べる(UpdateGun)
 	Gun m_Gun;
