@@ -37,7 +37,7 @@ public:
 
 	// ---- 点の光 ----
 	// シェーダーの POINT_LIGHT_COUNT と同じ数。0 番は一瞬だけ光る光、残りがステージに置いた明かり
-	static constexpr int kMaxPointLights = 8;
+	static constexpr int kMaxPointLights = 12;
 	static constexpr int kMaxRoomLights = kMaxPointLights - 1;
 
 	// 一瞬だけ光る点の光(銃口の光)。

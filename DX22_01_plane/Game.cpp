@@ -148,7 +148,7 @@ Game::Game()
 			DirectX::SimpleMath::Color(2.8f, 2.6f, 2.3f, 1.0f), &m_Lighting, nullptr);
 	}
 
-	// ステージに置いた明かり(廊下のランタン 2 つと、出口ホールのシャンデリア)。大きさと位置は Init の Setup で決める
+	// ステージに置いた明かり(廊下・倉庫・食堂・礼拝堂のランタンと、出口ホールのシャンデリア)。大きさと位置は Init の Setup で決める
 	m_StageLights.Build(m_Scene, &m_Lighting);
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。

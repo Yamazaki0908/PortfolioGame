@@ -25,7 +25,7 @@ public:
 	struct Settings
 	{
 		bool enabled = true;
-		float lanternIntensity = 1.2f;    // ランタンの明るさ
+		float lanternIntensity = 1.4f;    // ランタンの明るさ
 		float lanternRange = 6.0f;        // ランタンの光が届く距離(m)
 		float chandelierIntensity = 1.5f; // シャンデリアの明るさ
 		float chandelierRange = 9.0f;     // シャンデリアの光が届く距離(m)

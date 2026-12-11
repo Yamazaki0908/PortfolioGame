@@ -279,7 +279,7 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 		// 多いほどなめらかで重い
 		ImGui::SliderInt(u8"歩数", &settings.steps, 4, 128);
 
-		// 廊下のランタンと出口ホールのシャンデリア。明かりの下は敵からも見つかりやすくなる
+		// 廊下・倉庫・食堂・礼拝堂のランタンと、出口ホールのシャンデリア。明かりの下は敵からも見つかりやすくなる
 		ImGui::SeparatorText(u8"ステージの明かり");
 		ImGui::Checkbox(u8"明かりを点ける", &lamps.enabled);
 		ImGui::SliderFloat(u8"ランタンの明るさ", &lamps.lanternIntensity, 0.0f, 4.0f);

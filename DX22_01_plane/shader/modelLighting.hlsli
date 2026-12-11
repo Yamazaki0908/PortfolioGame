@@ -1,6 +1,6 @@
 // 点の光の数。SceneLighting::kMaxPointLights と同じにすること。
 // 0 番は一瞬だけ光るもの(銃口の光・タイトルのランタン)、1 番から後ろはステージに置いた明かり
-#define POINT_LIGHT_COUNT 8
+#define POINT_LIGHT_COUNT 12
 
 cbuffer LightBuffer : register(b0)
 {

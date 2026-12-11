@@ -51,17 +51,34 @@ namespace
 	};
 	const Vector3 kHallwayMin(-12.0f, -1.0f, -4.0f);
 	const Vector3 kHallwayMax(26.0f, 5.0f, 0.0f);
+	// 明るい部屋と暗い部屋が交互に来るようにする。玄関(タイトルのランタンが割れる)・書斎・寝室・台所は
+	// 懐中電灯だけの暗い部屋として残す
 	const FixtureDesc kFixtures[] =
 	{
+		// ---- 廊下: 3 つを間をあけて吊るし、明かりの間は暗いままにする ----
 		// 玄関の出入口を出てすぐ。真っ暗な玄関から、出入口の向こうに明かりが見える
 		{ u8"廊下(西)のランタン", StageLights::Kind::Lantern, StageLights::Mood::Steady,
 			Vector3(-8.0f, 3.4f, -2.0f), 0.9f, kHallwayMin, kHallwayMax },
+		// 倉庫と出口ホールの出入口の間
+		{ u8"廊下(中)のランタン", StageLights::Kind::Lantern, StageLights::Mood::Steady,
+			Vector3(7.5f, 3.4f, -2.0f), 0.9f, kHallwayMin, kHallwayMax },
 		// 礼拝堂の扉の前。消えかけていて、ときどき真っ暗になる
 		{ u8"廊下(東)のランタン", StageLights::Kind::Lantern, StageLights::Mood::Dying,
 			Vector3(21.0f, 3.4f, -2.0f), 0.9f, kHallwayMin, kHallwayMax },
+
 		// 出口ホールの真ん中(2 本の柱の間)。脱出の扉がある部屋だけ、少し広く照らす
 		{ u8"出口ホールのシャンデリア", StageLights::Kind::Chandelier, StageLights::Mood::Faulty,
 			Vector3(6.0f, 3.9f, 5.0f), 1.1f, Vector3(0.0f, -1.0f, 0.0f), Vector3(12.0f, 5.0f, 10.0f) },
+
+		// 倉庫の西側、2 つの棚の間の通路。奥の小部屋(鍵がある)までは届かないようにしてある
+		{ u8"倉庫のランタン", StageLights::Kind::Lantern, StageLights::Mood::Steady,
+			Vector3(3.0f, 3.4f, -8.5f), 0.9f, Vector3(-2.0f, -1.0f, -12.0f), Vector3(12.0f, 5.0f, -4.0f) },
+		// 食堂の長いテーブルの真上
+		{ u8"食堂のランタン", StageLights::Kind::Lantern, StageLights::Mood::Steady,
+			Vector3(16.0f, 3.4f, -9.1f), 0.9f, Vector3(12.0f, -1.0f, -12.0f), Vector3(20.0f, 5.0f, -4.0f) },
+		// 礼拝堂の祭壇の手前。出口の鍵を取りに行くと、守っている敵から丸見えになる
+		{ u8"礼拝堂のランタン", StageLights::Kind::Lantern, StageLights::Mood::Steady,
+			Vector3(22.5f, 3.4f, 8.0f), 0.9f, Vector3(19.0f, -1.0f, 0.0f), Vector3(26.0f, 5.0f, 10.0f) },
 	};
 	static_assert(sizeof(kFixtures) / sizeof(kFixtures[0]) <= SceneLighting::kMaxRoomLights,
 		"Too many stage lights for SceneLighting");
