@@ -49,7 +49,7 @@ public:
 	void DrawTitle(float light, float visibility, float time) const;
 
 	// タイトル画面に大きく出す題名(UTF-8)。題名用のフォントはこの字だけを読み込む
-	static constexpr const char* kTitleName = u8"タイトル未定";
+	static constexpr const char* kTitleName = u8"灯ノ館";
 	// 題名の文字の高さ(画面の高さに対する割合)
 	static constexpr float kTitleHeight = 0.16f;
 	// 題名用の大きなフォント(GameDebugUI::LoadDisplayFont で読み込んだもの。nullptr なら普段のフォントを拡大)
