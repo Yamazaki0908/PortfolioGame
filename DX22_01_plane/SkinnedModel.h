@@ -87,6 +87,8 @@ public:
 	// ノードを、その位置を中心にモデル空間で rotation だけ回す(先の骨も一緒に回る)。
 	// 骨の行列もすぐ計算し直すので、続けて別の骨を回してよい
 	void RotateNodeInModel(int node, const DirectX::SimpleMath::Quaternion& rotation);
+	// ノードをモデル空間で offset だけ動かす(先の骨も一緒に動く)。骨の行列もすぐ計算し直す
+	void MoveNodeInModel(int node, const DirectX::SimpleMath::Vector3& offset);
 	// ポーズを書き換えた後に、骨の行列(GetNodeGlobal とスキン行列)を計算し直す
 	void RefreshBones();
 

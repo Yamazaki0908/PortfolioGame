@@ -7,6 +7,7 @@
 #include "SkinnedModel.h"
 #include "StaticModel.h"
 #include "FlashlightProp.h"
+#include "HolsterProp.h"
 #include "input.h"
 #include "imgui.h"
 #include "imgui_impl_dx12.h"
@@ -61,9 +62,19 @@ Game::Game()
 	// 手に持つ小物(拳銃・懐中電灯)。位置は UpdatePlayerModel で手の骨に合わせる
 	m_GunProp = m_Scene.AddObject<StaticModel>(kGunModelPath, &m_Lighting);
 	m_GunProp->SetNodeFilter("empty_mag"); // 銃本体と差し込まれたマガジンだけ(展示用のマガジンは使わない)
+	m_GunProp->SetMaterialFilter("p220_mag", false); // マガジンはリロードで動かすので、別に描く
 	m_GunProp->SetTextureOverride("p220", std::string(kGunTextureFolder) + "minebea_p9_BaseColor.png");
-	m_GunProp->SetTextureOverride("p220_mag", std::string(kGunTextureFolder) + "minebea_p9_mag_BaseColor.png");
+	// マガジン(手・銃の中)と、リロードで落としたマガジン。どちらも同じモデルのマガジンの部品だけを使う
+	for (StaticModel** magazine : { &m_MagazineProp, &m_DroppedMagazineProp })
+	{
+		*magazine = m_Scene.AddObject<StaticModel>(kGunModelPath, &m_Lighting);
+		(*magazine)->SetNodeFilter("empty_mag");
+		(*magazine)->SetMaterialFilter("p220_mag", true);
+		(*magazine)->SetTextureOverride("p220_mag", std::string(kGunTextureFolder) + "minebea_p9_mag_BaseColor.png");
+		(*magazine)->SetVisible(false);
+	}
 	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
+	m_HolsterProp = m_Scene.AddObject<HolsterProp>(&m_Lighting);
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
 	// プレイヤーより後に追加するので、Update ではプレイヤーが動いた後の位置を見る。
@@ -294,10 +305,12 @@ void Game::StartGame()
 	m_Gun.Reset();
 	m_LastShotAge = 999.0f;
 	m_ReloadSoundStage = 2;
+	m_DroppedMagazineActive = false;
+	if (m_DroppedMagazineProp != nullptr) { m_DroppedMagazineProp->SetVisible(false); }
 	m_StepDistance = 0.0f;
 	if (m_Player != nullptr)
 	{
-		m_LastEquipment = static_cast<int>(m_Player->GetEquipment());
+		m_LastEquipment = m_Player->IsGunInHand() ? 1 : 0;
 		m_LastFlashlightOn = m_Player->IsFlashlightOn();
 	}
 	m_Keys = 0;
@@ -360,6 +373,7 @@ void Game::UpdatePlaying()
 	m_Player->SetInputEnabled(inputEnabled);
 	// デバッグ画面でマウスカーソルを出している間は、右クリックで構えない(ImGui を触るため)
 	m_Player->SetAimAllowed(!(m_ShowDebug && m_CursorFree));
+	m_Player->SetSwapAllowed(!m_Gun.IsReloading()); // リロードの途中は持ち替えない
 
 	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 9 のキー、またはステージウィンドウのボタン
 	if (m_ShowDebug && inputEnabled)
@@ -638,7 +652,9 @@ void Game::UpdatePlayerModel()
 	{
 		// モデルがないとき(仮の体で表示しているとき)は、手に持つ小物も出さない
 		if (m_FlashlightProp != nullptr) { m_FlashlightProp->SetVisible(false); }
+		if (m_HolsterProp != nullptr) { m_HolsterProp->SetVisible(false); }
 		if (m_GunProp != nullptr) { m_GunProp->SetVisible(false); }
+		if (m_MagazineProp != nullptr) { m_MagazineProp->SetVisible(false); }
 		return;
 	}
 
@@ -704,6 +720,7 @@ void Game::UpdatePlayerModel()
 
 	// 1. 動きの状態から体全体のアニメーションを選び(捕まったら倒れる)、時間を進めて骨を動かす
 	// 2. 持っているものに合わせて、右腕を IK で動かす
+	m_PlayerAnimator.SetReload(m_Gun.IsReloading(), m_Gun.GetReloadProgress(), m_ReloadFromEmpty);
 	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, caught);
 	m_PlayerModel->UpdateAnimation(kDeltaTime);
 	m_PlayerAnimator.ApplyArm(*m_PlayerModel, *m_Player, caught, kDeltaTime);
@@ -716,20 +733,103 @@ void Game::UpdatePlayerModel()
 	const DirectX::SimpleMath::Matrix itemWorld =
 		m_PlayerAnimator.GetItemFrame() * m_PlayerModel->GetModelWorldMatrix();
 	m_ItemWorld = itemWorld;
-	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	// 銃とライトは、手に持っていない方も体に付けて見せる(銃は右太もものホルスター、ライトは右の腰)
+	const DirectX::SimpleMath::Matrix& modelWorld = m_PlayerModel->GetModelWorldMatrix();
 	if (m_FlashlightProp != nullptr)
 	{
-		m_FlashlightProp->SetWorld(itemWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
+		m_FlashlightProp->SetWorld(m_PlayerAnimator.GetLightFrame() * modelWorld); // 懐中電灯はセンチメートルで作ってあるので、そのまま
 		m_FlashlightProp->SetLightOn(m_Player->IsFlashlightOn());
-		m_FlashlightProp->SetVisible(visible && !holdingGun);
+		m_FlashlightProp->SetVisible(visible);
 		// 敵の判定(光が見えるか)も、手に持ったライトのレンズと光の向きを使う
 		m_Player->SetHeldLight(m_FlashlightProp->GetLensPosition(), m_FlashlightProp->GetBeamDirection());
 	}
 	if (m_GunProp != nullptr && m_GunProp->IsLoaded())
 	{
-		m_GunProp->SetWorldMatrixOverride(m_GunLocal * itemWorld);
-		m_GunProp->SetVisible(visible && holdingGun);
+		m_GunProp->SetWorldMatrixOverride(m_GunLocal * m_PlayerAnimator.GetGunFrame() * modelWorld);
+		m_GunProp->SetVisible(visible);
 	}
+	if (m_HolsterProp != nullptr)
+	{
+		m_HolsterProp->SetWorld(m_PlayerAnimator.GetHolsterFrame() * modelWorld); // ホルスターの形は「しまった銃の座標」で作ってある
+		m_HolsterProp->SetVisible(visible);
+	}
+	UpdateMagazines(modelWorld, visible, true);
+}
+
+void Game::UpdateMagazines(const DirectX::SimpleMath::Matrix& modelWorld, bool visible, bool holdingGun)
+{
+	using DirectX::SimpleMath::Matrix;
+	using DirectX::SimpleMath::Vector3;
+	// ---- 手・銃の中のマガジン: 小物の座標(PlayerAnimator が決める)に置く ----
+	if (m_MagazineProp != nullptr && m_MagazineProp->IsLoaded())
+	{
+		Matrix frame;
+		const bool shown = m_PlayerAnimator.GetMagazineFrame(frame);
+		m_MagazineProp->SetWorldMatrixOverride(m_GunLocal * frame * modelWorld);
+		m_MagazineProp->SetVisible(visible && holdingGun && shown);
+	}
+	if (m_DroppedMagazineProp == nullptr || !m_DroppedMagazineProp->IsLoaded())
+	{
+		Matrix unused;
+		m_PlayerAnimator.ConsumeMagazineDrop(unused);
+		return;
+	}
+
+	// ---- 古いマガジンが抜けた: そのときの位置から落とし始める ----
+	Matrix dropFrame;
+	if (m_PlayerAnimator.ConsumeMagazineDrop(dropFrame))
+	{
+		m_DroppedMagazineWorld = m_GunLocal * dropFrame * modelWorld;
+		// 少し下向きの速さで抜け、横へ少しばらつく。マガジンの横の軸のまわりに回りながら落ちる
+		const Vector3 side(m_DroppedMagazineWorld._11, m_DroppedMagazineWorld._12, m_DroppedMagazineWorld._13);
+		m_DroppedMagazineVelocity = Vector3(0.0f, -0.6f, 0.0f) +
+			Vector3(RecoilSpring::RandomSigned(m_DropSeed), 0.0f, RecoilSpring::RandomSigned(m_DropSeed)) * 0.15f;
+		m_DroppedMagazineSpinAxis = side;
+		m_DroppedMagazineSpinAxis.Normalize();
+		m_DroppedMagazineSpin = 4.0f + 2.0f * RecoilSpring::RandomSigned(m_DropSeed);
+		m_DroppedMagazineFloor = m_Player->GetTransform().position.y;
+		m_DroppedMagazineTime = 0.0f;
+		m_DroppedMagazineActive = true;
+		m_DroppedMagazineLanded = false;
+	}
+	if (!m_DroppedMagazineActive)
+	{
+		m_DroppedMagazineProp->SetVisible(false);
+		return;
+	}
+
+	// ---- 落とす: 重力で速くなり、マガジンの真ん中を中心に回る。一番低い角が床に着いたら止める ----
+	Vector3 minimum, maximum;
+	m_DroppedMagazineProp->GetLocalBounds(minimum, maximum);
+	m_DroppedMagazineTime += kDeltaTime;
+	if (!m_DroppedMagazineLanded)
+	{
+		m_DroppedMagazineVelocity.y -= 9.8f * kDeltaTime;
+		const Vector3 center = Vector3::Transform((minimum + maximum) * 0.5f, m_DroppedMagazineWorld);
+		m_DroppedMagazineWorld = m_DroppedMagazineWorld *
+			Matrix::CreateTranslation(-center) *
+			Matrix::CreateFromAxisAngle(m_DroppedMagazineSpinAxis, m_DroppedMagazineSpin * kDeltaTime) *
+			Matrix::CreateTranslation(center + m_DroppedMagazineVelocity * kDeltaTime);
+		float lowest = 1.0e9f;
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const Vector3 local((corner & 1) ? maximum.x : minimum.x, (corner & 2) ? maximum.y : minimum.y,
+				(corner & 4) ? maximum.z : minimum.z);
+			lowest = (std::min)(lowest, Vector3::Transform(local, m_DroppedMagazineWorld).y);
+		}
+		if (lowest <= m_DroppedMagazineFloor)
+		{
+			m_DroppedMagazineWorld *= Matrix::CreateTranslation(0.0f, m_DroppedMagazineFloor - lowest, 0.0f);
+			m_DroppedMagazineLanded = true;
+		}
+	}
+	// 6 秒たったら消す
+	if (m_DroppedMagazineTime > 6.0f)
+	{
+		m_DroppedMagazineActive = false;
+	}
+	m_DroppedMagazineProp->SetWorldMatrixOverride(m_DroppedMagazineWorld);
+	m_DroppedMagazineProp->SetVisible(m_DroppedMagazineActive);
 }
 
 // 拳銃のモデルの大きさと向きを、手に持てるように直す(読み込んだ後に 1 回)
@@ -831,7 +931,7 @@ void Game::UpdateFootsteps()
 // 持ち替え(Q)と懐中電灯のスイッチ(F)の音。前のフレームと比べて変わったら鳴らす
 void Game::UpdateItemSounds()
 {
-	const int equipment = static_cast<int>(m_Player->GetEquipment());
+	const int equipment = m_Player->IsGunInHand() ? 1 : 0; // 銃をホルスターから抜いた・しまった瞬間に鳴らす
 	const bool flashlightOn = m_Player->IsFlashlightOn();
 	if (equipment != m_LastEquipment)
 	{
@@ -864,21 +964,23 @@ void Game::UpdateGun()
 		return;
 	}
 	const bool playing = m_State == State::Playing;
-	const bool holdingGun = m_Player->GetEquipment() == Player::Equipment::Gun;
+	const bool holdingGun = m_Player->IsGunInHand() && !m_Player->IsSwapping(); // 持ち替えの途中は撃たない・リロードしない
 	const bool aiming = playing && m_Player->IsAiming();
 	m_Gun.Update(kDeltaTime, aiming, m_Player->GetHorizontalSpeed() > 0.3f);
 	m_LastShotAge += kDeltaTime;
 
-	// リロードの音: 抜く(BeginReload)→ 半分で差す → 弾が 0 からなら最後にスライドを引く
+	// リロードの音: 抜く(BeginReload)→ 差さった → 弾が 0 からなら最後にスライドを引く。
+	// 時刻はリロードの動き(PlayerAnimator)と同じ
 	if (m_Gun.IsReloading())
 	{
 		const float progress = m_Gun.GetReloadProgress();
-		if (m_ReloadSoundStage < 1 && progress >= 0.5f)
+		const PlayerAnimator::Settings& reload = m_PlayerAnimator.GetSettings();
+		if (m_ReloadSoundStage < 1 && progress >= reload.reloadInsertAt)
 		{
 			m_Sound.Play(SoundEffects::Id::MagazineIn, 0.8f);
 			m_ReloadSoundStage = 1;
 		}
-		if (m_ReloadSoundStage < 2 && m_ReloadFromEmpty && progress >= 0.78f)
+		if (m_ReloadSoundStage < 2 && m_ReloadFromEmpty && progress >= reload.reloadRackAt)
 		{
 			m_Sound.Play(SoundEffects::Id::SlideRack, 0.8f);
 			m_ReloadSoundStage = 2;

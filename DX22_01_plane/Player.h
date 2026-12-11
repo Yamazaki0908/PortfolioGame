@@ -34,7 +34,9 @@ public:
 		// 走る速さ。走りのアニメーション(1 秒に約 3.1m 進む)を少し速めに再生して自然に見える範囲。
 		// 追いかけてくる敵(3.5)より少し速く、走れば振り切れる
 		float runSpeed = 4.0f;
-		float crouchSpeed = 1.5f;    // しゃがみ歩きの速さ
+		// しゃがみ歩きの速さ。しゃがみ歩きのアニメーション(1 秒に約 1.4m 進む)を少しゆっくり再生して、
+		// 足音を立てないよう、一歩ずつそっと進む
+		float crouchSpeed = 1.2f;
 		// ---- 動きの重さ ----
 		// 歩き出しは少しためて、止まるのはそれより早く(体の重さを感じさせる)
 		float acceleration = 6.0f;   // 大きいほど早く目標の速さになる(動き出すとき)
@@ -69,6 +71,9 @@ public:
 		float aimWalkSpeed = 1.5f;      // 前へ
 		float aimWalkSpeedSide = 1.3f;  // 横へ
 		float aimWalkSpeedBack = 0.9f;  // 後ろへ
+		// 走っている途中で構えたとき、構えて歩く速さまで落とす速さ(大きいほど早い)。
+		// ふつうの止まる速さ(deceleration)より大きくして、足を踏ん張ってすぐ止まる(走ったまま狙わない)
+		float aimBrake = 30.0f;
 		float aimTurnRate = 16.0f;      // 歩いているとき、体がカメラの向きへ向く速さ(大きいほど早い)
 		// 立ち止まって構えている間は、狙う向きが体の正面から aimHoldDeg に収まるうちは足を動かさず、
 		// 上半身のひねりだけで狙う。はみ出したら足を踏み替えて、体ごとカメラの方へ向き直る
@@ -77,6 +82,15 @@ public:
 		float aimStepTurnRate = 8.0f;        // 踏み替えて向き直る速さ(大きいほど早い)
 		float aimStepMaxTurnSpeedDeg = 450.0f; // そのとき 1 秒に回れる角度の上限
 		float aimStepDoneDeg = 3.0f;         // 残りがこの角度になったら、向き直りをやめる
+
+		// ---- 持ち替え(Q)----
+		// ライト → 銃: ライトを右の腰に付けて消す → 右手で左脇のホルスターから銃を抜く → 両手で持つ。
+		// 銃 → ライト はその逆。時刻は「ライト → 銃」の向きで、持ち替えの進み(0 = ライト、1 = 銃)。
+		// 途中でもう一度押すと、そこから引き返す。持ち替えている間は構えられない
+		float swapSeconds = 0.9f;   // 持ち替えにかかる時間(秒)
+		float swapLightAt = 0.3f;   // ライトを腰に付ける(銃 → ライトなら、ここで手に取る)
+		float swapLightSwitchAt = 0.1f; // ライトを消す(下ろし始めてすぐ。銃 → ライトなら、ほぼ構え終えてから点く)
+		float swapGunAt = 0.55f;    // 銃をホルスターから抜く(銃 → ライトなら、ここでしまう)
 
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
@@ -135,6 +149,8 @@ public:
 	bool IsCrouching() const;
 	// 立ち上がりたいのに、頭の上が塞がっていて立てない
 	bool IsStandBlocked() const { return m_StandBlocked; }
+	// しゃがみたいか(ボタンで切り替えた状態。高さはこれに向かって少しずつ変わる)
+	bool WantsCrouch() const { return m_WantsCrouch; }
 
 	// ---- 持っているもの(Q キー / 十字キーの上で持ち替え) ----
 	// ライトを持っているときは右手でライトを構え、銃を持っているときは銃を下げて持つ。
@@ -144,12 +160,25 @@ public:
 		Flashlight,
 		Gun,
 	};
+	// 持ち替えの途中は、持ち替えた先(これから持つもの)を返す
 	Equipment GetEquipment() const { return m_Equipment; }
-	void SetEquipment(Equipment equipment) { m_Equipment = equipment; }
+	// 持ち替えの動きなしで、すぐに持ち替える
+	void SetEquipment(Equipment equipment)
+	{
+		m_Equipment = equipment;
+		m_SwapPosition = equipment == Equipment::Gun ? 1.0f : 0.0f;
+	}
+	// 持ち替えの進み(0 = ライトを手に持っている、1 = 銃を手に持っている。途中は持ち替えの動きの途中)
+	float GetSwapPosition() const { return m_SwapPosition; }
+	bool IsSwapping() const { return m_SwapPosition != (m_Equipment == Equipment::Gun ? 1.0f : 0.0f); }
+	// 銃を手に持っているか(ホルスターから抜いた後。撃つ・リロードは、これが true で持ち替えていないとき)
+	bool IsGunInHand() const { return m_SwapPosition > m_Settings.swapGunAt; }
+	// false にすると持ち替えない(リロードの途中など)
+	void SetSwapAllowed(bool allowed) { m_SwapAllowed = allowed; }
 
 	// ---- 懐中電灯(F キー / Y ボタンで点灯・消灯) ----
-	// 点けると周りが見えるが、敵からも見つかりやすくなる。銃を持っている間は消えている。
-	bool IsFlashlightOn() const { return m_Equipment == Equipment::Flashlight && m_FlashlightOn; }
+	// 点けると周りが見えるが、敵からも見つかりやすくなる。ライトを腰に付けている間(銃を持っている間)は消えている。
+	bool IsFlashlightOn() const { return m_FlashlightOn && m_SwapPosition < m_Settings.swapLightSwitchAt; }
 	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
 	// ライトの位置と向き。3D モデルの手に持ったライトがあれば、そのレンズの位置と光の向き
 	// (SetHeldLight で毎フレーム受け取る)。なければ、体の手元から正面の少し下を照らす向き。
@@ -256,6 +285,8 @@ private:
 	DirectX::SimpleMath::Vector3 m_HeldLightDirection{ 0.0f, 0.0f, 1.0f }; // 手に持ったライトの光の向き
 	bool m_HasHeldLight = false;
 	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
+	float m_SwapPosition = 0.0f;  // 持ち替えの進み(0 = ライト、1 = 銃)
+	bool m_SwapAllowed = true;
 	MoveState m_MoveState = MoveState::Idle;
 
 	TurnCurve m_TurnLeftCurve;

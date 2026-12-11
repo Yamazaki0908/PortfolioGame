@@ -76,6 +76,7 @@ void Player::Respawn()
 	m_HasMoveInput = false;
 	m_FlashlightOn = true;
 	m_Equipment = Equipment::Flashlight;
+	m_SwapPosition = 0.0f;
 	m_MoveState = MoveState::Idle;
 	m_Turn.kind = TurnKind::None;
 	m_TurnInputTime = 0.0f;
@@ -162,14 +163,22 @@ void Player::Update()
 		m_WantsCrouch = !m_WantsCrouch;
 	}
 	// 懐中電灯の点灯・消灯は、ライトを持っているときだけ
-	if (input.flashlightToggle && m_Equipment == Equipment::Flashlight)
+	if (input.flashlightToggle && m_Equipment == Equipment::Flashlight && !IsSwapping())
 	{
 		m_FlashlightOn = !m_FlashlightOn;
 	}
-	// ライト ⇔ 銃 の持ち替え(ライトを点けていたかどうかは覚えておき、戻したら元どおり)
-	if (input.equipmentToggle)
+	// ライト ⇔ 銃 の持ち替え(ライトを点けていたかどうかは覚えておき、戻したら元どおり)。
+	// 持ち替えの進みを、持ち替えた先へ swapSeconds かけて動かす(途中で押せば、そこから引き返す)
+	if (input.equipmentToggle && m_SwapAllowed)
 	{
 		m_Equipment = m_Equipment == Equipment::Flashlight ? Equipment::Gun : Equipment::Flashlight;
+	}
+	{
+		const float target = m_Equipment == Equipment::Gun ? 1.0f : 0.0f;
+		const float step = kDeltaTime / (std::max)(m_Settings.swapSeconds, 0.05f);
+		m_SwapPosition = target > m_SwapPosition
+			? (std::min)(target, m_SwapPosition + step)
+			: (std::max)(target, m_SwapPosition - step);
 	}
 	UpdateHeight(kDeltaTime);
 
@@ -180,9 +189,14 @@ void Player::Update()
 	const float wishYaw = std::atan2(wish.x, wish.z);
 	float& yaw = m_Transform.rotation.y;
 
-	// しゃがみ > 走る > 歩く の順で、今の最高速度を決める
+	// ---- 銃を構える(旋回の途中なら、終わってから構える)----
+	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun && !IsSwapping() &&
+		m_Grounded && !IsCrouching() && !IsTurning();
+
+	// しゃがみ > 構え > 走る > 歩く の順で、今の最高速度を決める。
+	// 構えている間は、走るボタンを押していても走らない(走りの状態・足音・曲がる速さも歩きのまま)
 	float maxSpeed = m_Settings.walkSpeed;
-	const bool running = input.run && !IsCrouching();
+	const bool running = input.run && !IsCrouching() && !m_Aiming;
 	if (IsCrouching())
 	{
 		maxSpeed = m_Settings.crouchSpeed;
@@ -191,10 +205,6 @@ void Player::Update()
 	{
 		maxSpeed = m_Settings.runSpeed;
 	}
-
-	// ---- 銃を構える(旋回の途中なら、終わってから構える)----
-	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun &&
-		m_Grounded && !IsCrouching() && !IsTurning();
 	if (m_Aiming)
 	{
 		// 構えたままは走れない。入力の向き(体はカメラの方を向いている)で前・横・後ろの速さを変える
@@ -321,10 +331,11 @@ void Player::Update()
 	else
 	{
 		// 入力の方向へそのまま進む(構えているときは後ろ歩き・横歩き)。目標の速度へなめらかに近づける
+		// 走っている途中で構えたら、強くブレーキをかけて、すぐ構えて歩く速さまで落とす
 		const Vector3 targetVelocity = (IsTurning() ? Vector3::Zero : wish) * maxSpeed;
 		const float rate = targetVelocity.LengthSquared() > horizontal.LengthSquared()
 			? m_Settings.acceleration
-			: m_Settings.deceleration;
+			: (m_Aiming ? m_Settings.aimBrake : m_Settings.deceleration);
 		horizontal = Vector3::Lerp(horizontal, targetVelocity, SmoothFactor(rate, kDeltaTime));
 	}
 
@@ -363,7 +374,7 @@ void Player::Update()
 		return;
 	}
 
-	UpdateMoveState(input.run);
+	UpdateMoveState(running);
 }
 
 void Player::UpdateHeight(float deltaTime)

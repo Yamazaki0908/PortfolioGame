@@ -115,6 +115,15 @@ void StaticModel::Init()
         {
             continue; // 指定したノードに含まれないメッシュは使わない
         }
+        if (!m_MaterialFilter.empty())
+        {
+            aiString materialName;
+            scene->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_NAME, materialName);
+            if ((m_MaterialFilter == materialName.C_Str()) != m_MaterialFilterInclude)
+            {
+                continue; // マテリアルの指定に合わないメッシュは使わない
+            }
+        }
 
         MeshData meshData;
         meshData.materialIndex = mesh->mMaterialIndex;
