@@ -343,6 +343,9 @@
     <FxCompile Include="shader\volumetricLightPS.hlsl">
       <Filter>リソース ファイル</Filter>
     </FxCompile>
+    <FxCompile Include="shader\emissiveModelPS.hlsl">
+      <Filter>リソース ファイル</Filter>
+    </FxCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="shader\staticModelShared.hlsli">

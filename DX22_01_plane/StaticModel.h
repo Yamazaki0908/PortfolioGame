@@ -24,6 +24,15 @@
 // =============================================================================
 class StaticModel : public GameObject
 {
+public:
+	// マテリアルごとの描き方
+	enum class MaterialStyle
+	{
+		Lit,      // ふつう: ライトで照らす。影も落とす
+		Glass,    // 半透明のガラス: ライトで照らし、後ろが透けて見える(アルファブレンド)。影は落とさない(光を通す)
+		Emissive, // 自分で光る(炎など): ライトに関係なく SetEmissiveTint の色で加算する。影は落とさない
+	};
+
 private:
 	// 1 つのメッシュ(部品)の頂点と、GPU に送ったバッファ
 	struct MeshData
@@ -31,6 +40,8 @@ private:
 		std::vector<VERTEX_3D> vertices;
 		std::vector<unsigned int> indices; // 三角形ごとに 3 つの頂点番号
 		unsigned int materialIndex = 0;    // どのマテリアル(テクスチャ)を使うか
+		std::string materialName;
+		MaterialStyle style = MaterialStyle::Lit;
 		VertexBuffer<VERTEX_3D> vertexBuffer;
 		IndexBuffer indexBuffer;
 	};
@@ -69,9 +80,20 @@ public:
 		m_TextureOverrides[materialName] = path;
 	}
 
+	// この名前のマテリアルの描き方を変える。alpha は Glass のときの不透明さ(0 = 透明、1 = 不透明)
+	void SetMaterialStyle(const std::string& materialName, MaterialStyle style, float alpha = 1.0f)
+	{
+		m_MaterialStyles[materialName] = { style, alpha };
+	}
+	// Emissive のマテリアルの光の色と強さ(毎フレーム変えてよい。0 なら光らない)
+	void SetEmissiveTint(const DirectX::SimpleMath::Vector3& tint) { m_EmissiveTint = tint; }
+
 	// 読み込んだまま(Transform を掛ける前)の頂点を囲む箱。大きさを合わせるのに使う。
 	bool GetLocalBounds(DirectX::SimpleMath::Vector3& outMin,
 		DirectX::SimpleMath::Vector3& outMax) const;
+	// そのうち、この名前のマテリアルのメッシュだけを囲む箱(炎の位置を知りたいときなど)
+	bool GetMaterialLocalBounds(const std::string& materialName,
+		DirectX::SimpleMath::Vector3& outMin, DirectX::SimpleMath::Vector3& outMax) const;
 
 	// Transform の代わりに、この行列で描く(手の骨にくっつけるときなど)
 	void SetWorldMatrixOverride(const DirectX::SimpleMath::Matrix& world)
@@ -86,6 +108,11 @@ private:
 	std::string m_MaterialFilter;
 	bool m_MaterialFilterInclude = true;
 	std::unordered_map<std::string, std::string> m_TextureOverrides;
+	struct StyleSetting { MaterialStyle style; float alpha; };
+	std::unordered_map<std::string, StyleSetting> m_MaterialStyles;
+	DirectX::SimpleMath::Vector3 m_EmissiveTint{ 1.0f, 1.0f, 1.0f };
+	Shader m_EmissiveShader;   // Emissive のメッシュ用(ライトを使わず、色をそのまま足す)
+	void DrawMeshes(MaterialStyle style); // この描き方のメッシュだけを描く
 	bool m_UseWorldOverride = false;
 	DirectX::SimpleMath::Matrix m_WorldOverride;
 	std::string m_FilePath;

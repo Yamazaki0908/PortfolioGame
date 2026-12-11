@@ -43,36 +43,38 @@ namespace
 		return 1.0f - std::exp(-rate * deltaTime);
 	}
 
-	// ---- タイトル画面の演出(場所は玄関。画面に出すのは裸電球とタイトルの文字だけ) ----
-	// 裸電球: プレイヤーのスタート位置の少し前の頭上に吊るす(天井は 4.5m)。光はガラスの少し下から出す
-	// (電球の箱の下の面が強く照らされて、光っているように見える)
+	// ---- タイトル画面の演出(場所は玄関。画面に出すのは吊りランタンとタイトルの文字だけ) ----
+	// 吊りランタン: プレイヤーのスタート位置の少し前の頭上に、天井(4.5m)からコードで吊るす。
+	// kBulbCenter は揺れの計算で使う重りの位置(ランタンの胴のあたり)。kLanternTop はランタンのいちばん上(鎖の先)
 	const DirectX::SimpleMath::Vector3 kBulbCenter(-7.6f, 3.3f, -6.6f);
-	constexpr float kBulbHalfSize = 0.07f;
+	constexpr float kBulbHalfSize = 0.07f; // モデルが読み込めなかったときの代わりの箱の大きさ
 	constexpr float kCeilingHeight = 4.5f;
-	const DirectX::SimpleMath::Vector3 kBulbLightOffset(0.0f, -0.14f, 0.0f);
-	const DirectX::SimpleMath::Vector3 kBulbColor(1.0f, 0.70f, 0.40f); // 古い白熱電球の橙色
+	constexpr float kLanternTop = 3.72f;
+	constexpr float kLanternHeight = 1.0f; // 鎖を含めた高さ(実物の約 2.6 倍。カメラから小さく見えすぎないように)
+	constexpr float kLanternGlassAlpha = 0.3f;
+	const DirectX::SimpleMath::Vector3 kBulbColor(1.0f, 0.70f, 0.40f); // 油の炎の橙色
 	constexpr float kBulbIntensity = 2.4f;
 	constexpr float kBulbRange = 14.0f;
-	// 電球の光は 2 つに分けて出す。
-	//   下向きのスポットライト(懐中電灯と同じ仕組み): 影(シャドウマップ)と光の筋が出る。主な光
-	//   全方向の点の光(影なし): 天井や電球自体をうっすら照らし、影の中を真っ黒にしない
+	// ランタンの光は 2 つに分けて出す。
+	//   スポットライト(懐中電灯と同じ仕組み): 炎の位置から、カメラの向こうの奥の壁へ向けて出す。
+	//     ランタンの枠が影(シャドウマップ)を落とし、光の筋も出る。主な光
+	//   全方向の点の光(影なし、近くだけ): ランタンの中や天井をうっすら照らす
 	constexpr float kBulbSpotShare = 1.0f;
-	constexpr float kBulbFillShare = 0.06f;
+	constexpr float kLanternGlowShare = 0.25f;
+	constexpr float kLanternGlowRange = 3.0f;
 	constexpr float kBulbConeInnerDeg = 35.0f;
-	constexpr float kBulbConeOuterDeg = 76.0f;
-	// 電球を囲む金網: 四角の半分の幅と、電球の中心から下へ伸びる長さ
-	constexpr float kBulbCageHalfWidth = 0.14f;
-	constexpr float kBulbCageDepth = 0.38f;
-	// タイトル画面の影の画像は、光のすぐ近く(金網の棒)から写す。懐中電灯のときの手前の限界(0.1m)だと、
-	// 光の横にある棒が写らず、壁に縞の影が出ない
+	constexpr float kBulbConeOuterDeg = 70.0f;
+	const DirectX::SimpleMath::Vector3 kLanternAim(0.0f, -0.45f, 1.0f); // 揺れていないときの光の向き(奥の壁の下の方)
+	const DirectX::SimpleMath::Vector3 kFlameColor(1.0f, 0.62f, 0.30f); // 炎そのものの明るさ(加算する色)
+	// タイトル画面の影の画像は、光のすぐ近く(ランタンの枠)から写す。懐中電灯のときの手前の限界(0.1m)だと、
+	// 炎のすぐ横にある枠が写らず、壁に枠の影が出ない
 	constexpr float kBulbShadowNear = 0.03f;
-	// タイトル画面の光の筋の明るさ(懐中電灯のときの何倍か)。カメラが光の近くにいるので、
-	// 懐中電灯のままの濃さだと霧で壁の格子の影が埋もれる
+	// タイトル画面の光の筋の明るさ(懐中電灯のときの何倍か)。濃いと霧で壁の影が埋もれる
 	constexpr float kBulbHazeScale = 0.25f;
-	// 電球の揺れ(ばねで吊るした重り。値は 1kg あたり)
+	// ランタンの揺れ(ばねで吊るした重り。値は 1kg あたり)
 	const DirectX::SimpleMath::Vector3 kBulbPivot(kBulbCenter.x, kCeilingHeight, kBulbCenter.z); // コードの付け根
 	constexpr float kGravity = 9.8f;
-	constexpr float kCordStiffness = 400.0f; // コードのばねの強さ。電球の重さで約 2.5cm 伸びる
+	constexpr float kCordStiffness = 400.0f; // コードのばねの強さ。重さで約 2.5cm 伸びる
 	constexpr float kCordDamping = 3.0f;     // コードの伸び縮みを止める力(上下に何回も弾まないように)
 	constexpr float kAirDamping = 0.12f;     // 空気の抵抗(小さいので、振り子の揺れは長く続く)
 	// カメラ: 低い所から電球を見上げる。電球は画面の上の方に来て、その下にタイトルの文字が入る
@@ -117,64 +119,33 @@ Game::Game()
 	m_FlashlightProp = m_Scene.AddObject<FlashlightProp>(&m_Lighting);
 	m_HolsterProp = m_Scene.AddObject<HolsterProp>(&m_Lighting);
 
-	// タイトル画面の裸電球と、天井から吊るすコード(当たり判定はなし。遊んでいる間も割れたまま下がっている)
+	// タイトル画面の吊りランタンと、天井から吊るすコード(当たり判定はなし。遊んでいる間も火の消えたまま下がっている)。
+	// ランタンの大きさと位置はモデルを読み込んでから決める(Init の SetupLantern)
 	{
 		using DirectX::SimpleMath::Vector3;
-		AABB bulb;
-		bulb.min = kBulbCenter - Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
-		bulb.max = kBulbCenter + Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
-		m_BulbBox = m_Scene.AddObject<BoxObject>(bulb,
-			// 色を 1 より明るくしておき、弱い点の光でもガラスが光って見えるようにする
-			DirectX::SimpleMath::Color(2.8f, 2.6f, 2.3f, 1.0f), &m_Lighting, nullptr);
 		AABB cord;
-		cord.min = Vector3(kBulbCenter.x - 0.008f, bulb.max.y, kBulbCenter.z - 0.008f);
+		cord.min = Vector3(kBulbCenter.x - 0.008f, kLanternTop, kBulbCenter.z - 0.008f);
 		cord.max = Vector3(kBulbCenter.x + 0.008f, kCeilingHeight, kBulbCenter.z + 0.008f);
 		m_BulbCord = m_Scene.AddObject<BoxObject>(cord,
 			DirectX::SimpleMath::Color(0.08f, 0.07f, 0.06f, 1.0f), &m_Lighting, nullptr);
 
-		// 電球を囲む四角い金網(古い作業灯のガード)。縦の棒を四角の各辺に 5 本ずつ並べ、横の枠でつなぎ、下は十字に組む。
-		// 棒は光のまわりと下にあるので、光の円すいの中で影の画像に写り、壁と床に格子の影を落とす。
-		// 電球が揺れると、格子の影が部屋をなでるように動く。
-		// 光の少し下の 2 段の枠は、タイトルのカメラに映る奥の壁(約 2.6m 先)の明るい所に横の影が落ちる高さにしてある
-		const DirectX::SimpleMath::Color cageColor(0.12f, 0.10f, 0.08f, 1.0f);
-		const float barHalf = 0.010f;
-		const float w = kBulbCageHalfWidth;
-		const float cageTop = kBulbCenter.y + kBulbHalfSize;
-		const float cageBottom = kBulbCenter.y - kBulbCageDepth;
-		const auto addBar = [&](const Vector3& center, const Vector3& half)
+		// ランタン(Poly Haven の Brass Diya Lantern)。真鍮の枠・ガラス・油皿の炎の 3 つのマテリアルでできている。
+		// テクスチャは 3 つとも同じ画像で、モデルに書かれた場所(モデルと同じフォルダ)ではなく textures フォルダにある
+		m_LanternProp = m_Scene.AddObject<StaticModel>(kLanternModelPath, &m_Lighting);
+		for (const char* material : { "brass_diya_lantern", "brass_diya_lantern_glass", "brass_diya_lantern_flame" })
 		{
-			AABB bar;
-			bar.min = center - half;
-			bar.max = center + half;
-			m_BulbCage.push_back(m_Scene.AddObject<BoxObject>(bar, cageColor, &m_Lighting, nullptr));
-		};
-		// 縦の棒: 四角のふちに、等しい間隔で各辺 5 本(角は共有するので全部で 16 本)
-		const float postHalfHeight = (cageTop - cageBottom) * 0.5f;
-		for (int ix = -2; ix <= 2; ++ix)
-		{
-			for (int iz = -2; iz <= 2; ++iz)
-			{
-				if (std::abs(ix) != 2 && std::abs(iz) != 2)
-				{
-					continue; // 内側は空ける
-				}
-				addBar(Vector3(kBulbCenter.x + ix * w * 0.5f, cageBottom + postHalfHeight, kBulbCenter.z + iz * w * 0.5f),
-					Vector3(barHalf, postHalfHeight, barHalf));
-			}
+			m_LanternProp->SetTextureOverride(material, kLanternTexturePath);
 		}
-		// 横の枠: 電球の口金の高さ・光のすぐ下の 2 段・いちばん下
-		const float lightY = kBulbCenter.y + kBulbLightOffset.y;
-		for (const float y : { cageTop, lightY - 0.095f, lightY - 0.12f, cageBottom })
-		{
-			for (const float side : { -w, w })
-			{
-				addBar(Vector3(kBulbCenter.x + side, y, kBulbCenter.z), Vector3(barHalf, barHalf, w + barHalf));
-				addBar(Vector3(kBulbCenter.x, y, kBulbCenter.z + side), Vector3(w + barHalf, barHalf, barHalf));
-			}
-		}
-		// 下の十字
-		addBar(Vector3(kBulbCenter.x, cageBottom, kBulbCenter.z), Vector3(w, barHalf, barHalf));
-		addBar(Vector3(kBulbCenter.x, cageBottom, kBulbCenter.z), Vector3(barHalf, barHalf, w));
+		// ガラスは半透明にして影も落とさない(光を通す)。炎は自分で光る
+		m_LanternProp->SetMaterialStyle("brass_diya_lantern_glass", StaticModel::MaterialStyle::Glass, kLanternGlassAlpha);
+		m_LanternProp->SetMaterialStyle("brass_diya_lantern_flame", StaticModel::MaterialStyle::Emissive);
+
+		// モデルが読み込めなかったときの代わり: 小さな光る箱(Init で、読み込めたら隠す)
+		AABB bulb;
+		bulb.min = kBulbCenter - Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
+		bulb.max = kBulbCenter + Vector3(kBulbHalfSize, kBulbHalfSize, kBulbHalfSize);
+		m_BulbBox = m_Scene.AddObject<BoxObject>(bulb,
+			DirectX::SimpleMath::Color(2.8f, 2.6f, 2.3f, 1.0f), &m_Lighting, nullptr);
 	}
 
 	// 敵はステージが決めた数だけ作り、それぞれのスタート位置から自分の巡回ルートを回る。
@@ -293,6 +264,7 @@ bool Game::Init()
 		}
 	}
 	SetupGunProp();
+	SetupLantern();
 
 	// デバッグ描画初期化
 	m_DebugDraw.Init();
@@ -647,38 +619,76 @@ void Game::UpdateBulbSwing()
 		rotation = Quaternion::CreateFromAxisAngle(axis, std::atan2(sinAngle, down.Dot(along)));
 	}
 	const Matrix rotationMatrix = Matrix::CreateFromQuaternion(rotation);
-	const Matrix bulbWorld = Matrix::CreateTranslation(-kBulbCenter) * rotationMatrix *
-		Matrix::CreateTranslation(bulbPosition);
+	// 止まっている形 → 今の形 の行列(重りのまわりに回してから、重りの今の位置へ動かす)
+	m_BulbWorld = Matrix::CreateTranslation(-kBulbCenter) * rotationMatrix * Matrix::CreateTranslation(bulbPosition);
 	if (m_BulbBox != nullptr)
 	{
-		m_BulbBox->SetWorldMatrix(bulbWorld);
+		m_BulbBox->SetWorldMatrix(m_BulbWorld);
 	}
-	for (BoxObject* bar : m_BulbCage)
+	if (m_LanternProp != nullptr)
 	{
-		bar->SetWorldMatrix(bulbWorld); // 金網は電球と一緒に動く
+		m_LanternProp->SetWorldMatrixOverride(m_LanternRest * m_BulbWorld);
 	}
 	if (m_BulbCord != nullptr)
 	{
-		const float stretch = (length - kBulbHalfSize) / (hangLength - kBulbHalfSize);
+		// コードはランタンのいちばん上から天井まで。ばねが伸びた分だけ縦に伸ばす
+		const float hangOffset = kLanternTop - kBulbCenter.y;
+		const float stretch = (length - hangOffset) / (hangLength - hangOffset);
 		m_BulbCord->SetWorldMatrix(Matrix::CreateTranslation(-kBulbPivot) *
 			Matrix::CreateScale(1.0f, stretch, 1.0f) * rotationMatrix * Matrix::CreateTranslation(kBulbPivot));
 	}
 }
 
-// 電球を横へ押す。向きは乱数で決め、速さを今の揺れに足す
+// ランタンを横へ押す。向きは乱数で決め、速さを今の揺れに足す
 void Game::KickBulb(float speed)
 {
 	const float angle = TitleRandom() * 2.0f * kPi;
 	m_BulbVelocity += DirectX::SimpleMath::Vector3(std::cos(angle), 0.0f, std::sin(angle)) * speed;
 }
 
-// 電球の光の出る位置(ガラスの少し下)と向き(コードに沿って下向き)
+// ランタンの光の出る位置(炎)と向き(揺れに合わせて傾ける)
 void Game::GetBulbLight(DirectX::SimpleMath::Vector3& position, DirectX::SimpleMath::Vector3& direction) const
 {
-	const DirectX::SimpleMath::Vector3 bulbPosition = kBulbCenter + m_BulbOffset;
-	direction = bulbPosition - kBulbPivot;
+	using DirectX::SimpleMath::Vector3;
+	position = Vector3::Transform(m_FlameRest, m_BulbWorld);
+	Vector3 aim = kLanternAim;
+	aim.Normalize();
+	direction = Vector3::TransformNormal(aim, m_BulbWorld);
 	direction.Normalize();
-	position = bulbPosition + direction * (-kBulbLightOffset.y);
+}
+
+// ランタンのモデルを、天井から下がった位置と大きさに合わせる(モデルを読み込んだ後に 1 回)。
+// 鎖の先(モデルのいちばん上の真ん中)が kLanternTop に来るように置き、高さを kLanternHeight にそろえる
+void Game::SetupLantern()
+{
+	using DirectX::SimpleMath::Matrix;
+	using DirectX::SimpleMath::Vector3;
+	m_FlameRest = kBulbCenter;
+	Vector3 low;
+	Vector3 high;
+	const bool loaded = m_LanternProp != nullptr && m_LanternProp->IsLoaded() &&
+		m_LanternProp->GetLocalBounds(low, high) && high.y > low.y;
+	if (m_BulbBox != nullptr)
+	{
+		m_BulbBox->SetVisible(!loaded); // 読み込めなかったときだけ、代わりの箱を出す
+	}
+	if (!loaded)
+	{
+		return;
+	}
+	const float scale = kLanternHeight / (high.y - low.y);
+	const Vector3 hook((low.x + high.x) * 0.5f, high.y, (low.z + high.z) * 0.5f);
+	m_LanternRest = Matrix::CreateTranslation(-hook) * Matrix::CreateScale(scale) *
+		Matrix::CreateTranslation(kBulbCenter.x, kLanternTop, kBulbCenter.z);
+
+	// 光は炎の真ん中から出す(炎の部品が見つからなければ、ランタンの胴のあたりから)
+	Vector3 flameLow;
+	Vector3 flameHigh;
+	if (m_LanternProp->GetMaterialLocalBounds("brass_diya_lantern_flame", flameLow, flameHigh))
+	{
+		m_FlameRest = Vector3::Transform((flameLow + flameHigh) * 0.5f, m_LanternRest);
+	}
+	std::printf("Lantern: scale=%.4f flame=(%.2f, %.2f, %.2f)\n", scale, m_FlameRest.x, m_FlameRest.y, m_FlameRest.z);
 }
 
 // 今、三人称カメラを使っているか(デバッグ画面で固定カメラや手動カメラにしていなければ true)
@@ -1735,12 +1745,18 @@ void Game::UpdateLighting()
 
 	// 銃口の光: 撃った瞬間だけ、銃口から全方向へ明るく光る(暗い部屋が一瞬見える)。
 	// 敵の明るさの判定にも入るので、暗い所で撃っても、その一瞬は姿が見られる
-	// タイトル画面の間は、同じ 1 つの点の光を裸電球に使う(タイトルでは銃を撃たない)
+	// タイトル画面の間は、同じ 1 つの点の光をランタンに使う(タイトルでは銃を撃たない)
 	const float muzzleFlash = m_Gun.GetFlashAmount();
-	if (m_State == State::Title && m_Title.bulbLevel > 0.0f)
+	const bool lanternLit = m_State == State::Title && m_Title.bulbLevel > 0.0f;
+	if (m_LanternProp != nullptr)
 	{
-		// 懐中電灯のスポットライトを、電球から下へ向けた光として使う(影と光の筋がそのまま出る)。
-		// 電球が揺れると光の向きも変わるので、床の影が左右に振れる
+		// 炎は明滅に合わせて光る(火が消えている間とゲーム中は光らない)
+		m_LanternProp->SetEmissiveTint(kFlameColor * (lanternLit ? 2.0f * m_Title.bulbLevel : 0.0f));
+	}
+	if (lanternLit)
+	{
+		// 懐中電灯のスポットライトを、ランタンの炎から出る光として使う(影と光の筋がそのまま出る)。
+		// ランタンが揺れると光の向きも変わるので、壁に落ちた枠の影が左右に振れる
 		DirectX::SimpleMath::Vector3 bulbPosition;
 		DirectX::SimpleMath::Vector3 bulbDirection;
 		GetBulbLight(bulbPosition, bulbDirection);
@@ -1750,7 +1766,7 @@ void Game::UpdateLighting()
 		m_Lighting.SetFlashRange(kBulbRange);
 		m_Lighting.SetFlashConeAngles(kBulbConeInnerDeg, kBulbConeOuterDeg);
 		m_Lighting.SetFlashColor(bulbLight * kBulbSpotShare);
-		m_Lighting.SetPointLight(bulbPosition, bulbLight * kBulbFillShare, kBulbRange);
+		m_Lighting.SetPointLight(bulbPosition, bulbLight * kLanternGlowShare, kLanternGlowRange);
 	}
 	else if (muzzleFlash > 0.0f && m_Player != nullptr)
 	{

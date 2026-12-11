@@ -153,8 +153,8 @@ private:
 	std::vector<Enemy*> m_Enemies;
 
 	// ---- タイトル画面の演出 ----
-	// 玄関の天井から下がった裸電球が不規則に明滅し、その下にタイトルの文字が浮かぶ(敵も主人公も出さない)。
-	// 決定を押すと電球が割れて真っ暗になり、その間にカメラを肩越しへ切り替える。
+	// 玄関の天井から下がった吊りランタンが不規則に明滅し、その下にタイトルの文字が浮かぶ(敵も主人公も出さない)。
+	// 決定を押すとランタンのガラスが割れて火が消え、真っ暗になり、その間にカメラを肩越しへ切り替える。
 	// 懐中電灯がカチッと点いたら(ここで初めて主人公が見える)、そのまま遊び始める。
 	struct TitleScene
 	{
@@ -170,9 +170,18 @@ private:
 		unsigned int seed = 2463534242u; // 明滅のばらつき用の乱数
 	};
 	TitleScene m_Title;
-	BoxObject* m_BulbBox = nullptr;  // 裸電球(小さな箱)
-	BoxObject* m_BulbCord = nullptr; // 電球を吊るすコード
-	std::vector<BoxObject*> m_BulbCage; // 電球を囲む金網の棒(光の中にあるので、部屋に縞の影を落とす)
+	BoxObject* m_BulbBox = nullptr;  // ランタンのモデルが読み込めなかったときの代わりの光る箱
+	BoxObject* m_BulbCord = nullptr; // ランタンを吊るすコード
+	// 吊りランタン(Poly Haven の「Brass Diya Lantern」、CC0)
+	static constexpr const char* kLanternModelPath =
+		"assets/model/lamp/brass_diya_lantern/brass_diya_lantern_2k.fbx";
+	static constexpr const char* kLanternTexturePath =
+		"assets/model/lamp/brass_diya_lantern/textures/brass_diya_lantern_diff_2k.jpg";
+	StaticModel* m_LanternProp = nullptr;
+	DirectX::SimpleMath::Matrix m_LanternRest;  // モデル → 止まって下がっているときのワールド座標(大きさと位置)
+	DirectX::SimpleMath::Matrix m_BulbWorld;    // 止まっている形 → 今揺れている形(毎フレーム UpdateBulbSwing で作る)
+	DirectX::SimpleMath::Vector3 m_FlameRest{ 0.0f, 0.0f, 0.0f }; // 止まっているときの炎の位置(光の出る所)
+	void SetupLantern(); // ランタンの大きさ・位置・炎の位置を、読み込んだモデルから決める
 
 	// 電球の揺れ: 天井からばね(少し伸びるコード)で吊るした重りとして動かす。
 	// 重力・ばねの力・空気の抵抗で、振り子のように揺れ、上下にも少し弾む。
