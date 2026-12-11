@@ -323,6 +323,29 @@ void PlayerAnimator::LoadGrip(SkinnedModel& model, const std::string& path)
 			OutputDebugStringA(line);
 			std::fputs(line, stdout);
 		}
+
+		// マガジンを握る左手の指: 右手の同じ名前の指(銃のグリップを握っている)の回転を、左右反転して使う
+		m_LeftMagFingerRotations = m_LeftFingerRotations;
+		for (std::size_t i = 0; i < m_LeftFingerNodes.size(); ++i)
+		{
+			std::string name = nodes[m_LeftFingerNodes[i]].name;
+			const std::size_t side = name.find("Left");
+			if (side == std::string::npos)
+			{
+				continue;
+			}
+			name.replace(side, 4, "Right");
+			for (std::size_t j = 0; j < m_FingerNodes.size(); ++j)
+			{
+				if (nodes[m_FingerNodes[j]].name == name)
+				{
+					// 左右の骨は、体の左右(X)で鏡に映した向きになっているので、回転も X で鏡に映す
+					const Quaternion& q = m_FingerRotations[j];
+					m_LeftMagFingerRotations[i] = Quaternion(q.x, -q.y, -q.z, q.w);
+					break;
+				}
+			}
+		}
 	}
 }
 
@@ -838,10 +861,20 @@ void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
 		const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
 		return t * t * (3.0f - 2.0f * t); // 始めと終わりをなめらかに
 	};
+	// 手応え: at から width の間だけ、すばやく出てゆっくり戻る山(一番高い所でおよそ 1)
+	auto impact = [](float x, float at, float width)
+	{
+		if (width <= 0.0f || x < at || x > at + width)
+		{
+			return 0.0f;
+		}
+		const float k = (x - at) / width;
+		return std::sin(DirectX::XM_PI * k) * (1.0f - k) * 1.7f;
+	};
 	const float pouchStart = 0.05f;                  // 左手がポーチへ向かう
 	const float pouchArrive = s.reloadGrabAt - 0.03f; // ポーチに着く
 	const float pouchLeave = s.reloadGrabAt + 0.04f;  // マガジンを持って離れる
-	const float insertStart = s.reloadInsertAt - 0.05f; // 差し込み口の下に着いて、差し始める
+	const float insertStart = s.reloadInsertAt - 0.04f; // 差し込み口の下に着いて、勢いよく差し始める
 	const float slideArrive = s.reloadRackAt - 0.08f;   // (空から)スライドの上に着く
 	const float pullStart = s.reloadRackAt - 0.06f;     // (空から)スライドを引き始める
 	const float returnStart = empty ? s.reloadRackAt + 0.02f : s.reloadInsertAt + 0.01f; // 両手持ちへ戻り始める
@@ -854,8 +887,13 @@ void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
 	const Matrix leftGripInGun = (*leftNow) * gunInverse;
 	const Vector3 leftGripPole = leftElbowNow->Translation() - leftShoulderNow->Translation();
 
-	// ---- 1. 銃を胸の前へ引き寄せて傾ける(右腕の IK)----
+	// ---- 1. 上半身を少しかがめ、銃を胸の前へ引き寄せて傾ける(右腕の IK)----
 	const float poseWeight = weight * phase(p, 0.0f, 0.15f) * (1.0f - phase(p, gunOutStart, 1.0f));
+	if (poseWeight > 0.001f)
+	{
+		TwistChain(model, m_SpineNodes, 0.0f, -s.reloadSpinePitchDeg * kDegToRad * poseWeight);
+		model.RefreshBones();
+	}
 	const Matrix* chest = m_ChestNode >= 0 ? model.GetNodeGlobal(m_ChestNode) : nullptr;
 	if (poseWeight > 0.001f && chest != nullptr)
 	{
@@ -869,8 +907,17 @@ void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
 			0.0f, 1.0f, 0.0f, 0.0f,
 			m_ModelForward.x, m_ModelForward.y, m_ModelForward.z, 0.0f,
 			0.0f, 0.0f, 0.0f, 1.0f);
-		Matrix reloadGun = tilt * character;
-		reloadGun.Translation(chest->Translation() + ToModel(s.reloadGunOffset));
+		// 手応え(銃の座標で): マガジンを落とすときに払う / 押し込まれて上へ跳ねる / スライドが戻って前へ押し出される。
+		// 回転は傾きの前に掛け、ずれは傾けた銃の上・前の向きへ足す
+		const float flick = impact(p, s.reloadDropAt - 0.03f, s.reloadImpactLength);
+		const float slap = impact(p, s.reloadInsertAt, s.reloadImpactLength);
+		const float kick = empty ? impact(p, s.reloadRackAt, s.reloadImpactLength) : 0.0f;
+		const Matrix jolt =
+			Matrix::CreateRotationZ(-s.reloadFlickDeg * kDegToRad * flick) *
+			Matrix::CreateRotationX((-s.reloadSlapPitchDeg * slap + s.reloadRackDipDeg * kick) * kDegToRad);
+		Matrix reloadGun = jolt * tilt * character;
+		reloadGun.Translation(chest->Translation() + ToModel(s.reloadGunOffset) +
+			Vector3::TransformNormal(Vector3(0.0f, s.reloadSlapLift * slap, s.reloadRackKick * kick), tilt * character));
 
 		Vector3 scale, fromPosition, toPosition;
 		Quaternion fromRotation, toRotation;
@@ -964,16 +1011,20 @@ void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
 	}
 	else if (p < s.reloadInsertAt)
 	{
-		// 差し込む: マガジンと手が、差し込み口へまっすぐ上がる
-		want = insertKey(s.reloadInsertDistance * (1.0f - phase(p, insertStart, s.reloadInsertAt)));
+		// 差し込む: マガジンと手が、差し込み口へまっすぐ、だんだん速く上がる(手のひらで叩き込む)
+		const float t = std::clamp((p - insertStart) / (s.reloadInsertAt - insertStart), 0.0f, 1.0f);
+		want = insertKey(s.reloadInsertDistance * (1.0f - t * t));
 	}
 	else if (!empty)
 	{
-		want = mix(insertKey(0.0f), grip, phase(p, returnStart, returnEnd));
+		// 押し込んだ手は少し行き過ぎてから戻る
+		const float push = -s.reloadSlapOvershoot * impact(p, s.reloadInsertAt, s.reloadImpactLength);
+		want = mix(insertKey(push), grip, phase(p, returnStart, returnEnd));
 	}
 	else if (p < slideArrive)
 	{
-		want = mix(insertKey(0.0f), slideKey(0.0f), phase(p, s.reloadInsertAt + 0.02f, slideArrive));
+		const float push = -s.reloadSlapOvershoot * impact(p, s.reloadInsertAt, s.reloadImpactLength);
+		want = mix(insertKey(push), slideKey(0.0f), phase(p, s.reloadInsertAt + 0.02f, slideArrive));
 	}
 	else if (p < s.reloadRackAt)
 	{
@@ -988,6 +1039,20 @@ void PlayerAnimator::ApplyReload(SkinnedModel& model, bool caught)
 	// ---- 3. 左腕の IK と手首の向き ----
 	model.ApplyTwoBoneIK(m_LeftShoulder, m_LeftElbow, m_LeftHand, want.position, want.pole);
 	model.OrientBone(m_LeftElbow, m_LeftHand, Matrix::CreateFromQuaternion(want.rotation), s.forearmTwistShare);
+	// マガジンを持っている間は、指でマガジンを握る(つかむ少し前に握り始め、差さりきったら離す)
+	if (s.reloadMagFingers && m_LeftMagFingerRotations.size() == m_LeftFingerNodes.size())
+	{
+		const float hold = weight * phase(p, s.reloadGrabAt - 0.04f, s.reloadGrabAt) *
+			(1.0f - phase(p, s.reloadInsertAt, s.reloadInsertAt + 0.05f));
+		if (hold > 0.001f)
+		{
+			for (std::size_t i = 0; i < m_LeftFingerNodes.size(); ++i)
+			{
+				const Quaternion now = model.GetLocalRotation(m_LeftFingerNodes[i]);
+				model.SetLocalRotation(m_LeftFingerNodes[i], Quaternion::Slerp(now, m_LeftMagFingerRotations[i], hold));
+			}
+		}
+	}
 	model.RefreshBones();
 
 	// ---- 4. マガジン: 抜けたら落とし(Game へ知らせる)、つかんでから差さるまでは左手と一緒 ----

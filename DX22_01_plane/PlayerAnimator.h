@@ -164,14 +164,15 @@ public:
 		float recoilDamping = 0.55f;    // ばねの収まりやすさ(0〜1。小さいほど戻るときに行き過ぎる)
 
 		// ---- リロード(手続きで動かす。時刻はリロードの進み 0〜1)----
-		// 銃を胸の前へ引き寄せて傾ける → 古いマガジンが落ちる → 左手が腰のポーチから新しいマガジンを取る →
-		// 下から差し込む → 空からなら左手でスライドを上から引く → 両手持ちに戻る。頭は銃の方を見る
+		// 銃を胸の前へ引き寄せて大きく傾ける → 銃を払って古いマガジンを落とす → 左手が腰のポーチから新しいマガジンを取る →
+		// 下から勢いよく押し込む(銃が跳ねる)→ 空からなら左手でスライドを上から引いて離す(銃が前へ押し出される)→
+		// 両手持ちに戻る。上半身は少しかがみ、頭は銃をのぞき込む
 		bool reloadMotion = true;
 		// 胸(Spine2)から見た、リロードするときの握る位置(右・上・前、cm)と、銃の傾き(度)
-		DirectX::SimpleMath::Vector3 reloadGunOffset{ 6.0f, -16.0f, 30.0f };
-		float reloadGunPitchDeg = 20.0f; // 銃口を上へ
-		float reloadGunRollDeg = 20.0f;  // 銃の上を右へ倒す(差し込み口が左手の方を向く)
-		float reloadGunYawDeg = -10.0f;  // 銃口を内側(左)へ
+		DirectX::SimpleMath::Vector3 reloadGunOffset{ 4.0f, -9.0f, 28.0f };
+		float reloadGunPitchDeg = 15.0f; // 銃口を上へ
+		float reloadGunRollDeg = 35.0f;  // 銃の上を右へ倒す(差し込み口が左手の方を向く)
+		float reloadGunYawDeg = -15.0f;  // 銃口を内側(左)へ
 		// 腰(Hips)から見た、マガジン入れ(ポーチ)の位置。左手の手のひらの中心がここへ来る(右・上・前、cm)
 		DirectX::SimpleMath::Vector3 reloadPouch{ -16.0f, 2.0f, 12.0f };
 		float reloadMagTiltDeg = 15.0f;    // マガジンを差す向きの傾き(グリップは下へ行くほど後ろへ傾いている)
@@ -181,6 +182,16 @@ public:
 		float reloadRackDistance = 6.0f;   // スライドを手前へ引く距離(cm)
 		float reloadHeadPitchDeg = 18.0f;  // 銃を見るために頭を下げる角度
 		float reloadHeadYawDeg = 8.0f;     // 銃の方(右)へ向ける角度
+		float reloadSpinePitchDeg = 6.0f;  // 上半身を前へかがめる角度(銃をのぞき込む)
+		// 手応え(その瞬間だけ銃が動いて、すぐ戻る)
+		float reloadFlickDeg = 14.0f;      // マガジンを落とすとき、銃を払う角度(銃の上を右へ)
+		float reloadSlapLift = 1.5f;       // マガジンを手のひらで押し込んだとき、銃が上へ跳ねる量(cm)
+		float reloadSlapPitchDeg = 4.0f;   // 同じく銃口が上へ跳ねる角度
+		float reloadSlapOvershoot = 0.8f;  // 押し込む手が、差さりきる所の先まで行き過ぎる量(cm)
+		float reloadRackKick = 1.5f;       // (空から)スライドを離したとき、銃が前へ押し出される量(cm)
+		float reloadRackDipDeg = 4.0f;     // 同じく銃口が下がる角度
+		float reloadImpactLength = 0.08f;  // 手応えの長さ(リロードの進み)
+		bool reloadMagFingers = true;      // マガジンを持っている間、左手の指でマガジンを握る(右手の銃の握りを左右反転した形)
 		// 時刻
 		float reloadDropAt = 0.08f;    // 古いマガジンが抜けて落ちる
 		float reloadGrabAt = 0.38f;    // ポーチで新しいマガジンをつかむ(このとき手に出る)
@@ -488,6 +499,7 @@ private:
 	bool m_HasLeftGrip = false;
 	std::vector<int> m_LeftFingerNodes;                         // 左手の指の骨
 	std::vector<DirectX::SimpleMath::Quaternion> m_LeftFingerRotations; // お手本での左手の指のローカルな回転
+	std::vector<DirectX::SimpleMath::Quaternion> m_LeftMagFingerRotations; // マガジンを握る左手の指(右手の銃の握りを左右反転)
 	DirectX::SimpleMath::Matrix m_LeftHandInGun;                // 銃から見た左手: 左手 = これ × 銃
 	// 左手首の座標で見た、指の向き・手のひらの向き・手のひらの中心(お手本の指の付け根から求める)
 	DirectX::SimpleMath::Vector3 m_LeftFingerLocal{ 0.0f, 1.0f, 0.0f };
