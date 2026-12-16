@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <clocale>
 #include <cstring>
+#include <string>
+#include <unordered_map>
 
 HRESULT Renderer::CompileShader(const char* szFileName, LPCSTR szEntryPoint, LPCSTR szShaderModel, void** ppShaderObject, int* pShaderObjectSize)
 {
@@ -106,6 +108,31 @@ namespace
 		out.assign(bytes, bytes + size);
 		delete[] static_cast<unsigned char*>(object);
 	}
+
+	// 一度用意したシェーダーを覚えておく表。
+	// 箱や家具はオブジェクトごとに同じシェーダーを頼むので、毎回コンパイルすると起動が何十秒も遅くなる。
+	// 同じものは覚えておいた結果(バイトコードと id)をそのまま渡す。id が同じになるので、PSO も共通になる
+	std::unordered_map<std::string, VertexShader> g_VertexShaderCache;
+	std::unordered_map<std::string, PixelShader> g_PixelShaderCache;
+
+	// 頂点シェーダーは、同じファイルでも頂点の並びが違えば別の物として覚える
+	std::string MakeVertexShaderKey(const char* fileName, const D3D12_INPUT_ELEMENT_DESC* layout, unsigned int numElements)
+	{
+		std::string key = fileName;
+		for (unsigned int i = 0; i < numElements; ++i)
+		{
+			const D3D12_INPUT_ELEMENT_DESC& element = layout[i];
+			key += '|';
+			key += element.SemanticName != nullptr ? element.SemanticName : "";
+			key += std::to_string(element.SemanticIndex) + ',' +
+				std::to_string(static_cast<int>(element.Format)) + ',' +
+				std::to_string(element.InputSlot) + ',' +
+				std::to_string(element.AlignedByteOffset) + ',' +
+				std::to_string(static_cast<int>(element.InputSlotClass)) + ',' +
+				std::to_string(element.InstanceDataStepRate);
+		}
+		return key;
+	}
 }
 
 //--------------------------------------------------------------------------------------
@@ -116,6 +143,14 @@ namespace
 HRESULT Renderer::CreateVertexShader(VertexShader& out, const D3D12_INPUT_ELEMENT_DESC* layout,
 	unsigned int numElements, const char* fileName)
 {
+	const std::string key = MakeVertexShaderKey(fileName, layout, numElements);
+	const auto cached = g_VertexShaderCache.find(key);
+	if (cached != g_VertexShaderCache.end())
+	{
+		out = cached->second;
+		return S_OK;
+	}
+
 	void* object = nullptr;
 	int size = 0;
 	HRESULT hr = CompileShader(fileName, "main", "vs_5_0", &object, &size);
@@ -123,6 +158,7 @@ HRESULT Renderer::CreateVertexShader(VertexShader& out, const D3D12_INPUT_ELEMEN
 	TakeBytecode(object, size, out.code);
 	out.layout.assign(layout, layout + numElements);
 	out.id = m_NextShaderId++;
+	g_VertexShaderCache.emplace(key, out); // 失敗したときは覚えない(次に頼まれたらもう一度試す)
 	return S_OK;
 }
 
@@ -131,11 +167,19 @@ HRESULT Renderer::CreateVertexShader(VertexShader& out, const D3D12_INPUT_ELEMEN
 //--------------------------------------------------------------------------------------
 HRESULT Renderer::CreatePixelShader(PixelShader& out, const char* fileName)
 {
+	const auto cached = g_PixelShaderCache.find(fileName);
+	if (cached != g_PixelShaderCache.end())
+	{
+		out = cached->second;
+		return S_OK;
+	}
+
 	void* object = nullptr;
 	int size = 0;
 	HRESULT hr = CompileShader(fileName, "main", "ps_5_0", &object, &size);
 	if (FAILED(hr)) return hr;
 	TakeBytecode(object, size, out.code);
 	out.id = m_NextShaderId++;
+	g_PixelShaderCache.emplace(fileName, out);
 	return S_OK;
 }

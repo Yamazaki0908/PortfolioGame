@@ -1,5 +1,8 @@
 ﻿#include "ModelTexture.h"
 
+#include <map>
+#include <string>
+
 #include <assimp/material.h>
 #include <assimp/scene.h>
 
@@ -65,6 +68,20 @@ bool LoadTextureFile(const std::filesystem::path& path,
 	std::ostream& log)
 {
 	outTexture.reset();
+
+	// 同じ画像は 1 回だけ読み込み、モデルどうし・マテリアルどうしで共有する
+	// (ランタンは 1 個で同じ画像を 3 つのマテリアルに使い、館に何個も置くので、毎回読むと遅く、メモリも食う)。
+	// weak_ptr で覚えておくので、使うモデルが全部なくなれば画像も解放される。
+	// "a/b.png" と "a\b.png" が別物にならないよう、区切りなどをそろえた形を鍵にする
+	static std::map<std::wstring, std::weak_ptr<Texture>> cache;
+	const std::wstring key = path.lexically_normal().wstring();
+	if (std::shared_ptr<Texture> cached = cache[key].lock())
+	{
+		outTexture = cached;
+		log << "  texture shared: " << path.string() << "\n";
+		return true;
+	}
+
 	// WIC は PNG / JPG などを読める Windows の機能
 	const HRESULT hr = Renderer::CreateTextureFromFile(path.wstring().c_str(), outTexture);
 	if (FAILED(hr))
@@ -74,6 +91,7 @@ bool LoadTextureFile(const std::filesystem::path& path,
 			<< static_cast<unsigned int>(hr) << std::dec << "\n";
 		return false;
 	}
+	cache[key] = outTexture;
 	log << "  texture loaded: " << path.string() << "\n";
 	return true;
 }
