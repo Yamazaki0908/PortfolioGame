@@ -88,14 +88,33 @@ public:
 		float aimStepMaxTurnSpeedDeg = 450.0f; // そのとき 1 秒に回れる角度の上限
 		float aimStepDoneDeg = 3.0f;         // 残りがこの角度になったら、向き直りをやめる
 
-		// ---- 持ち替え(Q)----
-		// ライト → 銃: ライトを右の腰に付けて消す → 右手で左脇のホルスターから銃を抜く → 両手で持つ。
-		// 銃 → ライト はその逆。時刻は「ライト → 銃」の向きで、持ち替えの進み(0 = ライト、1 = 銃)。
-		// 途中でもう一度押すと、そこから引き返す。持ち替えている間は構えられない
-		float swapSeconds = 0.9f;   // 持ち替えにかかる時間(秒)
-		float swapLightAt = 0.3f;   // ライトを腰に付ける(銃 → ライトなら、ここで手に取る)
-		float swapLightSwitchAt = 0.1f; // ライトを消す(下ろし始めてすぐ。銃 → ライトなら、ほぼ構え終えてから点く)
-		float swapGunAt = 0.55f;    // 銃をホルスターから抜く(銃 → ライトなら、ここでしまう)
+		// ---- 銃を出す・しまう(Q)----
+		// 出す: 空いている右手を右太もものホルスターへ下ろす → 銃を抜く → 低く構える。
+		// しまうはその逆。時刻は「出す」向きで、進み(0 = しまっている、1 = 手に持っている)。
+		// 途中でもう一度押すと、そこから引き返す。出し入れの途中は構えられない。
+		// ペンライトは左手(か胸のポーチ)なので、銃を出し入れしても消えない
+		float swapSeconds = 0.6f;   // 出し入れにかかる時間(秒)
+		float swapGunAt = 0.4f;     // 銃をホルスターから抜く(しまうときは、ここでホルスターに入る)
+
+		// ---- ペンライトを出す・しまう(F / Y で手動、明るさで自動)----
+		// 出す: 左手を胸のポーチへ伸ばしてペンライトを抜く → 肩の高さへ上げて点ける。しまうはその逆(先に消す)。
+		// 時刻は「出す」向きで、進み(0 = ポーチの中、1 = 左手に持っている)。
+		// 構えている間・リロードの途中は動かさず、終わってから出し入れする。出し入れの途中は構えない
+		float lightSwapSeconds = 0.7f; // 出し入れにかかる時間(秒)
+		float lightAttachAt = 0.45f;   // ペンライトがポーチから抜ける(しまうときは、ここでポーチに入る)
+		float lightOnAt = 0.9f;        // 出すとき、ここで点ける
+		// 自動: 「見えやすさ」(Game が渡す。立っている所と、向いている先の部屋の明るさのうち一番暗いもの。
+		// 自分のライトは入らない)で決める。明るくてライトがいらない所ではしまい、見えづらい・見えない所では出す:
+		//   lightDarkBelow より暗い(見えづらい)が lightDrawDelay 秒続いたら出す(すぐ出す)
+		//   lightBrightAbove より明るい(ライトがいらない)が lightStowDelay 秒続いたらしまう(明るい所に落ち着いてから)
+		// 2 つの値の間(炎の揺らぎなど)では今のまま、待っている時間も進めない。
+		// F で切り替えたら、次に見えやすさが変わるまで、手で決めた方を守る。
+		// (明かりのない部屋は 0.16 くらい、明かりの下は 0.45〜0.7 くらい、明かりの届く端は 0.25〜0.4 くらい)
+		bool autoLight = true;
+		float lightDarkBelow = 0.34f;
+		float lightBrightAbove = 0.42f;
+		float lightDrawDelay = 0.3f;
+		float lightStowDelay = 3.0f;
 
 		float gravity = 20.0f;       // 重力の強さ
 		float radius = 0.35f;        // カプセルの半径
@@ -157,34 +176,50 @@ public:
 	// しゃがみたいか(ボタンで切り替えた状態。高さはこれに向かって少しずつ変わる)
 	bool WantsCrouch() const { return m_WantsCrouch; }
 
-	// ---- 持っているもの(Q キー / 十字キーの上で持ち替え) ----
-	// ライトを持っているときは右手でライトを構え、銃を持っているときは銃を下げて持つ。
-	// 銃を持っている間、ライトは腰に付けて消している(暗い中を進むことになる)。
+	// ---- 銃を出す・しまう(Q キー / 十字キーの上) ----
+	// 右手は、銃をしまっている間は空いている。銃を出すと、ペンライトを左手に持っている間は右手だけで持ち
+	// (構えたら、ペンライトを握った左のこぶしを右手首の下に添える)、ペンライトをしまっている間は両手で持つ。
 	enum class Equipment
 	{
-		Flashlight,
-		Gun,
+		Unarmed, // 銃は右太もものホルスターの中(右手は空いている)
+		Gun,     // 銃を手に持っている
 	};
-	// 持ち替えの途中は、持ち替えた先(これから持つもの)を返す
+	// 出し入れの途中は、出し入れした先(これからの状態)を返す
 	Equipment GetEquipment() const { return m_Equipment; }
-	// 持ち替えの動きなしで、すぐに持ち替える
+	// 出し入れの動きなしで、すぐにその状態にする
 	void SetEquipment(Equipment equipment)
 	{
 		m_Equipment = equipment;
 		m_SwapPosition = equipment == Equipment::Gun ? 1.0f : 0.0f;
 	}
-	// 持ち替えの進み(0 = ライトを手に持っている、1 = 銃を手に持っている。途中は持ち替えの動きの途中)
+	// 出し入れの進み(0 = しまっている、1 = 銃を手に持っている。途中は出し入れの動きの途中)
 	float GetSwapPosition() const { return m_SwapPosition; }
 	bool IsSwapping() const { return m_SwapPosition != (m_Equipment == Equipment::Gun ? 1.0f : 0.0f); }
-	// 銃を手に持っているか(ホルスターから抜いた後。撃つ・リロードは、これが true で持ち替えていないとき)
+	// 銃を手に持っているか(ホルスターから抜いた後。撃つ・リロードは、これが true で出し入れしていないとき)
 	bool IsGunInHand() const { return m_SwapPosition > m_Settings.swapGunAt; }
-	// false にすると持ち替えない(リロードの途中など)
+	// false にすると出し入れしない(リロードの途中など)
 	void SetSwapAllowed(bool allowed) { m_SwapAllowed = allowed; }
 
-	// ---- 懐中電灯(F キー / Y ボタンで点灯・消灯) ----
-	// 点けると周りが見えるが、敵からも見つかりやすくなる。ライトを腰に付けている間(銃を持っている間)は消えている。
-	bool IsFlashlightOn() const { return m_FlashlightOn && m_SwapPosition < m_Settings.swapLightSwitchAt; }
-	void SetFlashlightOn(bool on) { m_FlashlightOn = on; }
+	// ---- 懐中電灯(ペンライト。F キー / Y ボタンで出す・しまう。暗い所では自動で出す) ----
+	// 出している間は点いている。周りが見えるが、敵からも見つかりやすくなる。
+	// 左手に持つので、銃を持っていても使える。しまうと左手が空き、銃を両手で持てる
+	bool IsFlashlightOn() const { return m_LightOut && m_LightPosition >= m_Settings.lightOnAt; }
+	// 出し入れの動きなしで、すぐに出した(点けた)・しまった状態にする
+	void SetFlashlightOn(bool on)
+	{
+		m_LightOut = on;
+		m_LightPosition = on ? 1.0f : 0.0f;
+	}
+	// 出しているか(出し入れの途中は、出し入れした先)
+	bool IsLightOut() const { return m_LightOut; }
+	// 出し入れの進み(0 = ポーチの中、1 = 左手に持っている)
+	float GetLightPosition() const { return m_LightPosition; }
+	bool IsLightSwapping() const { return m_LightPosition != (m_LightOut ? 1.0f : 0.0f); }
+	// false にすると出し入れを進めない(リロードの途中など。終わってから続ける)
+	void SetLightSwapAllowed(bool allowed) { m_LightSwapAllowed = allowed; }
+	// 見えやすさ(立っている所と向いている先の部屋の明るさの一番暗いもの。Game が毎フレーム渡す。自動で出す・しまうのに使う)
+	void SetRoomBrightness(float brightness) { m_RoomBrightness = brightness; }
+	float GetRoomBrightness() const { return m_RoomBrightness; }
 	// ライトの位置と向き。3D モデルの手に持ったライトがあれば、そのレンズの位置と光の向き
 	// (SetHeldLight で毎フレーム受け取る)。なければ、体の手元から正面の少し下を照らす向き。
 	// 敵の判定(光が見えるか)もこれを使うので、画面の光と判定がずれない。
@@ -266,6 +301,8 @@ private:
 	InputState ReadInput() const;
 	// しゃがむ・立つときに、身長を少しずつ変える
 	void UpdateHeight(float deltaTime);
+	// ペンライトを出す・しまう(手で切り替え・明るさで自動)と、出し入れの進み
+	void UpdateLight(bool toggle);
 	// 速さや接地から、今の動きの状態(MoveState)を決める
 	void UpdateMoveState(bool runRequested);
 	// 旋回を始める(curve がなければ false)
@@ -285,12 +322,17 @@ private:
 	bool m_Grounded = false;
 	bool m_InputEnabled = true;
 	bool m_HasMoveInput = false;
-	bool m_FlashlightOn = true; // 最初は点けた状態で始まる
+	bool m_LightOut = true;         // ペンライトを出しているか(最初は出して点けた状態で始まる)
+	float m_LightPosition = 1.0f;   // 出し入れの進み(0 = ポーチの中、1 = 左手に持っている)
+	bool m_LightSwapAllowed = true;
+	float m_RoomBrightness = -1.0f; // 部屋の明るさ(まだ受け取っていなければ -1)
+	int m_DarkState = -1;           // 自動の判定: -1 = まだ決めていない、0 = 明るい所、1 = 暗い所
+	float m_DarkTimer = 0.0f;       // 判定と違う明るさが続いている時間
 	DirectX::SimpleMath::Vector3 m_HeldLightPosition{ 0.0f, 0.0f, 0.0f }; // 手に持ったライトのレンズ
 	DirectX::SimpleMath::Vector3 m_HeldLightDirection{ 0.0f, 0.0f, 1.0f }; // 手に持ったライトの光の向き
 	bool m_HasHeldLight = false;
-	Equipment m_Equipment = Equipment::Flashlight; // 最初はライトを持っている
-	float m_SwapPosition = 0.0f;  // 持ち替えの進み(0 = ライト、1 = 銃)
+	Equipment m_Equipment = Equipment::Unarmed; // 最初は銃をしまっている(ライトだけ)
+	float m_SwapPosition = 0.0f;  // 銃の出し入れの進み(0 = しまっている、1 = 手に持っている)
 	bool m_SwapAllowed = true;
 	MoveState m_MoveState = MoveState::Idle;
 

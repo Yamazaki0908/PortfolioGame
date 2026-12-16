@@ -37,8 +37,15 @@ void VolumetricLight::Draw(Camera& camera, const SceneLighting& lighting)
 	constants.cameraPosition = DirectX::XMFLOAT4(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.0f);
 	constants.params = DirectX::XMFLOAT4(m_Settings.density, m_Settings.intensity,
 		(std::clamp)(m_Settings.forwardScatter, 0.0f, 0.95f), static_cast<float>((std::max)(m_Settings.steps, 1)));
+	m_Time += 1.0f / 60.0f; // ゲームは 1/60 秒ずつ進むので、描くたびに足す(大きくなりすぎたら戻す)
+	if (m_Time > 10000.0f)
+	{
+		m_Time = 0.0f;
+	}
 	constants.params2 = DirectX::XMFLOAT4(m_Settings.maxDistance, (std::max)(m_Settings.falloffDistance, 0.01f),
-		m_Settings.beamSharpness, 0.0f);
+		m_Settings.beamSharpness, m_Time);
+	constants.params3 = DirectX::XMFLOAT4(m_Settings.dustAmount, m_Settings.dustScale,
+		m_Settings.dustDetailScale, m_Settings.dustSpeed);
 
 	// ---- 2. 深度バッファを「読む用」にして、画面全体に加算で描く ----
 	Renderer::BeginDepthRead();

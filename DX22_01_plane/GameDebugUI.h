@@ -8,6 +8,7 @@
 #include "FlashlightShadow.h"
 #include "StageLights.h"
 #include "VolumetricLight.h"
+#include "DustMotes.h"
 
 class Enemy;
 class Gun;
@@ -60,6 +61,43 @@ public:
 		bool flashHeldByPlayer = true;
 		bool flashFollowCamera = true;
 		bool flashEnabled = true; // デバッグ用の主電源。プレイヤーの F キーとは別
+
+		// ---- 懐中電灯の明るさ ----
+		// 光は距離の 2 乗で弱まる(半分の距離で 0.5、その 2 倍の距離で 0.2)。強さ 6 で、2.5m 先が今までの強さ 2 くらい
+		float flashTint[3] = { 1.0f, 0.95f, 0.8f }; // ライトの色(少し黄色い白)
+		float flashIntensity = 6.0f;                 // 強さ
+		float flashHalfDistance = 2.5f;              // 光が半分に弱まる距離(m)
+		// ---- 光の模様(光の中心 = 0、外側の角度 = 1 の割合)----
+		float flashCore = 0.25f;         // 明るい芯の大きさ
+		float flashRingAt = 0.45f;       // 反射板の輪の位置
+		float flashRingWidth = 0.08f;    // 輪の太さ
+		float flashRingStrength = 0.3f;  // 輪の明るさ
+		float flashSpill = 0.25f;        // 外へうすく広がる光の明るさ
+		float flashWobble = 0.05f;       // ムラ(レンズの傷・反射板のゆがみ)
+
+		// ---- 懐中電灯の跳ね返り ----
+		// 光が当たった壁の少し手前に、壁の色に染まった弱い点の光を置く(照らしていない床や自分の背中がうっすら明るくなる)
+		bool bounceEnabled = true;
+		float bounceStrength = 0.04f;                // ライトの色の何倍で跳ね返すか
+		float bounceTint[3] = { 0.55f, 0.42f, 0.30f }; // 壁の色(木の色)
+		float bounceReach = 6.0f;                    // この距離までの壁に当たったときだけ跳ね返す(m)
+		float bounceRange = 3.0f;                    // 跳ね返った光の届く距離(m)。大きいと壁の向こうへ漏れる
+		float bounceWallOffset = 0.35f;              // 壁から手前へ離す距離(m)
+
+		// ---- つや ----
+		float specularShininess = 32.0f; // 鋭さ(大きいほど小さく鋭い光)
+		float specularStrength = 1.5f;   // 強さ
+
+		// ---- 露出(目の慣れ)----
+		// カメラの見ている所の明るさを測り、暗い所では少し明るく、明るい所では少し暗く見せる
+		bool autoExposure = true;
+		float exposure = 1.0f;           // 自動でないときの露出
+		float exposureKey = 0.3f;        // 目指す平均の明るさ
+		float exposureAdapt = 0.6f;      // 0 = 慣れない、1 = 完全に合わせる
+		float exposureMin = 0.6f;        // 明るい部屋でも、これより暗くしない
+		float exposureMax = 1.4f;        // 真っ暗な部屋が昼間のように見えないよう、低く抑える
+		float exposureDownSpeed = 3.0f;  // 明るい所に出たときに慣れる速さ
+		float exposureUpSpeed = 0.6f;    // 暗い所に慣れる速さ(本物の目と同じく、ゆっくり)
 	};
 
 	// 「カメラ」タブ: editPose をオンにすると、追従カメラの代わりにこの位置から見る
@@ -133,7 +171,7 @@ public:
 	void DrawSound(SoundEffects& sound, PlayerAnimator::Settings& animation);
 	// 「光と影」タブ: 懐中電灯の光の筋(空気の濃さ・明るさなど)と影、ステージの明かりをスライダーで調整する
 	void DrawLightEffects(VolumetricLight::Settings& beam, FlashlightShadow::Settings& shadow,
-		StageLights::Settings& lamps);
+		StageLights::Settings& lamps, DustMotes::Settings& dust);
 
 	const DebugDrawSettings& GetDebugDrawSettings() const { return m_DebugDraw; }
 	const LightingSettings& GetLightingSettings() const { return m_Lighting; }

@@ -19,7 +19,8 @@ cbuffer VolumetricBuffer : register(b1)
     matrix InvViewProjection; // 画面の座標 → ワールド座標
     float4 CameraPosition;    // xyz = カメラの位置
     float4 VolumeParams;      // x = 空気の濃さ、y = 強さ、z = 前方散乱の強さ(g)、w = 歩数
-    float4 VolumeParams2;     // x = 調べる最大の距離(m)、y = 光が半分に弱まる距離(m)、z = 円すいの絞り
+    float4 VolumeParams2;     // x = 調べる最大の距離(m)、y = 光が半分に弱まる距離(m)、z = 円すいの絞り、w = 経過時間(秒)
+    float4 VolumeParams3;     // x = ほこりのムラ、y = 大きなもやの細かさ(1/m)、z = 細かいほこりの細かさ、w = 流れる速さ(m/秒)
 };
 
 Texture2D<float> DepthTexture : register(t0);
@@ -30,11 +31,33 @@ struct PS_IN
     float2 uv : TEXCOORD0;    // 画面の左上 = (0, 0)、右下 = (1, 1)
 };
 
-// ピクセルごとに 0〜1 のばらばらな値(Interleaved Gradient Noise)。
+// InterleavedGradientNoise(ピクセルごとのばらばらな値)は modelLighting.hlsli にある。
 // 歩き始めの位置を少しずつずらすと、歩数が少なくても縞模様が目立たない
-float InterleavedGradientNoise(float2 pixel)
+
+// 3D の点 → 0〜1 のばらばらな値
+float Hash(float3 p)
 {
-    return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
+    p = frac(p * float3(443.897f, 441.423f, 437.195f));
+    p += dot(p, p.yzx + 19.19f);
+    return frac((p.x + p.y) * p.z);
+}
+
+// なめらかにつながった 3D のノイズ(格子の 8 つの角の値を、なめらかに混ぜる)
+float ValueNoise(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * (3.0f - 2.0f * f);
+    float n000 = Hash(i);
+    float n100 = Hash(i + float3(1.0f, 0.0f, 0.0f));
+    float n010 = Hash(i + float3(0.0f, 1.0f, 0.0f));
+    float n110 = Hash(i + float3(1.0f, 1.0f, 0.0f));
+    float n001 = Hash(i + float3(0.0f, 0.0f, 1.0f));
+    float n101 = Hash(i + float3(1.0f, 0.0f, 1.0f));
+    float n011 = Hash(i + float3(0.0f, 1.0f, 1.0f));
+    float n111 = Hash(i + float3(1.0f, 1.0f, 1.0f));
+    return lerp(lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y),
+                lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
 }
 
 // 前方散乱(Henyey-Greenstein)。cosAngle = 光の進む向きと、目へ向かう向きの cos。
@@ -77,7 +100,7 @@ float4 main(PS_IN input) : SV_TARGET
 
         // 円すいの中か(モデルを照らすときと同じ式)。絞りで累乗して、ふちを細くする
         // (床を照らす円すいは広いので、そのまま筋にすると霧のようにぼやける。芯の方を強く見せる)
-        float cone = smoothstep(FlashParams.y, FlashParams.z, dot(lightToPoint, flashDirection));
+        float cone = FlashCone(lightToPoint, flashDirection);
         cone = pow(cone, VolumeParams2.z);
         // ライトに近いほど明るく(距離の 2 乗で弱まる)、調べる最大の距離に近づくと消える
         float attenuation = 1.0f / (1.0f + (distanceToLight / falloff) * (distanceToLight / falloff));
@@ -86,13 +109,19 @@ float4 main(PS_IN input) : SV_TARGET
         float phase = Phase(dot(lightToPoint, -direction), VolumeParams.z);
 
         // 影: この点とライトの間に物があれば、ここの空気には光が当たっていない(光の筋が途切れる)
+        // ほこりの濃さ: 大きなもや + 細かいほこり を、時間でゆっくり流す(光の中だけ計算する)
         float shadow = 1.0f;
+        float density = 1.0f;
         if (cone > 0.001f)
         {
             shadow = FlashShadow(samplePoint);
+            float3 drift = float3(1.0f, 0.4f, 0.6f) * (VolumeParams2.w * VolumeParams3.w);
+            float dust = ValueNoise(samplePoint * VolumeParams3.y + drift) * 0.65f +
+                ValueNoise(samplePoint * VolumeParams3.z - drift * 1.7f) * 0.35f;
+            density = lerp(1.0f - VolumeParams3.x, 1.0f + VolumeParams3.x, dust);
         }
 
-        scattered += cone * attenuation * fade * phase * shadow * stepLength;
+        scattered += cone * attenuation * fade * phase * shadow * density * stepLength;
         t += stepLength;
     }
 
@@ -100,6 +129,7 @@ float4 main(PS_IN input) : SV_TARGET
     // (肩越しのカメラはほぼ光と同じ向きを見ているので、そのまま足すと画面の真ん中が真っ白に飛ぶ)
     // 消えているときはライトの色が 0 なので、何も足されない
     float amount = 1.0f - exp(-scattered * VolumeParams.x);
-    float3 color = FlashColor.rgb * amount * VolumeParams.y;
+    // 画面はトーンマップの後なので、露出(目の慣れ)だけ合わせる
+    float3 color = FlashColor.rgb * amount * VolumeParams.y * ExposureParams.x;
     return float4(color, 1.0f);
 }

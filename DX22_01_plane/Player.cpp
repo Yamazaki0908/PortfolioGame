@@ -74,8 +74,11 @@ void Player::Respawn()
 	m_StandBlocked = false;
 	m_Grounded = false;
 	m_HasMoveInput = false;
-	m_FlashlightOn = true;
-	m_Equipment = Equipment::Flashlight;
+	m_LightOut = true;
+	m_LightPosition = 1.0f;
+	m_DarkState = -1; // 始めた所の明るさで、出すかしまうかをすぐに決め直す
+	m_DarkTimer = 0.0f;
+	m_Equipment = Equipment::Unarmed;
 	m_SwapPosition = 0.0f;
 	m_MoveState = MoveState::Idle;
 	m_Turn.kind = TurnKind::None;
@@ -148,6 +151,72 @@ Player::InputState Player::ReadInput() const
 	return input;
 }
 
+// =============================================================================
+// ペンライトを出す・しまう
+//   手で: F / Y を押すたびに、出す ⇔ しまう
+//   自動: 部屋の明るさで「暗い所・明るい所」を決め、それが変わったときだけ出す・しまう。
+//         2 つの値(lightDarkBelow < lightBrightAbove)の間は前の判定のまま、
+//         違う明るさが続いてから変える(暗くなったら lightDrawDelay 秒ですぐ出し、明るい所では
+//         lightStowDelay 秒落ち着いてからしまう。境目・明かりのちらつき・廊下の明かりの下を通るたびに繰り返さない)。
+//         変わったときだけ動くので、手で切り替えた方は、次に明るさが変わるまでそのまま
+//   進み: 出す・しまう先へ lightSwapSeconds かけて動かす。構えている間・リロードの途中は止めておく
+// =============================================================================
+void Player::UpdateLight(bool toggle)
+{
+	if (toggle)
+	{
+		m_LightOut = !m_LightOut;
+	}
+	if (m_Settings.autoLight && m_RoomBrightness >= 0.0f)
+	{
+		// 今の見えやすさ: 1 = 見えづらい(ライトがいる)、0 = 明るくてライトがいらない、-1 = その間(どちらとも言えない)
+		int wanted = -1;
+		if (m_RoomBrightness < m_Settings.lightDarkBelow)
+		{
+			wanted = 1;
+		}
+		else if (m_RoomBrightness > m_Settings.lightBrightAbove)
+		{
+			wanted = 0;
+		}
+		if (m_DarkState < 0)
+		{
+			// 始めたとき(やり直したとき)は、判定だけ決めて、ライトは今のまま
+			// (タイトルの後、暗闇でライトを点けて始まる演出をそのまま生かす)。次に変わったら出す・しまう。
+			// 間の明るさなら、見えづらい方
+			m_DarkState = wanted < 0 ? 1 : wanted;
+			m_DarkTimer = 0.0f;
+		}
+		else if (wanted < 0)
+		{
+			// 間の明るさ(炎の揺らぎで少し暗くなった、など)は、待っている時間を進めも戻しもしない
+		}
+		else if (wanted != m_DarkState)
+		{
+			m_DarkTimer += kDeltaTime;
+			const float delay = wanted == 1 ? m_Settings.lightDrawDelay : m_Settings.lightStowDelay;
+			if (m_DarkTimer >= delay)
+			{
+				m_DarkState = wanted;
+				m_LightOut = wanted == 1;
+				m_DarkTimer = 0.0f;
+			}
+		}
+		else
+		{
+			m_DarkTimer = 0.0f;
+		}
+	}
+	if (m_LightSwapAllowed && !m_Aiming)
+	{
+		const float target = m_LightOut ? 1.0f : 0.0f;
+		const float step = kDeltaTime / (std::max)(m_Settings.lightSwapSeconds, 0.05f);
+		m_LightPosition = target > m_LightPosition
+			? (std::min)(target, m_LightPosition + step)
+			: (std::max)(target, m_LightPosition - step);
+	}
+}
+
 void Player::Update()
 {
 	if (m_World == nullptr)
@@ -162,16 +231,12 @@ void Player::Update()
 	{
 		m_WantsCrouch = !m_WantsCrouch;
 	}
-	// 懐中電灯の点灯・消灯は、ライトを持っているときだけ
-	if (input.flashlightToggle && m_Equipment == Equipment::Flashlight && !IsSwapping())
-	{
-		m_FlashlightOn = !m_FlashlightOn;
-	}
-	// ライト ⇔ 銃 の持ち替え(ライトを点けていたかどうかは覚えておき、戻したら元どおり)。
-	// 持ち替えの進みを、持ち替えた先へ swapSeconds かけて動かす(途中で押せば、そこから引き返す)
+	UpdateLight(input.flashlightToggle);
+	// 銃を出す ⇔ しまう。
+	// 出し入れの進みを、その先へ swapSeconds かけて動かす(途中で押せば、そこから引き返す)
 	if (input.equipmentToggle && m_SwapAllowed)
 	{
-		m_Equipment = m_Equipment == Equipment::Flashlight ? Equipment::Gun : Equipment::Flashlight;
+		m_Equipment = m_Equipment == Equipment::Unarmed ? Equipment::Gun : Equipment::Unarmed;
 	}
 	{
 		const float target = m_Equipment == Equipment::Gun ? 1.0f : 0.0f;
@@ -190,7 +255,7 @@ void Player::Update()
 	float& yaw = m_Transform.rotation.y;
 
 	// ---- 銃を構える(旋回の途中なら、終わってから構える)----
-	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun && !IsSwapping() &&
+	m_Aiming = input.aim && m_AimAllowed && m_Equipment == Equipment::Gun && !IsSwapping() && !IsLightSwapping() &&
 		m_Grounded && !IsCrouching() && !IsTurning();
 
 	// しゃがみ > 構え > 走る > 歩く の順で、今の最高速度を決める。

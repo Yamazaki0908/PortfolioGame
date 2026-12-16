@@ -103,25 +103,25 @@ void FlashlightProp::Init()
 		return;
 	}
 
-	// 形(単位 cm、+Z が光の向き、原点 = 握る位置):
-	//   z -6〜-5 : 後ろのふた(スイッチ)
-	//   z -5〜 7 : 持ち手(半径 1.6)。真ん中に滑り止めのゴム
-	//   z  7〜10 : 首(1.6 → 2.6 に広がる)
-	//   z 10〜15 : ライトの頭(半径 2.6)
-	//   z 15.5   : レンズ(頭の縁の少し内側)
+	// ペンライトの形(単位 cm、+Z が光の向き、原点 = 握る位置。全長 13.5cm、太さ 1.5cm ほど):
+	//   z -4.5〜-3.8 : お尻のスイッチ(ゴム)
+	//   z -3.8〜 6.0 : 胴(半径 0.75)。握る所に滑り止めのゴム
+	//   z  6.0〜 7.0 : 首(0.75 → 0.95 に少し広がる)
+	//   z  7.0〜 8.6 : 頭(半径 0.95)
+	//   z  8.6       : レンズ(頭の縁の少し内側)
 	m_Target = &m_BodyIndices;
-	AddCylinder(1.2f, 1.6f, -6.0f, -5.0f, kRubberColor, true, false);
-	AddCylinder(1.6f, 1.6f, -5.0f, -1.0f, kBodyColor, false, false);
-	AddCylinder(1.7f, 1.7f, -1.0f, 3.0f, kRubberColor, false, false);
-	AddCylinder(1.6f, 1.6f, 3.0f, 7.0f, kBodyColor, false, false);
-	AddCylinder(1.6f, 2.6f, 7.0f, 10.0f, kHeadColor, false, false);
-	AddCylinder(2.6f, 2.6f, 10.0f, 15.5f, kHeadColor, false, false);
-	AddCylinder(2.6f, 2.3f, 15.5f, 16.0f, kHeadColor, false, false); // 頭の縁
+	AddCylinder(0.55f, 0.75f, -4.5f, -3.8f, kRubberColor, true, false);
+	AddCylinder(0.75f, 0.75f, -3.8f, -2.2f, kBodyColor, false, false);
+	AddCylinder(0.8f, 0.8f, -2.2f, 2.2f, kRubberColor, false, false);
+	AddCylinder(0.75f, 0.75f, 2.2f, 6.0f, kBodyColor, false, false);
+	AddCylinder(0.75f, 0.95f, 6.0f, 7.0f, kHeadColor, false, false);
+	AddCylinder(0.95f, 0.95f, 7.0f, 8.6f, kHeadColor, false, false);
+	AddCylinder(0.95f, 0.8f, 8.6f, 8.8f, kHeadColor, false, false); // 頭の縁
 
 	m_Target = &m_LensOnIndices;
-	AddCylinder(2.3f, 2.3f, 15.4f, kLensZ, kLensOnColor, false, true);
+	AddCylinder(0.8f, 0.8f, 8.5f, kLensZ, kLensOnColor, false, true);
 	m_Target = &m_LensOffIndices;
-	AddCylinder(2.3f, 2.3f, 15.4f, kLensZ, kLensOffColor, false, true);
+	AddCylinder(0.8f, 0.8f, 8.5f, kLensZ, kLensOffColor, false, true);
 	m_Target = nullptr;
 
 	m_VertexBuffer.Create(m_Vertices);

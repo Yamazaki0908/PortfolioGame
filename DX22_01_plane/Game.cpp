@@ -24,6 +24,15 @@ namespace
 {
 	// Application は Update を 60Hz 固定で呼ぶ
 	constexpr float kDeltaTime = 1.0f / 60.0f;
+	// 懐中電灯の跳ね返りが、当たった壁の位置へ追いつく速さ
+	constexpr float kBounceFollowRate = 12.0f;
+	// 光の模様と距離の 2 乗の弱まりを入れる前の、懐中電灯の強さ(光の筋の明るさをこれに合わせて小さくした)
+	constexpr float kFlashIntensityBefore = 2.0f;
+	// 自動露出で明るさを測るレイの長さ(m)
+	constexpr float kExposureRayLength = 20.0f;
+	// 一番近い敵がこの距離(m)より近いと、怖さで手が震えはじめる(kFearNear で最大)
+	constexpr float kFearFar = 6.0f;
+	constexpr float kFearNear = 1.5f;
 
 	// ライトで照らす点を探すとき、カメラの正面にレイを飛ばす長さ(何にも当たらなければこの距離の点)
 	constexpr float kAimDistance = 30.0f;
@@ -229,6 +238,10 @@ bool Game::Init()
 	if (!m_VolumetricLight.Init())
 	{
 		OutputDebugStringA("VolumetricLight initialization failed\n");
+	}
+	if (!m_DustMotes.Init())
+	{
+		OutputDebugStringA("DustMotes initialization failed\n");
 	}
 
 	// ImGui初期化。Win32は入力、DX12は描画を担当する。
@@ -748,6 +761,27 @@ void Game::UpdatePlaying()
 	// デバッグ画面でマウスカーソルを出している間は、右クリックで構えない(ImGui を触るため)
 	m_Player->SetAimAllowed(!(m_ShowDebug && m_CursorFree));
 	m_Player->SetSwapAllowed(!m_Gun.IsReloading()); // リロードの途中は持ち替えない
+	m_Player->SetLightSwapAllowed(!m_Gun.IsReloading()); // リロードの途中はペンライトを出し入れしない(終わってから)
+	// ペンライトを自動で出す・しまうための「見えやすさ」: 立っている所と、向いている先(1.5m・3m 先。壁があればその手前)の
+	// 部屋の明るさのうち、一番暗いもの(自分のライトと銃口の光は入れない)。
+	// 明かりの下に立っていても、向いている先が暗ければ見えづらいので、ライトを出す
+	{
+		const DirectX::SimpleMath::Vector3 eye = m_Player->GetEyePosition();
+		const DirectX::SimpleMath::Vector3 facing = m_Player->GetFacing();
+		float visibility = m_Lighting.SampleRoomBrightness(eye);
+		const float reaches[] = { 1.5f, 3.0f };
+		for (const float reach : reaches)
+		{
+			float distance = reach;
+			RaycastHit wall;
+			if (m_Collision.Raycast(eye, facing, reach, &wall))
+			{
+				distance = (std::max)(wall.distance - 0.3f, 0.0f);
+			}
+			visibility = (std::min)(visibility, m_Lighting.SampleRoomBrightness(eye + facing * distance));
+		}
+		m_Player->SetRoomBrightness(visibility);
+	}
 
 	// デバッグ用のワープ: デバッグ画面を出している間は 1 から 9 のキー、またはステージウィンドウのボタン
 	if (m_ShowDebug && inputEnabled)
@@ -939,7 +973,7 @@ void Game::Draw()
 			}
 			m_DebugUI.DrawHeldItems(m_PlayerAnimator.GetSettings(), m_Gun);
 			m_DebugUI.DrawSound(m_Sound, m_PlayerAnimator.GetSettings());
-			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings(), m_StageLights.GetSettings());
+			m_DebugUI.DrawLightEffects(m_VolumetricLight.GetSettings(), m_FlashlightShadow.GetSettings(), m_StageLights.GetSettings(), m_DustMotes.GetSettings());
 			m_DebugUI.DrawEnemy(m_Enemies, m_Waypoints);
 			m_DebugUI.Draw(); // カメラ・形状
 
@@ -950,6 +984,9 @@ void Game::Draw()
 			}
 		}
 	}
+
+	// つやの計算に使うカメラの位置(各オブジェクトは描くたびにライトの値を送るので、描く前に入れる)
+	m_Lighting.SetEyePosition(m_Camera.GetPosition());
 
 	// 懐中電灯の影: 先にライトから見たシーンの深度を影の画像に描いておく(部屋を描くときに使う)
 	// タイトル画面では同じ仕組みで電球の影を描く(金網の棒まで写すため、手前の限界だけ近づける)
@@ -974,11 +1011,15 @@ void Game::Draw()
 		const float intensity = haze.intensity;
 		if (m_State == State::Title)
 		{
-			haze.intensity *= kBulbHazeScale;
+			// 光の筋の明るさは懐中電灯の強さ(初期値 6、前は 2)に合わせて小さくしてあるので、
+			// 強さを掛けていない電球の光では、その分を戻す
+			haze.intensity *= kBulbHazeScale * m_DebugUI.GetLightingSettings().flashIntensity / kFlashIntensityBefore;
 		}
 		m_VolumetricLight.Draw(m_Camera, m_Lighting);
 		haze.intensity = intensity;
 	}
+	// 光の中に漂うほこりの粒(光の筋と同じく加算で重ねる)
+	m_DustMotes.Draw(m_Camera, m_Lighting);
 
 	// デバッグ描画
 	m_DebugDraw.BeginFrame();
@@ -1066,7 +1107,8 @@ void Game::UpdatePlayerModel()
 	//    向き直る速さは腕より遅くしてあるので、ライトと腕が先に動き、体が少し遅れてついてくる
 	//    (腕だけで向けると不自然で、真横や後ろも照らせないため)。
 	const PlayerAnimator::Settings& armSettings = m_PlayerAnimator.GetSettings();
-	const bool holdingLight = m_Player->GetEquipment() == Player::Equipment::Flashlight;
+	const bool holdingLight = m_Player->GetEquipment() == Player::Equipment::Unarmed || armSettings.gunOneHandedWithLight;
+	// (銃をしまっている間と、銃を片手で持っている間は、左手のペンライトをカメラの方へ向ける)
 	// 銃を構えている間も、同じ「画面の真ん中に見えている点」を狙う点として渡す(銃口をそこへ向ける)
 	const bool aimingGun = m_Player->IsAiming();
 	if (((armSettings.lightFollowsCamera && holdingLight) || aimingGun) && !caught)
@@ -1121,6 +1163,14 @@ void Game::UpdatePlayerModel()
 	m_PlayerAnimator.SetReload(m_Gun.IsReloading(), m_Gun.GetReloadProgress(), m_ReloadFromEmpty);
 	m_PlayerAnimator.Update(*m_PlayerModel, *m_Player, caught);
 	m_PlayerModel->UpdateAnimation(kDeltaTime);
+	// 一番近い敵との距離で「怖さ」を決める(kFearFar で 0、kFearNear で 1)。怖いほどライトを持つ手が震える
+	float fear = 0.0f;
+	for (const Enemy* enemy : m_Enemies)
+	{
+		const float distance = (enemy->GetTransform().position - m_Player->GetTransform().position).Length();
+		fear = (std::max)(fear, (std::clamp)((kFearFar - distance) / (kFearFar - kFearNear), 0.0f, 1.0f));
+	}
+	m_PlayerAnimator.SetFear(fear);
 	m_PlayerAnimator.ApplyArm(*m_PlayerModel, *m_Player, caught, kDeltaTime);
 	m_PlayerAnimator.DetectFootsteps(*m_PlayerModel, caught, kDeltaTime);
 
@@ -1131,7 +1181,7 @@ void Game::UpdatePlayerModel()
 	const DirectX::SimpleMath::Matrix itemWorld =
 		m_PlayerAnimator.GetItemFrame() * m_PlayerModel->GetModelWorldMatrix();
 	m_ItemWorld = itemWorld;
-	// 銃とライトは、手に持っていない方も体に付けて見せる(銃は右太もものホルスター、ライトは右の腰)
+	// 銃はしまっている間も右太もものホルスターに見せる。ペンライトは左手か、しまっている間は胸のポーチ(PlayerAnimator が座標を求める)
 	const DirectX::SimpleMath::Matrix& modelWorld = m_PlayerModel->GetModelWorldMatrix();
 	if (m_FlashlightProp != nullptr)
 	{
@@ -1362,7 +1412,7 @@ void Game::UpdateGun()
 		return;
 	}
 	const bool playing = m_State == State::Playing;
-	const bool holdingGun = m_Player->IsGunInHand() && !m_Player->IsSwapping(); // 持ち替えの途中は撃たない・リロードしない
+	const bool holdingGun = m_Player->IsGunInHand() && !m_Player->IsSwapping() && !m_Player->IsLightSwapping(); // 銃・ペンライトの出し入れの途中は撃たない・リロードしない
 	const bool aiming = playing && m_Player->IsAiming();
 	m_Gun.Update(kDeltaTime, aiming, m_Player->GetHorizontalSpeed() > 0.3f);
 	m_LastShotAge += kDeltaTime;
@@ -1736,7 +1786,7 @@ void Game::UpdateLighting()
 		// 3D モデルがあるときは、手に持った懐中電灯のレンズから光を出す。ないときは体の前から。
 		flashPosition = heldModel ? m_FlashlightProp->GetLensPosition() : m_Player->GetFlashlightPosition();
 		flashDirection = heldModel ? m_FlashlightProp->GetBeamDirection() : m_Player->GetFlashlightDirection();
-		flashOn = flashOn && m_Player->IsFlashlightOn(); // 銃を持っている間は消えている
+		flashOn = flashOn && m_Player->IsFlashlightOn(); // ペンライトは左手なので、銃を持っていても点けられる
 	}
 	else if (lighting.flashFollowCamera)
 	{
@@ -1751,6 +1801,16 @@ void Game::UpdateLighting()
 		lighting.flashInnerAngleDeg,
 		lighting.flashOuterAngleDeg);
 	m_Lighting.SetFlashEnabled(flashOn);
+	if (flashOn)
+	{
+		// 色 × 強さ(光は距離の 2 乗で弱まるので、近くで今までより明るく、遠くで暗い)
+		m_Lighting.SetFlashColor(DirectX::SimpleMath::Vector3(lighting.flashTint) * lighting.flashIntensity);
+	}
+	// 光の模様(芯・輪・うすい広がり・ムラ)と、光が半分に弱まる距離
+	m_Lighting.SetFlashShape(
+		DirectX::XMFLOAT4(lighting.flashCore, lighting.flashRingAt, lighting.flashRingWidth, lighting.flashSpill),
+		DirectX::XMFLOAT4(lighting.flashRingStrength, lighting.flashWobble, lighting.flashHalfDistance, 0.0f));
+	m_Lighting.SetSpecular(lighting.specularShininess, lighting.specularStrength);
 
 	// 銃口の光: 撃った瞬間だけ、銃口から全方向へ明るく光る(暗い部屋が一瞬見える)。
 	// 敵の明るさの判定にも入るので、暗い所で撃っても、その一瞬は姿が見られる
@@ -1774,6 +1834,8 @@ void Game::UpdateLighting()
 		m_Lighting.SetFlashDirection(bulbDirection);
 		m_Lighting.SetFlashRange(kBulbRange);
 		m_Lighting.SetFlashConeAngles(kBulbConeInnerDeg, kBulbConeOuterDeg);
+		// ランタンの光は輪もムラもない、ぼやっとした円。距離ではほとんど弱めない(今までの見た目のまま)
+		m_Lighting.SetFlashShape(DirectX::XMFLOAT4(0.75f, 0.5f, 0.1f, 0.0f), DirectX::XMFLOAT4(0.0f, 0.0f, 100.0f, 0.0f));
 		m_Lighting.SetFlashColor(bulbLight * kBulbSpotShare);
 		m_Lighting.SetPointLight(bulbPosition, bulbLight * kLanternGlowShare, kLanternGlowRange);
 	}
@@ -1790,8 +1852,76 @@ void Game::UpdateLighting()
 			DirectX::SimpleMath::Vector3(0.0f, 0.0f, 0.0f), 1.0f);
 	}
 
+	// 懐中電灯の跳ね返り: 光が当たった壁の少し手前に、壁の色に染まった弱い点の光を置く。
+	// 照らしていない床や自分の体がうっすら明るくなる(本物は光が壁で跳ね返って周りも照らす)。
+	// 敵の明るさの判定にも入る(壁を照らすと、跳ね返った光で自分の姿も見られやすくなる)
+	{
+		DirectX::SimpleMath::Vector3 targetPos = m_BouncePos;
+		DirectX::SimpleMath::Vector3 targetColor(0.0f, 0.0f, 0.0f);
+		RaycastHit hit;
+		if (flashOn && !lanternLit && lighting.bounceEnabled &&
+			m_Collision.Raycast(flashPosition, flashDirection, lighting.bounceReach, &hit))
+		{
+			const float nearFactor = 1.0f - hit.distance / (std::max)(lighting.bounceReach, 0.01f); // 近い壁ほど強く
+			targetPos = hit.point + hit.normal * lighting.bounceWallOffset;
+			targetColor = m_Lighting.GetFlashColor() * DirectX::SimpleMath::Vector3(lighting.bounceTint) *
+				(lighting.bounceStrength * nearFactor * nearFactor);
+		}
+		// 当たる壁が変わった瞬間に光が飛ばないよう、少しずつ近づける(消えるときは色だけ 0 へ)
+		const float follow = 1.0f - std::exp(-kBounceFollowRate * kDeltaTime);
+		if (m_BounceColor.LengthSquared() < 0.000001f)
+		{
+			m_BouncePos = targetPos; // 光っていない間は、次に光る所へすぐ移す
+		}
+		m_BouncePos += (targetPos - m_BouncePos) * follow;
+		m_BounceColor += (targetColor - m_BounceColor) * follow;
+		m_Lighting.SetBounceLight(m_BouncePos, m_BounceColor, lighting.bounceRange);
+	}
+
 	// ステージの明かり(炎の揺らぎ・電球のちらつき)。敵が見る明るさにも入る
 	m_StageLights.Update(kDeltaTime, true);
+
+	// 自動露出: カメラの見ている所の明るさを 9 本のレイで測り、目が慣れるように露出を少しずつ変える
+	// (ライトの値が全部決まってから測る。敵の判定やペンライトの出し入れは露出の影響を受けない)
+	float targetExposure = lighting.exposure;
+	if (lighting.autoExposure)
+	{
+		const DirectX::SimpleMath::Vector3 eye = m_Camera.GetPosition();
+		const DirectX::SimpleMath::Vector3 forward = m_Camera.GetForward();
+		DirectX::SimpleMath::Vector3 right = DirectX::SimpleMath::Vector3::Up.Cross(forward);
+		right.Normalize();
+		const DirectX::SimpleMath::Vector3 up = forward.Cross(right);
+		float logSum = 0.0f;
+		for (int y = -1; y <= 1; ++y)
+		{
+			for (int x = -1; x <= 1; ++x)
+			{
+				DirectX::SimpleMath::Vector3 direction = forward + right * (0.35f * x) + up * (0.25f * y);
+				direction.Normalize();
+				RaycastHit hit;
+				const DirectX::SimpleMath::Vector3 point = m_Collision.Raycast(eye, direction, kExposureRayLength, &hit)
+					? hit.point + hit.normal * 0.05f
+					: eye + direction * kExposureRayLength;
+				// log で平均する(ランタンが 1 つ見えただけで、平均が引っぱられないように)
+				logSum += std::log(0.001f + m_Lighting.SampleBrightness(point));
+			}
+		}
+		const float average = std::exp(logSum / 9.0f);
+		targetExposure = lighting.exposureKey / (std::max)(average, 0.0001f);
+		targetExposure = std::pow(targetExposure, lighting.exposureAdapt); // 一部だけ合わせる(暗い所は暗いまま)
+		targetExposure = (std::clamp)(targetExposure, lighting.exposureMin, (std::max)(lighting.exposureMin, lighting.exposureMax));
+	}
+	// 明るい所に出たときは速く、暗さに慣れるのはゆっくり(本物の目と同じ)
+	const float exposureSpeed = targetExposure < m_Exposure ? lighting.exposureDownSpeed : lighting.exposureUpSpeed;
+	m_Exposure += (targetExposure - m_Exposure) * (1.0f - std::exp(-exposureSpeed * kDeltaTime));
+	m_Lighting.SetExposure(m_Exposure);
+
+	// ほこりの粒は、ライトの位置・向きが決まってから動かす(タイトルの電球の光には出さない)
+	DustMotes::Settings& dust = m_DustMotes.GetSettings();
+	const bool dustEnabled = dust.enabled;
+	dust.enabled = dustEnabled && !lanternLit;
+	m_DustMotes.Update(m_Lighting, m_Collision, kDeltaTime);
+	dust.enabled = dustEnabled;
 }
 
 // 当たり判定・プレイヤー・敵などのデバッグ用の線を描く
