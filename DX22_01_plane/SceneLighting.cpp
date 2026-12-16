@@ -28,23 +28,75 @@ namespace
 		t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
 		return t * t * (3.0f - 2.0f * t);
 	}
+
+	// 光の模様(シェーダーの FlashProfile と同じ式)。
+	// r = 光の中心からの離れ具合(0 = 真ん中、1 = 外側の角度)。ムラは敵の判定には要らないので入れない
+	float FlashProfile(float r, const DirectX::XMFLOAT4& shape, const DirectX::XMFLOAT4& shape2)
+	{
+		const float a = r / (std::max)(shape.x, 0.001f);
+		const float core = std::exp(-a * a);                          // 明るい芯
+		const float t = (r - shape.y) / (std::max)(shape.z, 0.001f);
+		const float ring = std::exp(-t * t) * shape2.x;               // 反射板の輪
+		const float spill = shape.w * (1.0f - SmoothStep(0.0f, 1.0f, r)); // うすい広がり
+		const float edge = 1.0f - SmoothStep(0.85f, 1.0f, r);         // 外側の角度で 0
+		return std::clamp(core + ring + spill, 0.0f, 1.0f) * edge;
+	}
 }
 
-float SceneLighting::SampleFlashCone(const Vector3& point) const
+// 光の向きと point の向きから、光の模様の明るさ(0〜1)を出す。distanceToLight も返す
+float SceneLighting::FlashShapeAt(const Vector3& point, float& distanceToLight) const
 {
-	// シェーダーの GetModelBrightness と同じ順番で計算している
 	const Vector3 flashPosition(m_Data.flashPosition.x, m_Data.flashPosition.y, m_Data.flashPosition.z);
 	Vector3 flashDirection(m_Data.flashDirection.x, m_Data.flashDirection.y, m_Data.flashDirection.z);
 	flashDirection.Normalize();
 
 	const Vector3 fromLight = point - flashPosition;
-	const float distanceToLight = fromLight.Length();
+	distanceToLight = fromLight.Length();
 	const Vector3 lightToSurface = fromLight / (std::max)(distanceToLight, 0.001f);
 
-	// 円錐の外側の角度〜内側の角度の間で、なめらかに暗くなる
-	const float cone = SmoothStep(
-		m_Data.flashParams.y, m_Data.flashParams.z, lightToSurface.Dot(flashDirection));
-	// ライトから遠いほど暗くなる(range で 0)
+	const float cosA = lightToSurface.Dot(flashDirection);
+	if (cosA <= 0.0f)
+	{
+		return 0.0f; // ライトの後ろ
+	}
+	// 角度の tan を外側の角度の tan で割って、0(真ん中)〜1(外側の角度)にする
+	const float tanA = std::sqrt((std::max)(1.0f - cosA * cosA, 0.0f)) / cosA;
+	const float r = tanA / (std::max)(m_Data.flashParams.w, 0.001f);
+	if (r >= 1.0f)
+	{
+		return 0.0f;
+	}
+	return FlashProfile(r, m_Data.flashShape, m_Data.flashShape2);
+}
+
+float SceneLighting::SampleFlashCone(const Vector3& point) const
+{
+	// シェーダーの GetModelBrightness(FlashCone × FlashAttenuation)と同じ式
+	float distanceToLight = 0.0f;
+	const float cone = FlashShapeAt(point, distanceToLight);
+	if (cone <= 0.0f)
+	{
+		return 0.0f;
+	}
+	// 距離の 2 乗で弱まる。届く距離(flashParams.x)でなめらかに 0
+	const float x = distanceToLight / (std::max)(m_Data.flashParams.x, 0.001f);
+	float window = 1.0f - x * x * x * x;
+	window = window < 0.0f ? 0.0f : window;
+	const float d = distanceToLight / (std::max)(m_Data.flashShape2.z, 0.01f);
+	return cone * window * window / (1.0f + d * d);
+}
+
+float SceneLighting::SampleFlashBeam(const Vector3& point) const
+{
+	// 光の模様を入れる前と同じ式(外側の角度〜内側の角度でなめらかに、届く距離までまっすぐ弱まる)。
+	// 敵のまぶしさの判定の強さを、見た目の調整で変えないため
+	const Vector3 flashPosition(m_Data.flashPosition.x, m_Data.flashPosition.y, m_Data.flashPosition.z);
+	Vector3 flashDirection(m_Data.flashDirection.x, m_Data.flashDirection.y, m_Data.flashDirection.z);
+	flashDirection.Normalize();
+	const Vector3 fromLight = point - flashPosition;
+	const float distanceToLight = fromLight.Length();
+	const Vector3 lightToSurface = fromLight / (std::max)(distanceToLight, 0.001f);
+	const float cone = SmoothStep(m_Data.flashParams.y, m_Data.flashParams.z, lightToSurface.Dot(flashDirection));
 	float rangeFactor = 1.0f - distanceToLight / (std::max)(m_Data.flashParams.x, 0.001f);
 	rangeFactor = rangeFactor < 0.0f ? 0.0f : (rangeFactor > 1.0f ? 1.0f : rangeFactor);
 	return cone * rangeFactor;
@@ -62,6 +114,22 @@ float SceneLighting::SampleBrightness(const Vector3& position) const
 	// 銃口の光: 撃った瞬間は、暗い所にいても敵から見える。
 	// ステージの明かり: 明かりの下に立つと、周りが見える代わりに敵からも見つかりやすい
 	for (int i = 0; i < kMaxPointLights; ++i)
+	{
+		const float pointLuminance = Luminance(m_Data.pointColor[i]);
+		if (pointLuminance > 0.0f)
+		{
+			brightness += pointLuminance * SamplePointReach(i, position);
+		}
+	}
+	return brightness;
+}
+
+float SceneLighting::SampleRoomBrightness(const Vector3& position) const
+{
+	float brightness = Luminance(m_Data.ambient) + Luminance(m_Data.color);
+	// 0 番(銃口の光・タイトルのランタン)と、最後(懐中電灯の跳ね返り)は入れず、ステージの明かりだけ
+	// (跳ね返りを入れると、自分のライトで「明るい」と判定してライトをしまってしまう)
+	for (int i = 1; i <= kMaxRoomLights; ++i)
 	{
 		const float pointLuminance = Luminance(m_Data.pointColor[i]);
 		if (pointLuminance > 0.0f)
@@ -119,10 +187,44 @@ void SceneLighting::SetRoomLight(int index, const Vector3& position, const Vecto
 
 void SceneLighting::ClearRoomLights()
 {
-	for (int slot = 1; slot < kMaxPointLights; ++slot)
+	for (int slot = 1; slot <= kMaxRoomLights; ++slot)
 	{
 		m_Data.pointColor[slot] = DirectX::XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
 	}
+}
+
+void SceneLighting::SetBounceLight(const Vector3& position, const Vector3& color, float range)
+{
+	m_Data.pointPosition[kBounceSlot] = DirectX::XMFLOAT4(position.x, position.y, position.z, range);
+	m_Data.pointColor[kBounceSlot] = DirectX::XMFLOAT4(color.x, color.y, color.z, 0.0f);
+	m_Data.pointBoundsMin[kBounceSlot].w = 0.0f; // 部屋の箱は使わない
+}
+
+void SceneLighting::SetEyePosition(const Vector3& position)
+{
+	m_Data.eyePosition = DirectX::XMFLOAT4(position.x, position.y, position.z, 1.0f);
+}
+
+void SceneLighting::SetSpecular(float shininess, float strength)
+{
+	m_Data.specularParams.x = (std::max)(shininess, 1.0f);
+	m_Data.specularParams.y = (std::max)(strength, 0.0f);
+}
+
+void SceneLighting::SetExposure(float exposure)
+{
+	m_Data.exposureParams.x = (std::max)(exposure, 0.0f);
+}
+
+void SceneLighting::SetFlashShape(const DirectX::XMFLOAT4& shape, const DirectX::XMFLOAT4& shape2)
+{
+	m_Data.flashShape = shape;
+	m_Data.flashShape2 = shape2;
+}
+
+Vector3 SceneLighting::GetFlashColor() const
+{
+	return Vector3(m_Data.flashColor.x, m_Data.flashColor.y, m_Data.flashColor.z);
 }
 
 bool SceneLighting::IsFlashEnabled() const
@@ -202,13 +304,19 @@ void SceneLighting::SetFlashConeAngles(
 		std::cos(DirectX::XMConvertToRadians(outerDegrees));
 	m_Data.flashParams.z =
 		std::cos(DirectX::XMConvertToRadians(innerDegrees));
+	// 光の模様で「中心からどれだけ外れているか」を 0〜1 にするのに使う
+	m_Data.flashParams.w =
+		std::tan(DirectX::XMConvertToRadians(outerDegrees));
 }
 
-void SceneLighting::SetFlashShadow(const DirectX::SimpleMath::Matrix& viewProjection, float normalOffset)
+void SceneLighting::SetFlashShadow(const DirectX::SimpleMath::Matrix& viewProjection, float normalOffset,
+	float nearPlane, float farPlane, float lightSize, float maxRadiusTexels, bool pcss)
 {
 	// ほかの行列と同じく、シェーダーの mul の向きに合わせて転置して送る
 	m_Data.flashViewProjection = viewProjection.Transpose();
-	m_Data.shadowParams = DirectX::XMFLOAT4(1.0f, normalOffset, 1.0f / static_cast<float>(Renderer::kShadowMapSize), 0.0f);
+	m_Data.shadowParams = DirectX::XMFLOAT4(1.0f, normalOffset, 1.0f / static_cast<float>(Renderer::kShadowMapSize),
+		pcss ? 1.0f : 0.0f);
+	m_Data.shadowParams2 = DirectX::XMFLOAT4(nearPlane, farPlane, lightSize, maxRadiusTexels);
 }
 
 void SceneLighting::DisableFlashShadow()

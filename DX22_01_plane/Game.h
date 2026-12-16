@@ -13,6 +13,7 @@
 #include "SceneLighting.h"
 #include "FlashlightShadow.h"
 #include "VolumetricLight.h"
+#include "DustMotes.h"
 #include "Collision.h"
 #include "Stage.h"
 #include "StageLights.h"
@@ -51,6 +52,7 @@ private:
 	// 現在のシーンと、その中にあるゲームオブジェクト
 	SceneLighting m_Lighting;
 	VolumetricLight m_VolumetricLight; // 懐中電灯の光の筋
+	DustMotes m_DustMotes;             // 懐中電灯の光の中に漂うほこりの粒
 	FlashlightShadow m_FlashlightShadow; // 懐中電灯の影(シャドウマップ)
 	Scene m_Scene;
 
@@ -72,6 +74,10 @@ private:
 	float m_PlayTime = 0.0f;       // 遊び始めてからの秒数
 	unsigned int m_Keys = 0;       // 持っている鍵(ビット。Stage::KeyId の番号)
 	Stage::Action m_Action;        // プレイヤーの近くで調べられるもの
+	// 懐中電灯の跳ね返り(壁に当たった光が周りを照らす点の光)の今の位置と色。急に飛ばないよう少しずつ動かす
+	DirectX::SimpleMath::Vector3 m_BouncePos{ 0.0f, 0.0f, 0.0f };
+	DirectX::SimpleMath::Vector3 m_BounceColor{ 0.0f, 0.0f, 0.0f };
+	float m_Exposure = 1.0f; // 画面の明るさに掛ける倍率(暗い所では少しずつ目が慣れる)
 	int m_PendingWarp = -1;        // デバッグ画面のボタンで頼まれた、ワープ先の部屋(-1 = なし)
 
 	// ステージ(9 部屋の館)、当たり判定、プレイヤー、デバッグ画面に出す「正面のレイ」

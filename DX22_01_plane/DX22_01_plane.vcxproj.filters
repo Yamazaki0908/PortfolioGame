@@ -69,6 +69,9 @@
     <ClCompile Include="VolumetricLight.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
+    <ClCompile Include="DustMotes.cpp">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
     <ClCompile Include="FlashlightShadow.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
@@ -278,6 +281,9 @@
     <ClInclude Include="VolumetricLight.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="DustMotes.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="FlashlightShadow.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -347,6 +353,9 @@
       <Filter>リソース ファイル</Filter>
     </FxCompile>
     <FxCompile Include="shader\volumetricLightPS.hlsl">
+      <Filter>リソース ファイル</Filter>
+    </FxCompile>
+    <FxCompile Include="shader\dustPS.hlsl">
       <Filter>リソース ファイル</Filter>
     </FxCompile>
     <FxCompile Include="shader\emissiveModelPS.hlsl">

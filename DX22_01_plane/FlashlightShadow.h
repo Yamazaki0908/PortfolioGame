@@ -27,6 +27,10 @@ public:
 		float farPlane = 30.0f;    // ここより遠くは影を調べない(近い所の影を細かくするため、光の届く距離より短く)
 		float fovMarginDeg = 6.0f; // 光の円すいより少し広く写す(ふちで影が切れないように)
 		float normalOffset = 0.03f; // 調べる点を面の外側へずらす距離(m)。しま模様の影が出たら大きくする
+		// PCSS: 物に近い影はくっきり、物から離れるほどぼける(本物の影と同じ)。オフなら 3x3 で一様にぼかす
+		bool pcss = true;
+		float lightSize = 0.006f;      // ライトの大きさ(影の画像の幅 = 1)。大きいほど、離れた影が大きくぼける
+		float maxRadiusTexels = 16.0f; // ぼかす半径の上限(影の画像のピクセル数)
 	};
 
 	void Render(Scene& scene, Camera& camera, SceneLighting& lighting);

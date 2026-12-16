@@ -26,12 +26,19 @@ public:
 		bool enabled = true;
 		// 値は、横から見たときに筋がはっきり見え、肩越しに見たとき照らした壁が白く飛ばないところに合わせた
 		float density = 0.6f;        // 空気の濃さ(ほこりの多さ)。上げると筋がはっきりし、部屋がもやっとする
-		float intensity = 0.5f;      // 筋の明るさ(いちばん明るい所で、ライトの色の何倍まで足すか)
+		// 筋の明るさ(いちばん明るい所で、ライトの色の何倍まで足すか)。
+		// ライトの色は強さ(光と影タブの「ライトの強さ」、初期値 6)を掛けた値なので、それに合わせて小さめ
+		float intensity = 0.17f;
 		float forwardScatter = 0.4f; // 前方散乱(0 = どこから見ても同じ、1 に近いほどライトの方を見たときだけ明るい)
 		float beamSharpness = 5.0f;  // 円すいのふちの絞り(大きいほど細い芯だけが筋に見える)
 		float falloffDistance = 10.0f; // この距離くらいで光が半分に弱まる(ライトの近くほど明るい)
 		float maxDistance = 22.0f;   // カメラからこの距離まで調べる(ここに近づくほど筋が消える)
 		int steps = 32;              // 1 ピクセルで調べる点の数(多いほどきれいで重い。24 と 48 で見た目はほぼ同じ)
+		// ほこり: 空気の濃さにムラを付けて、ゆっくり流す(光の筋の中で、もやとほこりが漂って見える)
+		float dustAmount = 0.5f;      // ムラ(0 = 一様、1 = 濃い所と薄い所の差が大きい)
+		float dustScale = 1.5f;       // 大きなもやの細かさ(1 m あたり)
+		float dustDetailScale = 4.0f; // 細かいほこりの細かさ
+		float dustSpeed = 0.05f;      // 流れる速さ(m/秒)
 	};
 
 	bool Init();
@@ -47,10 +54,12 @@ private:
 		DirectX::SimpleMath::Matrix invViewProjection;
 		DirectX::XMFLOAT4 cameraPosition;
 		DirectX::XMFLOAT4 params;  // x = 空気の濃さ、y = 強さ、z = 前方散乱、w = 歩数
-		DirectX::XMFLOAT4 params2; // x = 調べる最大の距離、y = 弱まる距離、z = 円すいの絞り
+		DirectX::XMFLOAT4 params2; // x = 調べる最大の距離、y = 弱まる距離、z = 円すいの絞り、w = 経過時間
+		DirectX::XMFLOAT4 params3; // x = ほこりのムラ、y = 大きなもや、z = 細かいほこり、w = 流れる速さ
 	};
 
 	Settings m_Settings;
+	float m_Time = 0.0f; // ほこりを流すための経過時間(秒)
 	VertexShader m_VertexShader;
 	PixelShader m_PixelShader;
 };

@@ -39,5 +39,6 @@ void FlashlightShadow::Render(Scene& scene, Camera& camera, SceneLighting& light
 	Renderer::EndShadowPass();
 
 	// ---- 3. シェーダーに、影の画像の座標へ直す行列を渡す ----
-	lighting.SetFlashShadow(view * projection, m_Settings.normalOffset);
+	lighting.SetFlashShadow(view * projection, m_Settings.normalOffset,
+		m_Settings.nearPlane, farPlane, m_Settings.lightSize, m_Settings.maxRadiusTexels, m_Settings.pcss);
 }

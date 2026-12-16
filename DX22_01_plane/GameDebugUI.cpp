@@ -253,7 +253,7 @@ int GameDebugUI::DrawStage(const Stage& stage, const StageInfo& info, ThirdPerso
 
 // 光と影のタブ: 部屋の明るさ・懐中電灯の形・影・光の筋を、遊びながら調整する
 void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, FlashlightShadow::Settings& shadow,
-	StageLights::Settings& lamps)
+	StageLights::Settings& lamps, DustMotes::Settings& dust)
 {
 	if (BeginTab(u8"光と影"))
 	{
@@ -264,6 +264,10 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 		// しま模様の影(シャドウアクネ)が出たら大きく、影が物から浮いて見えたら小さくする
 		ImGui::SliderFloat(u8"面からずらす距離(m)", &shadow.normalOffset, 0.0f, 0.15f);
 		ImGui::SliderFloat(u8"影を調べる距離(m)", &shadow.farPlane, 2.0f, 80.0f);
+		// PCSS: 物に近い影はくっきり、物から離れるほどぼける
+		ImGui::Checkbox(u8"影のぼけを距離で変える(PCSS)", &shadow.pcss);
+		ImGui::SliderFloat(u8"ライトの大きさ", &shadow.lightSize, 0.0005f, 0.03f, "%.4f");
+		ImGui::SliderFloat(u8"ぼかしの上限(ピクセル)", &shadow.maxRadiusTexels, 1.0f, 32.0f);
 
 		ImGui::SeparatorText(u8"光の筋");
 		ImGui::Checkbox(u8"光の筋を出す", &settings.enabled);
@@ -278,6 +282,21 @@ void GameDebugUI::DrawLightEffects(VolumetricLight::Settings& settings, Flashlig
 		ImGui::SliderFloat(u8"調べる距離(m)", &settings.maxDistance, 2.0f, 60.0f);
 		// 多いほどなめらかで重い
 		ImGui::SliderInt(u8"歩数", &settings.steps, 4, 128);
+		// 空気の濃さにムラを付けて、ゆっくり流す
+		ImGui::SliderFloat(u8"ほこりのムラ", &settings.dustAmount, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"もやの細かさ", &settings.dustScale, 0.1f, 6.0f);
+		ImGui::SliderFloat(u8"ほこりの細かさ", &settings.dustDetailScale, 0.5f, 12.0f);
+		ImGui::SliderFloat(u8"ほこりの流れる速さ", &settings.dustSpeed, 0.0f, 0.5f);
+
+		// 光の中だけで光る、漂うほこりの粒
+		ImGui::SeparatorText(u8"ほこりの粒");
+		ImGui::Checkbox(u8"ほこりの粒を出す", &dust.enabled);
+		ImGui::SliderInt(u8"粒の数", &dust.count, 0, 600);
+		ImGui::SliderFloat(u8"粒の明るさ", &dust.brightness, 0.0f, 2.0f);
+		ImGui::SliderFloat(u8"粒の大きさ(小)", &dust.sizeMin, 0.001f, 0.05f, "%.3f");
+		ImGui::SliderFloat(u8"粒の大きさ(大)", &dust.sizeMax, 0.001f, 0.05f, "%.3f");
+		ImGui::SliderFloat(u8"漂う速さ", &dust.driftSpeed, 0.0f, 0.2f);
+		ImGui::SliderFloat(u8"きらめき", &dust.twinkle, 0.0f, 1.0f);
 
 		// 廊下・倉庫・食堂・礼拝堂のランタンと、出口ホールのシャンデリア。明かりの下は敵からも見つかりやすくなる
 		ImGui::SeparatorText(u8"ステージの明かり");
@@ -299,7 +318,7 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 {
 	if (BeginTab(u8"持ち物"))
 	{
-		ImGui::TextUnformatted(u8"Q: ライト / 銃の持ち替え  Tab: カーソルを出す");
+		ImGui::TextUnformatted(u8"Q: 銃を出す / しまう  F: ペンライトを出す / しまう(暗い所では自動)  Tab: カーソルを出す");
 		ImGui::TextUnformatted(u8"右クリック / LT: 構える  左クリック / RT: 撃つ  R / X: リロード");
 		// showAim: ライトは光の向きを手首の形から決めるので、向きの欄を出さない
 		auto drawArm = [](const char* id, PlayerAnimator::ArmPose& arm, bool showAim)
@@ -314,19 +333,25 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::DragFloat3(u8"小物の位置のずれ", &arm.itemOffset.x, 0.2f, -30.0f, 30.0f);
 			ImGui::PopID();
 		};
-		if (ImGui::CollapsingHeader(u8"ライトを持つとき", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"ペンライトを持つ左腕", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			drawArm("Flashlight", settings.flashlight, false);
 		}
-		if (ImGui::CollapsingHeader(u8"ライトを持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(u8"ペンライトを持って走るとき", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			drawArm("FlashlightRun", settings.flashlightRun, false);
 			ImGui::SliderFloat(u8"左右に向けられる角度(走る)", &settings.runAimYawLimitDeg, 0.0f, 90.0f);
 		}
-		// アニメーションの右腕の振りを、手に持つ腕にどれだけ残すか(0 = 止めたまま)
+		// アニメーションの左腕の振りを、ペンライトを持つ腕にどれだけ残すか(0 = 止めたまま)
 		ImGui::SliderFloat(u8"腕の振りを残す割合(歩く)", &settings.lightSwingWalk, 0.0f, 1.0f);
 		ImGui::SliderFloat(u8"腕の振りを残す割合(走る)", &settings.lightSwingRun, 0.0f, 1.0f);
-		if (ImGui::CollapsingHeader(u8"銃を持つとき", ImGuiTreeNodeFlags_DefaultOpen))
+		ImGui::Checkbox(u8"ペンライトを持っている間は銃を片手で持つ(構えたら両手)", &settings.gunOneHandedWithLight);
+		if (ImGui::CollapsingHeader(u8"銃を片手で持つとき", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			drawArm("GunOneHand", settings.gunOneHand, true);
+			ImGui::SliderFloat(u8"腕の振りを残す割合(銃・片手で歩く)", &settings.gunSwingOneHand, 0.0f, 1.0f);
+		}
+		if (ImGui::CollapsingHeader(u8"銃を両手で持つとき"))
 		{
 			drawArm("Gun", settings.gun, true);
 		}
@@ -341,14 +366,19 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		ImGui::DragFloat3(u8"しゃがんで歩くとき左ひじを向ける方向", &settings.gunCrouchWalkLeftPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(銃)", &settings.gunCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがんで歩くときの銃口の向き", &settings.gunCrouchWalkAim.x, 0.02f, -1.0f, 1.0f);
-		ImGui::DragFloat3(u8"しゃがんで歩くとき右ひじを向ける方向(ライト)", &settings.flashlightCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
+		ImGui::DragFloat3(u8"しゃがんで歩くとき左ひじを向ける方向(ペンライト)", &settings.flashlightCrouchWalkPole.x, 0.05f, -2.0f, 2.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(止まっているとき)", &settings.flashlightCrouchOffset.x, 0.5f, -40.0f, 40.0f);
 		ImGui::DragFloat3(u8"しゃがむときライトを持つ手をずらす(歩くとき)", &settings.flashlightCrouchWalkOffset.x, 0.5f, -40.0f, 40.0f);
 		// 構えていないときの両手持ち: 左手を、お手本の両手持ちと同じ所で銃に添える
-		ImGui::Checkbox(u8"銃に左手を添える(両手で持つ)", &settings.gunTwoHanded);
+		ImGui::Checkbox(u8"銃に左手を添える(ペンライトを握ったこぶしを右手の下へ)", &settings.gunTwoHanded);
 		ImGui::DragFloat3(u8"左ひじを向ける方向", &settings.gunLeftPole.x, 0.05f, -2.0f, 2.0f);
-		ImGui::SliderFloat(u8"左手を銃身のまわりに回す(度)", &settings.gunLeftHandTurnDeg, -180.0f, 180.0f);
-		ImGui::DragFloat3(u8"左手の位置のずれ(銃の右・上・前)", &settings.gunLeftHandOffset.x, 0.2f, -20.0f, 20.0f);
+		// 銃を持つとき、ペンライトを握った左のこぶしを右手の下に添える(ライトは銃身と同じ向き)
+		ImGui::DragFloat3(u8"銃の下のペンライトの位置(銃の右・上・前)", &settings.gunLightOffset.x, 0.2f, -20.0f, 20.0f);
+		ImGui::SliderFloat(u8"ペンライトを銃身のまわりに回す(度)", &settings.gunLightRollDeg, -180.0f, 180.0f);
+		// 構えているとき: 左腕を右手首の下へ交差させる持ち方
+		ImGui::DragFloat3(u8"構え: 銃の下のペンライトの位置(銃の右・上・前)", &settings.aimLightOffset.x, 0.2f, -20.0f, 20.0f);
+		ImGui::SliderFloat(u8"構え: ペンライトを銃身のまわりに回す(度)", &settings.aimLightRollDeg, -180.0f, 180.0f);
+		ImGui::DragFloat3(u8"構え: 左ひじの向き", &settings.aimLeftPole.x, 0.05f, -1.0f, 1.0f);
 		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・歩く)", &settings.gunSwingWalk, 0.0f, 1.0f);
 		ImGui::SliderFloat(u8"腕の振りを残す割合(銃・走る)", &settings.gunSwingRun, 0.0f, 1.0f);
 		ImGui::SliderFloat(u8"持ち替えで腕が動く速さ", &settings.armBlendRate, 1.0f, 30.0f);
@@ -358,7 +388,7 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 		// ライトの握り方と手首の形。光の向きはここから決まる(変えると、照らす向きも変わる)
 		if (ImGui::CollapsingHeader(u8"ライトを握る手首の形", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::SliderFloat(u8"ライトを斜めに握る角度(度)", &settings.flashlightGripTiltDeg, 0.0f, 60.0f);
+			ImGui::SliderFloat(u8"ライトを斜めに握る角度(度)", &settings.flashlightGripTiltDeg, -45.0f, 45.0f);
 			ImGui::SliderFloat(u8"前腕のひねり(+ = 手のひらを下へ)", &settings.lightWristRollDeg, -60.0f, 90.0f);
 			ImGui::SliderFloat(u8"手首を小指側へ曲げる(度)", &settings.lightWristUlnarDeg, -20.0f, 40.0f);
 			ImGui::SliderFloat(u8"手首を手のひら側へ曲げる(度)", &settings.lightWristFlexDeg, -40.0f, 40.0f);
@@ -377,6 +407,13 @@ void GameDebugUI::DrawHeldItems(PlayerAnimator::Settings& settings, Gun& gun)
 			ImGui::SliderFloat(u8"残りを頭で向く割合", &settings.aimHeadShare, 0.0f, 1.0f);
 			ImGui::SliderFloat(u8"体ごと向き直る角度", &settings.bodyTurnStartDeg, 0.0f, 90.0f);
 			ImGui::SliderFloat(u8"体が向き直る速さ", &settings.bodyTurnRate, 1.0f, 20.0f);
+			// カメラを急に振ると、ライトが少し遅れてすっと追いつく
+			ImGui::SliderFloat(u8"ライトがついてくる速さ", &settings.lightSpringStiffness, 4.0f, 40.0f);
+			// 手ぶれ(度): 止まっている〜走っているの間で変わり、敵が近いほど足される
+			ImGui::SliderFloat(u8"手ぶれ(止まっている)", &settings.tremorIdleDeg, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"手ぶれ(走っている)", &settings.tremorRunDeg, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"手ぶれ(敵が近い)", &settings.tremorFearDeg, 0.0f, 5.0f);
+			ImGui::SliderFloat(u8"手ぶれの速さ", &settings.tremorSpeed, 0.1f, 4.0f);
 		}
 
 		// 銃を構える(右クリック / LT)。腕は構えのアニメーションのまま、上半身で銃口を向ける
@@ -776,28 +813,22 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 				player.IsAiming() ? u8"構えている" : u8"なし");
 		}
 
-		// 持ち替え(Q)の動き: ライトを右の腰へ → 右太もものホルスターから銃を抜く(銃 → ライトはその逆)。
-		// 時刻は「ライト → 銃」の向きの持ち替えの進み(0 = ライト、1 = 銃)
-		if (ImGui::CollapsingHeader(u8"持ち替えの動き###Swap"))
+		// 銃の出し入れ(Q)の動き: 空いた右手で右太もものホルスターから銃を抜く(しまうはその逆)。
+		// 時刻は「出す」向きの進み(0 = しまっている、1 = 手に持っている)
+		if (ImGui::CollapsingHeader(u8"銃の出し入れの動き###Swap"))
 		{
 			Player::Settings& settings = player.GetSettings();
-			ImGui::Text(u8"持ち替えの進み: %.2f%s", player.GetSwapPosition(), player.IsSwapping() ? u8"(持ち替え中)" : "");
-			ImGui::Checkbox(u8"持ち替えの動きを付ける", &animation.swapMotion);
-			ImGui::SliderFloat(u8"持ち替えにかかる時間(秒)", &settings.swapSeconds, 0.2f, 3.0f);
-			ImGui::SliderFloat(u8"ライトを消す時刻", &settings.swapLightSwitchAt, 0.0f, 0.5f);
-			ImGui::SliderFloat(u8"ライトを腰に付ける時刻", &settings.swapLightAt, 0.05f, 0.6f);
-			ImGui::SliderFloat(u8"銃をホルスターから抜く時刻", &settings.swapGunAt, 0.3f, 0.9f);
+			ImGui::Text(u8"出し入れの進み: %.2f%s", player.GetSwapPosition(), player.IsSwapping() ? u8"(出し入れ中)" : "");
+			ImGui::Checkbox(u8"出し入れの動きを付ける", &animation.swapMotion);
+			ImGui::SliderFloat(u8"出し入れにかかる時間(秒)", &settings.swapSeconds, 0.2f, 3.0f);
+			ImGui::SliderFloat(u8"銃をホルスターから抜く時刻", &settings.swapGunAt, 0.1f, 0.9f);
 			ImGui::SliderFloat(u8"左手を添え始める時刻", &animation.swapSupportStart, 0.5f, 1.0f);
 			ImGui::SliderFloat(u8"銃をホルスターから手へ移す長さ", &animation.swapDrawSlide, 0.0f, 0.3f);
 			ImGui::DragFloat3(u8"右の太ももから見たホルスターの位置(右・上・前)", &animation.holsterOffset.x, 0.5f, -40.0f, 40.0f);
 			ImGui::DragFloat3(u8"ホルスターの銃口の向き", &animation.holsterAim.x, 0.02f, -1.0f, 1.0f);
 			ImGui::DragFloat3(u8"ホルスターの銃の上の向き", &animation.holsterUp.x, 0.02f, -1.0f, 1.0f);
-			ImGui::DragFloat3(u8"腰から見たライトの位置(右・上・前)", &animation.lightClipOffset.x, 0.5f, -40.0f, 40.0f);
-			ImGui::DragFloat3(u8"腰のライトのレンズの向き", &animation.lightClipAim.x, 0.02f, -1.0f, 1.0f);
-			ImGui::DragFloat3(u8"腰のライトの上の向き", &animation.lightClipUp.x, 0.02f, -1.0f, 1.0f);
-			ImGui::DragFloat3(u8"腰へ手を下ろすときの右ひじの向き", &animation.swapClipPole.x, 0.05f, -2.0f, 2.0f);
 			ImGui::DragFloat3(u8"太ももへ手を下ろすときの右ひじの向き", &animation.swapHolsterPole.x, 0.05f, -2.0f, 2.0f);
-			ImGui::DragFloat3(u8"腰 → 太ももでふくらませる(右・上・前 cm)", &animation.swapReachBulge.x, 0.5f, -30.0f, 30.0f);
+			ImGui::DragFloat3(u8"太ももへ手を伸ばすときふくらませる(右・上・前 cm)", &animation.swapReachBulge.x, 0.5f, -30.0f, 30.0f);
 			ImGui::DragFloat3(u8"抜いた銃を構えへ運ぶときふくらませる(右・上・前 cm)", &animation.swapDrawBulge.x, 0.5f, -30.0f, 30.0f);
 			ImGui::SliderFloat(u8"ホルスターから真上へ引き抜く長さ(cm)", &animation.swapDrawPull, 0.0f, 30.0f);
 			ImGui::SliderFloat(u8"引き抜きに使う割合", &animation.swapDrawPullShare, 0.05f, 0.9f);
@@ -805,10 +836,35 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::DragFloat3(u8"構えへ運ぶ途中の銃の上の向き", &animation.swapDrawMidUp.x, 0.02f, -1.0f, 1.0f);
 		}
 
+		// ペンライトを胸のポーチから出す・しまう(F で手動、部屋の明るさで自動)。
+		// 進み 0 = ポーチの中、1 = 左手に持っている
+		if (ImGui::CollapsingHeader(u8"ペンライトの出し入れ###LightSwap", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			Player::Settings& settings = player.GetSettings();
+			ImGui::Text(u8"部屋の明るさ: %.3f  ペンライト: %s  進み: %.2f%s", player.GetRoomBrightness(),
+				player.IsLightOut() ? u8"出す" : u8"しまう", player.GetLightPosition(),
+				player.IsLightSwapping() ? u8"(出し入れ中)" : "");
+			ImGui::Checkbox(u8"明るさで自動で出す・しまう", &settings.autoLight);
+			ImGui::SliderFloat(u8"これより暗いと出す", &settings.lightDarkBelow, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"これより明るいとしまう", &settings.lightBrightAbove, 0.0f, 1.0f);
+			ImGui::SliderFloat(u8"暗くなってから出すまで(秒)", &settings.lightDrawDelay, 0.0f, 2.0f);
+			ImGui::SliderFloat(u8"明るい所でしまうまで(秒)", &settings.lightStowDelay, 0.0f, 10.0f);
+			ImGui::SliderFloat(u8"出し入れにかかる時間(秒)###LightSwapSeconds", &settings.lightSwapSeconds, 0.2f, 2.0f);
+			ImGui::SliderFloat(u8"ポーチから抜く時刻", &settings.lightAttachAt, 0.1f, 0.9f);
+			ImGui::SliderFloat(u8"点ける時刻", &settings.lightOnAt, 0.5f, 1.0f);
+			ImGui::DragFloat3(u8"胸から見たポーチの位置(右・上・前)", &animation.lightPouchOffset.x, 0.5f, -40.0f, 40.0f);
+			ImGui::DragFloat3(u8"ポーチのペンライトのレンズの向き", &animation.lightPouchAim.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"ポーチのペンライトの上の向き(握る指の向き)", &animation.lightPouchUp.x, 0.02f, -1.0f, 1.0f);
+			ImGui::DragFloat3(u8"ポーチへ手を伸ばすときの左ひじの向き", &animation.lightPouchPole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SliderFloat(u8"しまっているとき銃に添える左手を回す(度)", &animation.gunLeftGripTurnDeg, -180.0f, 180.0f);
+			ImGui::DragFloat3(u8"しまっているとき銃に添える左手のずれ(銃の右・上・前)", &animation.gunLeftGripOffset.x, 0.2f, -20.0f, 20.0f);
+		}
+
 		// 歩き・走りの姿勢(アニメーションの上から背骨を傾ける)
 		if (ImGui::CollapsingHeader(u8"歩き・走りの姿勢###Posture", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::Checkbox(u8"姿勢を足す", &animation.posture);
+			ImGui::SliderFloat(u8"前傾(立って止まっている、度)", &animation.idleLeanDeg, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"前傾(歩く、度)", &animation.walkLeanDeg, 0.0f, 25.0f);
 			ImGui::SliderFloat(u8"前傾(走る、度)", &animation.runLeanDeg, 0.0f, 30.0f);
 			ImGui::SliderFloat(u8"銃を持つときに足す前傾(度)", &animation.gunLeanDeg, 0.0f, 20.0f);
@@ -820,15 +876,16 @@ void GameDebugUI::DrawPlayer(Player& player, const RaycastHit* forwardHit, Playe
 			ImGui::SliderFloat(u8"傾きが変わる速さ", &animation.postureRate, 1.0f, 20.0f);
 			ImGui::SeparatorText(u8"しゃがみ(丸まった背中を起こし、前を見る)");
 			ImGui::SliderFloat(u8"背中を起こす(止まっているとき、度)", &animation.crouchUprightDeg, 0.0f, 60.0f);
-			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度)", &animation.crouchWalkUprightDeg, 0.0f, 40.0f);
+			ImGui::SliderFloat(u8"背中を起こす(歩くとき、度。- で前へ倒す)", &animation.crouchWalkUprightDeg, -30.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(止まっているとき、度)", &animation.crouchHeadUpDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"顔を上げる(歩くとき、度)", &animation.crouchWalkHeadUpDeg, 0.0f, 40.0f);
 			ImGui::SliderFloat(u8"腰を落とす(止まっているとき、cm。- で上げる)", &animation.crouchHipDrop, -30.0f, 25.0f);
 			ImGui::SliderFloat(u8"腰を落とす(歩くとき、cm)", &animation.crouchWalkHipDrop, 0.0f, 25.0f);
-			ImGui::SliderFloat(u8"左腕を体へ引き寄せる割合", &animation.crouchLeftArmWeight, 0.0f, 1.0f);
-			ImGui::DragFloat3(u8"左の手首の位置(肩から、止まっているとき)", &animation.crouchLeftArm.hand.x, 0.5f, -80.0f, 80.0f);
-			ImGui::DragFloat3(u8"左の手首の位置(肩から、歩くとき)", &animation.crouchWalkLeftHand.x, 0.5f, -80.0f, 80.0f);
-			ImGui::DragFloat3(u8"左のひじを向ける方向", &animation.crouchLeftArm.pole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SliderFloat(u8"空いた右腕を体へ引き寄せる割合", &animation.crouchRightArmWeight, 0.0f, 1.0f);
+			ImGui::DragFloat3(u8"右の手首の位置(肩から、止まっているとき)", &animation.crouchRightArm.hand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"右の手首の位置(肩から、歩くとき)", &animation.crouchWalkRightHand.x, 0.5f, -80.0f, 80.0f);
+			ImGui::DragFloat3(u8"右のひじを向ける方向", &animation.crouchRightArm.pole.x, 0.05f, -2.0f, 2.0f);
+			ImGui::SliderFloat(u8"空いた右手を握る(0 = パーのまま、1 = 銃を握る形)", &animation.crouchRightHandCurl, 0.0f, 1.2f);
 			ImGui::SeparatorText(u8"しゃがんで止まっているときの脚");
 			ImGui::SliderFloat(u8"ひざを正面へ向ける割合", &animation.crouchKneeForward, 0.0f, 1.0f);
 			ImGui::DragFloat3(u8"左の足首を動かす(cm)", &animation.crouchFootOffset[0].x, 0.5f, -40.0f, 40.0f);
@@ -934,5 +991,45 @@ void GameDebugUI::DrawLightingSettings()
 		ImGui::Checkbox(u8"プレイヤーが持つ", &m_Lighting.flashHeldByPlayer);
 		ImGui::Checkbox(u8"カメラに付ける", &m_Lighting.flashFollowCamera);
 		ImGui::Checkbox(u8"懐中電灯を使う", &m_Lighting.flashEnabled);
+
+		// 光は距離の 2 乗で弱まる: 近くの壁は明るく、廊下の奥は闇に沈む
+		ImGui::SeparatorText(u8"懐中電灯の明るさ");
+		ImGui::ColorEdit3(u8"ライトの色", m_Lighting.flashTint);
+		ImGui::SliderFloat(u8"ライトの強さ", &m_Lighting.flashIntensity, 0.5f, 20.0f);
+		ImGui::SliderFloat(u8"光が半分になる距離(m)", &m_Lighting.flashHalfDistance, 0.5f, 10.0f);
+
+		// 真ん中の明るい芯・反射板の輪・外へうすく広がる光(内側の角度は使わない)
+		ImGui::SeparatorText(u8"光の模様");
+		ImGui::SliderFloat(u8"芯の大きさ", &m_Lighting.flashCore, 0.05f, 0.8f);
+		ImGui::SliderFloat(u8"輪の位置", &m_Lighting.flashRingAt, 0.1f, 0.95f);
+		ImGui::SliderFloat(u8"輪の太さ", &m_Lighting.flashRingWidth, 0.01f, 0.3f);
+		ImGui::SliderFloat(u8"輪の明るさ", &m_Lighting.flashRingStrength, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"うすい広がり", &m_Lighting.flashSpill, 0.0f, 0.6f);
+		ImGui::SliderFloat(u8"ムラ", &m_Lighting.flashWobble, 0.0f, 0.3f);
+
+		// 壁で跳ね返った光が、照らしていない床や自分の体をうっすら照らす(敵の明るさの判定にも入る)
+		ImGui::SeparatorText(u8"跳ね返り");
+		ImGui::Checkbox(u8"跳ね返りを出す", &m_Lighting.bounceEnabled);
+		ImGui::SliderFloat(u8"跳ね返りの強さ", &m_Lighting.bounceStrength, 0.0f, 0.3f);
+		ImGui::ColorEdit3(u8"壁の色", m_Lighting.bounceTint);
+		ImGui::SliderFloat(u8"跳ね返す壁までの距離(m)", &m_Lighting.bounceReach, 1.0f, 15.0f);
+		ImGui::SliderFloat(u8"跳ね返りの届く距離(m)", &m_Lighting.bounceRange, 0.5f, 8.0f);
+		ImGui::SliderFloat(u8"壁から離す距離(m)", &m_Lighting.bounceWallOffset, 0.05f, 1.0f);
+
+		// 床や家具のつや。斜めから見るほど強く光る(Fresnel)
+		ImGui::SeparatorText(u8"つや");
+		ImGui::SliderFloat(u8"つやの鋭さ", &m_Lighting.specularShininess, 2.0f, 256.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+		ImGui::SliderFloat(u8"つやの強さ", &m_Lighting.specularStrength, 0.0f, 6.0f);
+
+		// 明るい部屋から暗い廊下へ出ると、最初は暗く、少しずつ目が慣れる
+		ImGui::SeparatorText(u8"露出(目の慣れ)");
+		ImGui::Checkbox(u8"自動で合わせる", &m_Lighting.autoExposure);
+		ImGui::SliderFloat(u8"露出(自動でないとき)", &m_Lighting.exposure, 0.1f, 3.0f);
+		ImGui::SliderFloat(u8"目指す明るさ", &m_Lighting.exposureKey, 0.05f, 1.0f);
+		ImGui::SliderFloat(u8"慣れる度合い", &m_Lighting.exposureAdapt, 0.0f, 1.0f);
+		ImGui::SliderFloat(u8"露出の下限", &m_Lighting.exposureMin, 0.1f, 1.5f);
+		ImGui::SliderFloat(u8"露出の上限", &m_Lighting.exposureMax, 0.5f, 4.0f);
+		ImGui::SliderFloat(u8"明るさに慣れる速さ", &m_Lighting.exposureDownSpeed, 0.1f, 10.0f);
+		ImGui::SliderFloat(u8"暗さに慣れる速さ", &m_Lighting.exposureUpSpeed, 0.05f, 5.0f);
 	}
 }

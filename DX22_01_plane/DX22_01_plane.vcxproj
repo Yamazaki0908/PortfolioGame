@@ -219,6 +219,7 @@
     </ClCompile>
     <ClCompile Include="TestPlane.cpp" />
     <ClCompile Include="VolumetricLight.cpp" />
+    <ClCompile Include="DustMotes.cpp" />
     <ClCompile Include="FlashlightShadow.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -279,6 +280,7 @@
     <ClInclude Include="Transform.h" />
     <ClInclude Include="VertexBuffer.h" />
     <ClInclude Include="VolumetricLight.h" />
+    <ClInclude Include="DustMotes.h" />
     <ClInclude Include="FlashlightShadow.h" />
   </ItemGroup>
   <ItemGroup>
@@ -309,6 +311,10 @@
       <ShaderModel>5.0</ShaderModel>
     </FxCompile>
     <FxCompile Include="shader\volumetricLightPS.hlsl">
+      <ShaderType>Pixel</ShaderType>
+      <ShaderModel>5.0</ShaderModel>
+    </FxCompile>
+    <FxCompile Include="shader\dustPS.hlsl">
       <ShaderType>Pixel</ShaderType>
       <ShaderModel>5.0</ShaderModel>
     </FxCompile>

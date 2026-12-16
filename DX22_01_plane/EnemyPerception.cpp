@@ -115,7 +115,7 @@ namespace EnemyPerception
 				{
 					// 光の円錐の中に敵の目が入っているほど(照らされているほど)まぶしい
 					light += settings.beaconBrightness +
-						settings.beaconInBeamBrightness * lighting->SampleFlashCone(eye);
+						settings.beaconInBeamBrightness * lighting->SampleFlashBeam(eye);
 				}
 			}
 		}
